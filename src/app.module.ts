@@ -1,0 +1,38 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
+import { AiModule } from './ai/ai.module';
+import { ApifyModule } from './apify/apify.module';
+import { LeadsModule } from './leads/leads.module';
+import { MusicModule } from './music/music.module';
+import { OutreachModule } from './outreach/outreach.module';
+import { PostsModule } from './posts/posts.module';
+import { ReelsModule } from './reels/reels.module';
+import { SchedulesModule } from './schedules/schedules.module';
+import { SheetsModule } from './sheets/sheets.module';
+import { TrendModule } from './trend/trend.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
+    MongooseModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        uri: config.get<string>('MONGO_URI', 'mongodb://localhost:27017/tl-hair-outreach'),
+      }),
+    }),
+    AiModule,
+    ApifyModule,
+    LeadsModule,
+    SheetsModule,
+    OutreachModule,
+    PostsModule,
+    MusicModule,
+    TrendModule,
+    ReelsModule,
+    SchedulesModule,
+  ],
+})
+export class AppModule {}
