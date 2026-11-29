@@ -1,7 +1,21 @@
-node_modules
-dist
+# Dependencies
+node_modules/
+
+# Environment files
 .env
-coverage
+.env.*
+!.env.example
+
+# Build output
+dist/
+.next/
+.next.recovery-*/
+coverage/
+*.tsbuildinfo
+
+# Uploaded/runtime files
+be/uploads/
+be/renders/
+
+# Logs
 *.log
-uploads
-renders
