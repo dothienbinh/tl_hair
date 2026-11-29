@@ -121,7 +121,9 @@ export class AiService {
     const text = `${lead.businessName ?? ''} ${lead.type ?? ''} ${lead.website ?? ''}`.toLowerCase();
     const salon = text.includes('salon');
     const supplier = text.includes('supplier') || text.includes('vendor');
-    const score = supplier ? 82 : salon ? 74 : 55;
+    const hasPhone = Boolean(lead.phone?.trim());
+    const hasWebsite = Boolean(lead.website?.trim());
+    const score = hasPhone ? 100 : hasWebsite ? 90 : supplier ? 82 : salon ? 74 : 55;
     const market = ['us', 'uk', 'ca', 'canada', 'eu'].some((item) =>
       `${lead.country ?? ''}`.toLowerCase().includes(item),
     )

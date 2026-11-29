@@ -11,6 +11,24 @@ export class PostItem {
   @Prop()
   caption: string;
 
+  @Prop()
+  imageUrl: string;
+
+  @Prop()
+  videoUrl: string;
+
+  @Prop({ default: 'image' })
+  mediaType: string;
+
+  @Prop({ default: false })
+  createdByAutomation: boolean;
+
+  @Prop({ unique: true, sparse: true })
+  automationAssetUrl: string;
+
+  @Prop()
+  vibe: string;
+
   @Prop({ type: [String], default: [] })
   hashtags: string[];
 
@@ -25,6 +43,12 @@ export class PostItem {
 
   @Prop()
   instagramPostId: string;
+
+  @Prop()
+  errorMessage: string;
+
+  @Prop({ default: 0 })
+  publishAttempts: number;
 }
 
 export const PostItemSchema = SchemaFactory.createForClass(PostItem);

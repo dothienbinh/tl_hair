@@ -1,5 +1,17 @@
 # TL Hair Outreach Automation MVP
 
+> **Trạng thái tài liệu:** Đây là bản thiết kế/roadmap ban đầu, không phải mô tả hoàn toàn chính xác về source hiện tại. README backend và `fe/FRONTEND_EXTRACTION_GUIDE.md` là hướng dẫn vận hành theo implementation mới nhất. Phần dưới đây giữ lại các đề xuất kiến trúc để tham khảo.
+
+## Current implementation (2026-11)
+
+- Lead được crawl/import, chấm điểm và lưu trong MongoDB. Hồ sơ khách hàng hỗ trợ cập nhật `phone` và `instagramUrl` qua `PATCH /leads/:id/contact`.
+- Outreach hiện đi theo luồng **AI draft → chỉnh sửa/lưu → duyệt → gửi thủ công ngoài ứng dụng → đánh dấu đã gửi**.
+- `PATCH /outreach/:id/mark-sent` chỉ đổi trạng thái và ghi thời điểm liên hệ. Không có kết nối gửi DM tự động qua Instagram hoặc WhatsApp.
+- Khu lưu trữ (`/assets`) giữ file ảnh/video trên backend theo `uploads/YYYY/MM/DD`; MongoDB chỉ lưu URL tham chiếu trong Post/Reel. Nội dung & Reels có thư viện chọn media, cờ tài nguyên đã dùng, xem trước ảnh/video và xóa bản nháp có xác nhận.
+- Video Post/Reel từ Khu lưu trữ được upload binary trực tiếp từ backend lên Meta; Post ảnh cần URL công khai. `PUBLIC_API_URL` tạo URL ảnh public khi dùng Instagram Graph API.
+- Cron hiện có: 01:00 crawl lead, 03:00 chấm điểm lead mới, 04:00 tạo message draft, 09:00 tạo Reel draft, 10:00 tạo post draft và kiểm tra hàng chờ nội dung mỗi giờ đúng giờ tròn. Chỉ nội dung đã duyệt và đến lịch mới được đăng. Múi giờ lấy từ `APP_TIMEZONE` (mặc định `Asia/Ho_Chi_Minh`).
+- Các phần mô tả tự động gửi DM, follow-up hoặc phân bổ cố định số lượng tin bên dưới là mục tiêu thiết kế, chưa phải hành vi của ứng dụng hiện tại.
+
 ## Project Goal
 
 Build an AI-powered outreach automation system for:
@@ -77,7 +89,7 @@ MongoDB
 ↓
 AI Services
 ↓
-Google Sheet Approval Board
+MongoDB-backed Sales Console
 ↓
 Instagram / WhatsApp Outreach
 ```
@@ -103,8 +115,7 @@ Instagram / WhatsApp Outreach
 
 ## Storage
 
-- MongoDB (main database)
-- Google Sheet (temporary CRM / approval board)
+- MongoDB (system of record)
 
 ## Posting
 
@@ -126,7 +137,7 @@ Build:
 - Lead crawling
 - AI lead scoring
 - AI message generation
-- Google Sheet approval board
+- MongoDB-backed sales console and approval workflow
 - Manual sending workflow
 - Instagram post scheduling
 
@@ -176,7 +187,6 @@ npm i @nestjs/mongoose mongoose
 npm i @nestjs/schedule
 npm i bullmq ioredis
 npm i axios
-npm i googleapis
 npm i openai
 npm i apify-client
 npm i class-validator class-transformer
@@ -259,9 +269,6 @@ OPENAI_API_KEY=
 APIFY_TOKEN=
 APIFY_GOOGLE_MAPS_ACTOR_ID=
 
-GOOGLE_SHEET_ID=
-GOOGLE_SERVICE_ACCOUNT_EMAIL=
-GOOGLE_PRIVATE_KEY=
 
 INSTAGRAM_BUSINESS_ACCOUNT_ID=
 META_ACCESS_TOKEN=
@@ -376,9 +383,11 @@ converted
 
 ---
 
-# Daily Workflow
+# Proposed Daily Workflow (design target)
 
-## 01:00 — Crawl Leads
+Phần workflow dưới đây là đề xuất trong bản thiết kế ban đầu. Lịch cron đang chạy thực tế được liệt kê trong mục **Current implementation**.
+
+## 01:00 — Crawl Leads (proposed)
 
 System:
 
@@ -388,7 +397,7 @@ System:
 
 ---
 
-## 02:00 — Deduplicate Leads
+## 02:00 — Deduplicate Leads (proposed)
 
 Deduplicate using:
 
@@ -399,7 +408,7 @@ Deduplicate using:
 
 ---
 
-## 03:00 — AI Lead Qualification
+## 03:00 — AI Lead Qualification (proposed)
 
 AI automatically:
 
@@ -410,7 +419,7 @@ AI automatically:
 
 ---
 
-## 04:00 — AI Message Generation
+## 04:00 — AI Message Generation (draft only in current implementation)
 
 AI creates:
 
@@ -420,7 +429,7 @@ AI creates:
 
 ---
 
-## 08:00 — Generate Daily Outreach Queue
+## 08:00 — Generate Daily Outreach Queue (proposed; no scheduled job currently)
 
 System creates:
 
@@ -448,7 +457,7 @@ AI generates:
 
 ---
 
-## 19:00 — Publish Instagram Post
+## 19:00 — Publish Instagram Post (content publish cron exists; see current implementation)
 
 System:
 
@@ -496,66 +505,9 @@ const { items } = await client
 
 ---
 
-# Google Sheet Approval Board
+# MongoDB-backed Sales Console
 
-Google Sheet acts as:
-
-- temporary CRM
-- approval dashboard
-- outreach management board
-
-MongoDB remains the main database.
-
----
-
-# Google Sheet Structure
-
-## Sheet 1 — raw_leads
-
-Columns:
-
-```txt
-business_name
-country
-city
-instagram_url
-whatsapp
-website
-source
-created_at
-```
-
----
-
-## Sheet 2 — qualified_leads
-
-Columns:
-
-```txt
-business_name
-type
-score
-price_type
-status
-message_draft
-```
-
----
-
-## Sheet 3 — daily_outreach
-
-Columns:
-
-```txt
-date
-business_name
-country
-channel
-message
-approved
-sent
-note
-```
+MongoDB is the source of truth for leads, message drafts, approval status, posts, and Reels. The sales console reads and updates those records directly.
 
 ---
 
@@ -1003,7 +955,7 @@ Cron 09:00
 → find matching royalty-free track
 → render Reel with FFmpeg
 → generate caption and hashtags
-→ save to Google Sheet post_queue
+→ save content and approval status to MongoDB
 → user approves
 → publish approved Reel at 19:00
 ```
@@ -1066,28 +1018,6 @@ GET /reels/today
 
 ---
 
-## Google Sheet post_queue Columns
-
-Add or update `post_queue` sheet with these columns:
-
-```txt
-date
-product
-vibe
-input_video_url
-music_title
-music_source
-caption
-hashtags
-output_video_url
-status
-scheduled_at
-posted_at
-note
-```
-
----
-
 ## Implementation Notes
 
 - Never auto-use copyrighted trend audio for business posts.
@@ -1130,7 +1060,7 @@ note
 ## Leads
 
 ```txt
-POST /leads/import-from-sheet
+POST /leads
 POST /leads/score
 GET /leads
 ```
@@ -1167,7 +1097,7 @@ Build in this exact order:
 2. Lead schema
 3. Apify integration
 4. AI scoring
-5. Google Sheet sync
+5. MongoDB-backed approval dashboard
 6. Outreach generation
 7. Instagram posting
 

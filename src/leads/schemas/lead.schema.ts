@@ -24,7 +24,33 @@ export class Lead {
   whatsapp: string;
 
   @Prop({ index: true })
+  phone: string;
+
+  @Prop()
+  address: string;
+
+  @Prop()
+  street: string;
+
+  @Prop()
+  callingCode: string;
+
+  @Prop()
+  countryCode: string;
+
+  @Prop()
+  imageUrl: string;
+
+  @Prop()
+  googleMapsUrl: string;
+
+  @Prop({ index: true })
   website: string;
+
+  // Canonical identifiers derived from contact and location fields. They make
+  // repeated imports resilient to formatting changes from external sources.
+  @Prop({ type: [String], default: [], index: true })
+  dedupeKeys: string[];
 
   @Prop({ default: 'manual' })
   source: string;
@@ -34,6 +60,9 @@ export class Lead {
 
   @Prop({ default: 'new', index: true })
   status: string;
+
+  @Prop({ enum: ['ai_scoring', 'manual_transfer'] })
+  outreachEntryMethod: string;
 
   @Prop()
   priceType: string;

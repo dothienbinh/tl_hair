@@ -1,10 +1,23 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { static as serveStatic } from 'express';
+import { resolve } from 'node:path';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
+  const frontendOrigins = config
+    .get<string>('FRONTEND_ORIGIN', 'http://localhost:3001')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  app.enableCors({
+    origin: frontendOrigins,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
+  });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -12,8 +25,9 @@ async function bootstrap() {
     }),
   );
 
-  const config = app.get(ConfigService);
   const port = config.get<number>('PORT', 3000);
+  const uploadRoot = resolve(process.cwd(), config.get<string>('UPLOAD_DIR', 'uploads'));
+  app.use('/uploads', serveStatic(uploadRoot, { index: false, fallthrough: false }));
   await app.listen(port);
   console.log(`TL Hair Outreach API running on http://localhost:${port}`);
 }

@@ -1,16 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { LeadsService } from '../leads/leads.service';
-import { SheetsService } from '../sheets/sheets.service';
 
 @Injectable()
 export class OutreachService {
   constructor(
     private readonly leads: LeadsService,
-    private readonly sheets: SheetsService,
   ) {}
 
-  async generateDailyList(limit = 50) {
-    const leads = await this.leads.findForDailyOutreach(limit);
+  async generateDailyList() {
+    const leads = await this.leads.findForDailyOutreach();
     const rows = leads.map((lead, index) => ({
       date: new Date().toISOString().slice(0, 10),
       business_name: lead.businessName,
@@ -22,12 +20,19 @@ export class OutreachService {
       note: lead.note,
     }));
 
-    await this.sheets.appendRows('daily_outreach', rows);
     return { total: rows.length, rows };
+  }
+
+  async getSentTodayCount() {
+    return { sentToday: await this.leads.getSentTodayCount(), dailyLimit: 50 };
   }
 
   generateMessage(leadId: string, channel = 'instagram') {
     return this.leads.draftMessage(leadId, channel);
+  }
+
+  updateMessageDraft(id: string, messageDraft: string) {
+    return this.leads.updateMessageDraft(id, messageDraft);
   }
 
   approve(id: string) {

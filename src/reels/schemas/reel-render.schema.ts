@@ -46,6 +46,9 @@ export class ReelRender {
 
   @Prop()
   errorMessage: string;
+
+  @Prop({ default: 0 })
+  publishAttempts: number;
 }
 
 export const ReelRenderSchema = SchemaFactory.createForClass(ReelRender);

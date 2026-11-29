@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AiModule } from './ai/ai.module';
+import { AssetsModule } from './assets/assets.module';
 import { ApifyModule } from './apify/apify.module';
 import { LeadsModule } from './leads/leads.module';
 import { MusicModule } from './music/music.module';
@@ -10,7 +11,6 @@ import { OutreachModule } from './outreach/outreach.module';
 import { PostsModule } from './posts/posts.module';
 import { ReelsModule } from './reels/reels.module';
 import { SchedulesModule } from './schedules/schedules.module';
-import { SheetsModule } from './sheets/sheets.module';
 import { TrendModule } from './trend/trend.module';
 
 @Module({
@@ -24,9 +24,9 @@ import { TrendModule } from './trend/trend.module';
       }),
     }),
     AiModule,
+    AssetsModule,
     ApifyModule,
     LeadsModule,
-    SheetsModule,
     OutreachModule,
     PostsModule,
     MusicModule,
