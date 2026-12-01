@@ -1,7 +1,8 @@
 /* Bridges the design system over the previous stylesheet. */
 .sidebar { flex: none !important; width: var(--sidebar-w) !important; min-height: 100vh; background: var(--brand-teal) !important; color: #e6eded !important; }
 .app, .app button, .app input, .app select, .app textarea, .login-screen, .login-screen button, .login-screen input { font-family: var(--font), "Be Vietnam Pro", sans-serif; }
-.menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 30; }
+.menu { position: absolute; z-index: 30; }
+.sidebar__footer .menu { left: 0; right: 0; bottom: calc(100% + 8px); top: auto; }
 .menu__item { width: 100%; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .badge--archived, .badge--posted, .badge--completed { color: var(--st-new-fg); background: var(--st-new-bg); }
 .badge--failed, .badge--running { color: var(--st-lost-fg); background: var(--st-lost-bg); }
