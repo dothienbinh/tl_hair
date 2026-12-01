@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { getMe, type SessionUser } from '../lib/api';
+import { ApiError, getMe, type SessionUser } from '../lib/api';
 
 const SessionContext = createContext<SessionUser | null>(null);
 
@@ -25,11 +25,23 @@ export function AuthGate({ children }: { children: ReactNode }) {
     getMe()
       .then((session) => {
         if (!active) return;
+        if (session.mustChangePassword && pathname !== '/change-password') {
+          window.location.assign('/change-password');
+          return;
+        }
         setUser(session);
         setReady(true);
       })
-      .catch(() => {
+      .catch((cause) => {
         if (!active) return;
+        if (cause instanceof ApiError && cause.code === 'PASSWORD_CHANGE_REQUIRED') {
+          if (pathname === '/change-password') {
+            setReady(true);
+            return;
+          }
+          window.location.assign('/change-password');
+          return;
+        }
         window.location.assign('/login');
       });
     return () => {
@@ -38,6 +50,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   if (pathname === '/login') return children;
-  if (!ready || !user) return <p className="page-content">Đang kiểm tra phiên đăng nhập…</p>;
+  if (!ready || (pathname !== '/change-password' && !user)) return <p className="page-content">Đang kiểm tra phiên đăng nhập…</p>;
   return <SessionContext.Provider value={user}>{children}</SessionContext.Provider>;
 }

@@ -20,6 +20,10 @@ export class User {
 
   @Prop({ default: true })
   active: boolean;
+
+  /** When true, the session may only call the change-password route (and read /auth/me). */
+  @Prop({ default: false })
+  mustChangePassword: boolean;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

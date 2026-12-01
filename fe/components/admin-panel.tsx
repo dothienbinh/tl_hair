@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { ApiError, createApiKey, createUser, getApiKeys, getUsers, revokeApiKey, updateUser, type ApiKeySummary } from '../lib/api';
+import { ApiError, createApiKey, createUser, getApiKeys, getUsers, resetUserPassword, revokeApiKey, updateUser, type ApiKeySummary } from '../lib/api';
 import { AppShell } from './app-shell';
 import { SectionTitle, Toast } from './ui';
 
@@ -21,7 +21,7 @@ const ROLE_SCOPES: Record<string, string[]> = {
   reporter: ['reports:read'],
 };
 
-type UserRow = { _id: string; email: string; name: string; role: string; active: boolean };
+type UserRow = { _id: string; email: string; name: string; role: string; active: boolean; mustChangePassword?: boolean };
 
 export function AdminPanel() {
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -80,7 +80,7 @@ export function AdminPanel() {
           <form className="admin-form" onSubmit={addUser}>
             <input name="name" placeholder="Tên" required />
             <input name="email" type="email" placeholder="Email" required />
-            <input name="password" type="password" placeholder="Mật khẩu (tối thiểu 8 ký tự)" minLength={8} required />
+            <input name="password" type="password" placeholder="Mật khẩu tạm (tối thiểu 8 ký tự)" minLength={8} required />
             <select name="role" defaultValue="viewer">{ROLES.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select>
             <button className="primary-button" type="submit">Tạo</button>
           </form>
@@ -93,8 +93,22 @@ export function AdminPanel() {
                     <td>{user.name}</td>
                     <td>{user.email}</td>
                     <td>{ROLES.find((item) => item.id === user.role)?.label ?? user.role}</td>
-                    <td>{user.active ? 'Đang hoạt động' : 'Đã khóa'}</td>
-                    <td><button className="outline-button" type="button" onClick={() => void updateUser(user._id, { active: !user.active }).then(load).catch((cause) => setNotice(cause instanceof ApiError ? cause.message : 'Không cập nhật được người dùng.'))}>{user.active ? 'Khóa' : 'Mở lại'}</button></td>
+                    <td>{user.active ? 'Đang hoạt động' : 'Đã khóa'}{user.mustChangePassword ? ' · cần đổi mật khẩu' : ''}</td>
+                    <td>
+                      <button className="outline-button" type="button" onClick={() => void updateUser(user._id, { active: !user.active }).then(load).catch((cause) => setNotice(cause instanceof ApiError ? cause.message : 'Không cập nhật được người dùng.'))}>{user.active ? 'Khóa' : 'Mở lại'}</button>
+                      <form className="admin-form" onSubmit={(event) => {
+                        event.preventDefault();
+                        const password = String(new FormData(event.currentTarget).get('password') ?? '');
+                        void resetUserPassword(user._id, password).then(async () => {
+                          event.currentTarget.reset();
+                          setNotice(`Đã đặt lại mật khẩu cho ${user.email}. Họ phải đổi mật khẩu sau khi đăng nhập.`);
+                          await load();
+                        }).catch((cause) => setNotice(cause instanceof ApiError ? cause.message : 'Không đặt lại được mật khẩu.'));
+                      }}>
+                        <input name="password" type="password" placeholder="Mật khẩu tạm" minLength={1} required />
+                        <button className="outline-button" type="submit">Đặt lại mật khẩu</button>
+                      </form>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -3,6 +3,7 @@ import { AuthService } from './auth.service';
 import { CurrentActor } from './current-actor.decorator';
 import { Roles, Scopes } from './decorators';
 import { CreateUserDto } from './dto/create-user.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import type { Actor } from './roles';
 
@@ -32,5 +33,10 @@ export class UsersController {
   @Patch(':id')
   update(@Param('id') id: string, @Body() body: UpdateUserDto, @CurrentActor() actor: Actor) {
     return this.auth.updateUser(id, body, actor);
+  }
+
+  @Post(':id/reset-password')
+  resetPassword(@Param('id') id: string, @Body() body: ResetPasswordDto, @CurrentActor() actor: Actor) {
+    return this.auth.resetPassword(id, body.password, actor);
   }
 }

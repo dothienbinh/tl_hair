@@ -106,11 +106,10 @@ Frontend không chứa database, API key của OpenAI/Apify/Meta, hay logic cron
 
 - Mặc định hiển thị Post/Reel được tạo trong ngày hiện tại. Có thể chọn một ngày cụ thể hoặc chọn tháng để xem toàn bộ nội dung được tạo trong tháng đó.
 - Tạo Post ảnh/video hoặc Reel từ media trong Khu lưu trữ. Nút chọn media mở thư viện dạng lưới theo loại.
-- Post hỗ trợ chế độ **Thủ công** (chọn media và lịch, sau đó chờ duyệt) và **Tự động** (backend chỉ lấy media chưa được dùng trong Post hoặc Reel, tự tạo, tự duyệt và chia lịch đều vào các giờ còn lại trong ngày). Chế độ tự động được lưu ở backend, chạy hàng ngày theo `POST_AUTOMATION_CRON` (mặc định 03:15 theo `APP_TIMEZONE`); Post tự động có cờ `createdByAutomation` và nhãn riêng trên thẻ. Reel vẫn tạo thủ công.
-- Có thể nhập giờ đăng theo giờ tròn theo `APP_TIMEZONE`. Bỏ trống thì mặc định 19:00 kế tiếp.
+- Post và Reel được tạo thủ công từ media trong Khu lưu trữ. Không còn chế độ tự động, không còn cron `POST_AUTOMATION_CRON`, và không còn ô chọn lịch đăng. Post cũ có `createdByAutomation` vẫn hiện nhãn trên thẻ.
 - Cờ **Đã dùng** được hiển thị nếu URL tài nguyên đã được tham chiếu bởi một Post hoặc Reel.
 - Bấm thumbnail trên thẻ Post/Reel để xem ảnh hoặc video trong modal; video có điều khiển phát. Modal đóng bằng nút ×, Escape hoặc bấm ngoài vùng xem.
-- Duyệt nội dung để đưa vào hàng chờ tự động đăng theo lịch. Cron backend kiểm tra mỗi giờ; nội dung lỗi có nút đăng lại để xếp vào giờ tròn kế tiếp.
+- Duyệt nội dung chỉ đổi trạng thái. Không còn cron đăng mỗi giờ.
 - Xóa bản nháp có modal xác nhận. Backend chỉ cho xóa các trạng thái nháp được hỗ trợ; xóa bản nháp không xóa file trong Khu lưu trữ.
 - Video Post/Reel được backend upload trực tiếp từ Khu lưu trữ lên Meta. Post ảnh cần URL ảnh công khai.
 
@@ -248,22 +247,7 @@ FRONTEND_ORIGIN=https://sales.example.com,http://localhost:3001
 
 ### Cron automation
 
-`src/schedules/schedules.service.ts` đang chạy theo `APP_TIMEZONE`:
-
-| Giờ | Công việc |
-| --- | --- |
-| 01:00 | Crawl lead từ Apify |
-| 03:00 | AI score lead mới |
-| 04:00 | Tạo outreach message draft |
-| 09:00 | Tạo Reel draft |
-| 10:00 | Tạo Instagram post draft |
-| Mỗi giờ đúng giờ tròn | Đăng nội dung đã duyệt, đến lịch |
-
-Không có lịch gửi outreach tự động. Cron 04:00 chỉ tạo bản nháp; nhân viên cần gửi thủ công và sau đó ghi nhận trong console.
-
-```env
-APP_TIMEZONE=Asia/Ho_Chi_Minh
-```
+Đã gỡ. `SchedulesService` không còn trong backend, và UI không còn chỗ bật lịch Post tự động.
 
 ## 8. Các bước tách sang repository mới
 
