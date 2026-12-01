@@ -12,8 +12,8 @@ export class MessageMediaDto {
 }
 
 export class LogMessageDto {
-  @IsIn(['sent', 'reply', 'outbound', 'inbound'])
-  direction: 'sent' | 'reply' | 'outbound' | 'inbound';
+  @IsIn(['sent', 'reply', 'outbound', 'inbound', 'note'])
+  direction: 'sent' | 'reply' | 'outbound' | 'inbound' | 'note';
 
   @IsIn(['instagram', 'whatsapp', 'email', 'other'])
   channel: 'instagram' | 'whatsapp' | 'email' | 'other';

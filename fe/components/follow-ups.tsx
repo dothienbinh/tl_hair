@@ -1,59 +1,67 @@
 'use client';
 
+import { ChevronRight } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ApiError, getFollowUpsDue, type Lead } from '../lib/api';
-import { formatDate, statusLabel } from '../lib/presentation';
+import { getFollowUpsDue, getLeads, type Lead } from '../lib/api';
+import { initials, isOpenLead, relativeFollowUp, statusLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
-import { EmptyState, StatusBadge } from './ui';
 
 export function FollowUps() {
-  const [today, setToday] = useState<Lead[]>([]);
   const [overdue, setOverdue] = useState<Lead[]>([]);
+  const [today, setToday] = useState<Lead[]>([]);
+  const [upcoming, setUpcoming] = useState<Lead[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    getFollowUpsDue().then((result) => {
-      setToday(result.today);
-      setOverdue(result.overdue);
-    }).catch((cause) => {
-      setError(cause instanceof ApiError ? cause.message : 'Không tải được lịch follow-up.');
-    });
+    Promise.all([getFollowUpsDue(), getLeads()]).then(([due, leads]) => {
+      setOverdue(due.overdue);
+      setToday(due.today);
+      const dueIds = new Set([...due.overdue, ...due.today].map((lead) => lead._id));
+      setUpcoming(leads.data
+        .filter((lead) => !dueIds.has(lead._id) && isOpenLead(lead.status) && relativeFollowUp(lead.nextFollowUpAt).tone === 'future')
+        .sort((a, b) => Date.parse(a.nextFollowUpAt ?? '') - Date.parse(b.nextFollowUpAt ?? '')));
+    }).catch(() => setError('Không tải được lịch nhắc lại.'));
   }, []);
 
   return (
-    <AppShell eyebrow="Lịch chăm sóc" title="Follow-up đến hạn">
-      <div className="page-content lead-detail-page">
-        <FollowTable title="Hôm nay" leads={today} error={error} empty="Không có follow-up trong ngày." />
-        <FollowTable title="Quá hạn" leads={overdue} error={error} empty="Không có follow-up quá hạn." />
+    <AppShell title="Nhắc lại">
+      <div className="page-body">
+        {error && <p className="text-danger">{error}</p>}
+        <Group title="Quá hạn" leads={overdue} empty="Không có nhắc lại quá hạn." />
+        <Group title="Hôm nay" leads={today} empty="Không có nhắc lại trong ngày." />
+        <Group title="Sắp tới" leads={upcoming} empty="Không có nhắc lại sắp tới." />
       </div>
     </AppShell>
   );
 }
 
-function FollowTable({ title, leads, error, empty }: { title: string; leads: Lead[]; error: string; empty: string }) {
+function Group({ title, leads, empty }: { title: string; leads: Lead[]; empty: string }) {
   return (
-    <section className="panel list-panel">
-      <h2>{title}</h2>
-      {error ? <EmptyState title="Không tải được lịch" body={error} /> : leads.length ? (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>GIỜ</th><th>DOANH NGHIỆP</th><th>TRẠNG THÁI</th><th>PHỤ TRÁCH</th><th>LIÊN HỆ</th></tr>
-            </thead>
-            <tbody>
-              {leads.map((lead) => (
-                <tr key={lead._id}>
-                  <td>{formatDate(lead.nextFollowUpAt)}</td>
-                  <td><a className="row-link" href={`/leads/${encodeURIComponent(lead._id)}`}>{lead.businessName}</a></td>
-                  <td><StatusBadge status={lead.status} /> <span className="muted">{statusLabel(lead.status)}</span></td>
-                  <td>{lead.assignedToLabel || '—'}</td>
-                  <td>{lead.phone || lead.instagramHandle || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : <EmptyState title={empty} body="Lịch lấy theo nextFollowUpAt và APP_TIMEZONE." />}
+    <section className="card">
+      <div className="card__header"><h2 className="card__title">{title}</h2>{leads.length > 0 && <span className="muted text-sm">{leads.length}</span>}</div>
+      {leads.length ? (
+        <ul className="list">
+          {leads.map((lead) => {
+            const due = relativeFollowUp(lead.nextFollowUpAt);
+            const place = [lead.city, lead.country].filter(Boolean).join(', ');
+            return (
+              <li key={lead._id}>
+                <Link className="list__item" href={`/leads/${lead._id}`}>
+                  <span className="avatar avatar--teal">{initials(lead.businessName)}</span>
+                  <div className="list__main">
+                    <div className="list__title">{lead.businessName}</div>
+                    {place && <div className="list__meta">{place}</div>}
+                  </div>
+                  <span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>
+                  <span className={`due ${due.tone === 'overdue' ? 'due--overdue' : due.tone === 'today' ? 'due--today' : ''}`} style={{ width: 120, textAlign: 'right' }}>{due.label}</span>
+                  <ChevronRight size={16} />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="card__body muted">{empty}</p>}
     </section>
   );
 }

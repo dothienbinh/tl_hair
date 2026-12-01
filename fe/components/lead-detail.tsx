@@ -1,202 +1,536 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { getLead, updateLeadContact, type Lead } from '../lib/api';
-import { LeadOperations } from './lead-operations';
-import { formatDate as formatDateTime } from '../lib/presentation';
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, FileText, Globe, Map, PencilLine, Plus, RefreshCw, Send, StickyNote, X } from 'lucide-react';
+import Link from 'next/link';
+import { FormEvent, useEffect, useState, type ReactNode } from 'react';
+import {
+  addCommercial,
+  ApiError,
+  getAssignees,
+  getLead,
+  getLeadMessages,
+  getOrders,
+  getQuotes,
+  getStatusHistory,
+  logLeadMessage,
+  scheduleFollowUp,
+  setDoNotContact,
+  updateLeadStatus,
+  type Assignee,
+  type CommercialDoc,
+  type Lead,
+  type LeadMessage,
+  type StatusEvent,
+} from '../lib/api';
+import {
+  categoryLabel,
+  dayKey,
+  countryName,
+  displayAddress,
+  displayNote,
+  dmyToIso,
+  formatClock,
+  formatMoney,
+  fromLocalInput,
+  isoToDmy,
+  leadSubtitle,
+  maskDmy,
+  relativeFollowUp,
+  sourceLabel,
+  statusChoices,
+  statusLabel,
+} from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
-import { EmptyState, StatusBadge, Toast } from './ui';
+import { contactLinks } from './lead-drawer';
 
-function withProtocol(value?: string) {
-  if (!value) return undefined;
-  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
-}
-
-function digits(value: string) {
-  return value.replace(/\D/g, '');
-}
-
-function phoneLinks(lead: Lead): { tel?: string; whatsapp?: string } {
-  if (!lead.phone) return {};
-  const callingCode = digits(lead.callingCode ?? '');
-  const phoneNumber = digits(lead.phone);
-  const fullNumber = callingCode && phoneNumber.startsWith(callingCode) ? phoneNumber : `${callingCode}${phoneNumber.replace(/^0+/, '')}`;
-  const international = lead.phone.trim().startsWith('+')
-    ? `+${phoneNumber}`
-    : `+${fullNumber}`;
-  return {
-    tel: `tel:${international}`,
-    whatsapp: `https://wa.me/${digits(international)}`,
-  };
-}
-
-function formatDate(value?: string) {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(date);
-}
+type Tab = 'activity' | 'commercial' | 'info';
+type NoteKind = 'outbound' | 'inbound' | 'note';
 
 export function LeadDetail({ id }: { id: string }) {
   const session = useSession();
-  const canEnrich = session?.role === 'admin' || session?.role === 'lead_finder';
+  const canSell = session?.role === 'admin' || session?.role === 'sales_lead';
+  const isAdmin = session?.role === 'admin';
   const [lead, setLead] = useState<Lead | null>(null);
-  const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
-  const [editingContact, setEditingContact] = useState(false);
-  const [phoneInput, setPhoneInput] = useState('');
-  const [instagramInput, setInstagramInput] = useState('');
-  const [savingContact, setSavingContact] = useState(false);
-  const [contactMessage, setContactMessage] = useState('');
+  const [tab, setTab] = useState<Tab>('activity');
+  const [messages, setMessages] = useState<LeadMessage[]>([]);
+  const [history, setHistory] = useState<StatusEvent[]>([]);
+  const [quotes, setQuotes] = useState<CommercialDoc[]>([]);
+  const [orders, setOrders] = useState<CommercialDoc[]>([]);
+  const [assignees, setAssignees] = useState<Assignee[]>([]);
+  const [notice, setNotice] = useState('');
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [kind, setKind] = useState<NoteKind>('outbound');
+  const [channel, setChannel] = useState('whatsapp');
+  const [text, setText] = useState('');
+  const [quoteOpen, setQuoteOpen] = useState<'quote' | 'order' | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('compose') === '1') setComposerOpen(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
     void getLead(id).then((result) => {
-      if (!active) return;
-      setLead(result.data);
-      setIsDemo(result.isDemo);
+      if (active) setLead(result.data);
     }).catch(() => {
-      if (active) setError('Không tìm thấy thông tin khách hàng.');
+      if (active) setError('Không tìm thấy khách này.');
     });
     return () => { active = false; };
   }, [id]);
 
-  if (!lead) return <AppShell eyebrow="Hồ sơ khách hàng" title="Chi tiết khách hàng"><div className="page-content">{error ? <EmptyState title={error} body="Quay lại danh sách khách hàng để chọn lead khác." /> : <div className="panel lead-detail-loading">Đang tải hồ sơ khách hàng…</div>}</div></AppShell>;
-
-  const location = [lead.street, lead.address, lead.city, lead.country].filter(Boolean).join(', ');
-  const mapQuery = encodeURIComponent(location || lead.businessName);
-  const mapHref = lead.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
-  const website = withProtocol(lead.website);
-  const instagramValue = lead.instagramUrl?.trim();
-  const instagram = instagramValue
-    ? withProtocol(/^https?:\/\//i.test(instagramValue) || instagramValue.includes('instagram.com') ? instagramValue : `instagram.com/${instagramValue.replace(/^@/, '')}`)
-    : undefined;
-  const links = phoneLinks(lead);
-  const whatsappHref = lead.whatsapp
-    ? (/^(https?:\/\/|wa\.me\/)/i.test(lead.whatsapp) ? withProtocol(lead.whatsapp) : `https://wa.me/${digits(`${lead.callingCode ?? ''}${lead.whatsapp}`)}`)
-    : links.whatsapp;
-
-  function startEditingContact() {
-    if (!lead) return;
-    setPhoneInput(lead.phone ?? '');
-    setInstagramInput(lead.instagramUrl ?? '');
-    setContactMessage('');
-    setEditingContact(true);
+  function loadActivity() {
+    void getLeadMessages(id).then(setMessages).catch(() => setMessages([]));
+    void getStatusHistory(id).then(setHistory).catch(() => setHistory([]));
+    void getQuotes(id).then(setQuotes).catch(() => setQuotes([]));
+    void getOrders(id).then(setOrders).catch(() => setOrders([]));
   }
 
-  async function saveContact(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  useEffect(() => { loadActivity(); }, [id]);
+
+  useEffect(() => {
+    if (!canSell) return;
+    void getAssignees().then(setAssignees).catch(() => setAssignees([]));
+  }, [canSell]);
+
+  if (!lead) {
+    return (
+      <AppShell title="Khách hàng">
+        <div className="page-body">{error ? <p>{error}</p> : <p className="muted">Đang tải…</p>}</div>
+      </AppShell>
+    );
+  }
+
+  const meta = leadSubtitle(lead);
+  const follow = relativeFollowUp(lead.nextFollowUpAt);
+  const address = displayAddress(lead);
+  const followUpDay = lead.nextFollowUpAt ? isoToDmy(dayKey(new Date(lead.nextFollowUpAt))) : '';
+  const mapHref = lead.googleMapsUrl || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : '');
+  const links = contactLinks(lead);
+
+  async function saveStatus(status: string) {
     if (!lead) return;
-    setSavingContact(true);
-    setContactMessage('');
+    const lostReason = status === 'lost' && lead.status !== 'lost' ? window.prompt('Lý do không thành?')?.trim() : undefined;
+    if (status === 'lost' && lead.status !== 'lost' && !lostReason) return;
+    if (status === 'assigned' && !lead.assignedTo) {
+      setNotice('Chọn người phụ trách trước khi chuyển sang Đã giao.');
+      return;
+    }
     try {
-      const updated = await updateLeadContact(lead._id, { phone: phoneInput, instagramUrl: instagramInput });
-      setLead(updated);
-      setEditingContact(false);
-      setContactMessage('Đã cập nhật thông tin liên hệ.');
-    } catch {
-      setContactMessage('Không thể lưu thông tin. Hãy kiểm tra kết nối API rồi thử lại.');
-    } finally {
-      setSavingContact(false);
+      setLead(await updateLeadStatus(lead._id, { status, lostReason, assignedTo: lead.assignedTo }));
+      setNotice('');
+      loadActivity();
+    } catch (cause) {
+      setNotice(cause instanceof ApiError ? 'Không đổi được trạng thái.' : 'Không kết nối được.');
     }
   }
 
-  return <AppShell eyebrow="Hồ sơ khách hàng" title={lead.businessName}>
-    <div className="page-content lead-detail-page">
-      {isDemo && <Toast message="Đang hiển thị dữ liệu mẫu. Nest API chưa phản hồi." variant="yellow" />}
-      <section className="lead-profile-hero">
-        <div className="lead-profile-heading">
-          {lead.imageUrl ? <img className="lead-profile-image" src={lead.imageUrl} alt={`Ảnh ${lead.businessName}`} /> : <span className="lead-profile-image lead-profile-fallback">{lead.businessName.slice(0, 1).toUpperCase()}</span>}
-          <div><p className="eyebrow">{lead.type || 'Doanh nghiệp làm tóc'}</p><h2>{lead.businessName}</h2><p>{[lead.city, lead.country].filter(Boolean).join(', ') || 'Chưa có địa chỉ'}</p></div>
+  async function saveOwner(assignedTo: string) {
+    if (!lead || !assignedTo) return;
+    try {
+      setLead(await updateLeadStatus(lead._id, { status: lead.status, assignedTo }));
+      setNotice('');
+    } catch {
+      setNotice('Không đổi được người phụ trách.');
+    }
+  }
+
+  async function saveFollowUp(value: string) {
+    if (!lead) return;
+    try {
+      const next = value ? fromLocalInput(`${value}T09:00`) : null;
+      if (value && !next) return;
+      setLead(await scheduleFollowUp(lead._id, next));
+      setNotice('');
+    } catch {
+      setNotice('Không lưu được ngày nhắc lại.');
+    }
+  }
+
+  async function saveExchange(event?: FormEvent) {
+    event?.preventDefault();
+    if (!lead || !text.trim()) return;
+    try {
+      const result = await logLeadMessage(lead._id, {
+        direction: kind,
+        channel: kind === 'note' ? 'other' : channel,
+        text: text.trim(),
+      });
+      setLead(result.lead);
+      setText('');
+      setComposerOpen(false);
+      setNotice('');
+      loadActivity();
+    } catch (cause) {
+      setNotice(cause instanceof ApiError && cause.status === 403 ? 'Khách này đang được đánh dấu không liên hệ.' : 'Không lưu được trao đổi.');
+    }
+  }
+
+  async function saveQuote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!lead || !quoteOpen) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      await addCommercial(lead._id, quoteOpen, {
+        currency: String(form.get('currency') || 'USD'),
+        lines: [{
+          product: String(form.get('product') || ''),
+          quantity: Number(form.get('quantity') || 1),
+          unitPrice: Number(form.get('unitPrice') || 0),
+        }],
+      });
+      setQuoteOpen(null);
+      loadActivity();
+    } catch {
+      setNotice('Không lưu được báo giá.');
+    }
+  }
+
+  const savedNote = lead.note?.trim();
+  const noteAlreadyLogged = savedNote && messages.some((message) => (message.body || message.summary) === savedNote);
+  const timeline = timelineItems(lead, messages, history, noteAlreadyLogged ? undefined : savedNote);
+
+  return (
+    <AppShell
+      title={lead.businessName}
+      heading={(
+        <>
+          <nav className="breadcrumb"><Link href="/leads">Khách hàng</Link><ChevronRight size={14} /><span>{lead.businessName}</span></nav>
+          <div className="page-heading">
+            <h1 className="page-title">{lead.businessName}</h1>
+            {meta && <p className="page-subtitle">{meta}</p>}
+          </div>
+        </>
+      )}
+    >
+      <div className="page-body">
+        {notice && <p className="text-danger text-sm" style={{ marginBottom: 12 }}>{notice}</p>}
+        <div className="detail">
+          <aside className="detail__side">
+            <section className="card card__body" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              <label className="field">
+                <span className="field__label">Trạng thái</span>
+                {canSell ? (
+                  <select className="select" value={lead.status} onChange={(event) => void saveStatus(event.target.value)}>
+                    {statusChoices(lead.status, isAdmin).map((status) => <option value={status} key={status}>{statusLabel(status)}</option>)}
+                  </select>
+                ) : <span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>}
+              </label>
+              <label className="field">
+                <span className="field__label">Người phụ trách</span>
+                {canSell ? (
+                  <select className="select" value={lead.assignedTo ?? ''} onChange={(event) => void saveOwner(event.target.value)}>
+                    <option value="">Chưa giao</option>
+                    {ownerOptions(assignees, lead).map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}
+                  </select>
+                ) : <span>{lead.assignedToLabel || 'Chưa giao'}</span>}
+              </label>
+              <div className="field">
+                <span className="field__label">Ngày nhắc lại</span>
+                {canSell ? (
+                  <FollowUpDate
+                    value={followUpDay}
+                    tone={follow.tone}
+                    onCommit={(isoDay) => void saveFollowUp(isoDay)}
+                  />
+                ) : <span>{followUpDay || '—'}</span>}
+                {follow.tone !== 'none' && <span className={`text-xs ${follow.tone === 'overdue' ? 'text-danger' : 'muted'}`} style={follow.tone === 'today' ? { color: 'var(--warning)' } : undefined}>{follow.label}</span>}
+              </div>
+              {links.length > 0 && (
+                <div>
+                  <h3 className="section-title">Liên hệ</h3>
+                  <div className="contact-actions">
+                    {links.map((item) => <a className="contact-btn" href={item.href} key={item.key} target={item.href.startsWith('http') ? '_blank' : undefined} rel="noreferrer">{item.icon}{item.label}</a>)}
+                  </div>
+                </div>
+              )}
+              {address && (
+                <div>
+                  <h3 className="section-title">Địa chỉ</h3>
+                  <div>{address}</div>
+                  {mapHref && <a className="link text-sm" style={{ marginTop: 6 }} href={mapHref} target="_blank" rel="noreferrer"><Map size={14} />Mở bản đồ</a>}
+                </div>
+              )}
+            </section>
+          </aside>
+          <section className="card">
+            <div className="tabs" style={{ padding: '0 24px' }}>
+              <button className={`tabs__item ${tab === 'activity' ? 'is-active' : ''}`} type="button" onClick={() => setTab('activity')}>Hoạt động</button>
+              <button className={`tabs__item ${tab === 'commercial' ? 'is-active' : ''}`} type="button" onClick={() => setTab('commercial')}>Báo giá & đơn</button>
+              <button className={`tabs__item ${tab === 'info' ? 'is-active' : ''}`} type="button" onClick={() => setTab('info')}>Thông tin</button>
+            </div>
+            <div className="card__body" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              {tab === 'activity' && (
+                <>
+                  {canSell && (
+                    composerOpen ? (
+                      <form className="composer is-focused" onSubmit={(event) => void saveExchange(event)}>
+                        <div className="composer__head">
+                          {kind !== 'note' && (
+                            <select className="select select--auto" aria-label="Kênh" value={channel} onChange={(event) => setChannel(event.target.value)}>
+                              <option value="whatsapp">WhatsApp</option>
+                              <option value="instagram">Instagram</option>
+                              <option value="email">Email</option>
+                              <option value="other">Khác</option>
+                            </select>
+                          )}
+                          <div className="segmented">
+                            <button className={kind === 'outbound' ? 'is-active' : ''} type="button" onClick={() => setKind('outbound')}><ArrowUpRight size={14} />Đã gửi</button>
+                            <button className={kind === 'inbound' ? 'is-active' : ''} type="button" onClick={() => setKind('inbound')}><ArrowDownLeft size={14} />Khách trả lời</button>
+                            <button className={kind === 'note' ? 'is-active' : ''} type="button" onClick={() => setKind('note')}><StickyNote size={14} />Ghi chú</button>
+                          </div>
+                        </div>
+                        <textarea
+                          className="composer__text"
+                          placeholder="Nội dung trao đổi…"
+                          value={text}
+                          autoFocus
+                          onChange={(event) => setText(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void saveExchange();
+                          }}
+                        />
+                        <div className="composer__foot">
+                          <span className="muted text-xs">Ctrl + Enter để lưu</span>
+                          <span className="spacer" />
+                          <button className="btn btn--ghost btn--sm" type="button" onClick={() => { setComposerOpen(false); setText(''); }}>Hủy</button>
+                          <button className="btn btn--primary btn--sm" type="submit">Lưu</button>
+                        </div>
+                      </form>
+                    ) : (
+                      <button className="composer" type="button" style={{ width: '100%', textAlign: 'left', background: 'transparent' }} onClick={() => setComposerOpen(true)}>
+                        <span className="composer__collapsed"><PencilLine size={16} />Ghi lại trao đổi…</span>
+                      </button>
+                    )
+                  )}
+                  {timeline.length ? (
+                    <ul className="timeline">
+                      {timeline.map((item) => <li className="tl-item" key={item.key}>{item.icon}<div className="tl-body">{item.body}</div></li>)}
+                    </ul>
+                  ) : <p className="muted">Chưa có hoạt động.</p>}
+                </>
+              )}
+              {tab === 'commercial' && (
+                <CommercialPanel quotes={quotes} orders={orders} canSell={canSell} onAdd={setQuoteOpen} />
+              )}
+              {tab === 'info' && <InfoPanel lead={lead} isAdmin={isAdmin} canSell={canSell} onLead={setLead} onError={setNotice} />}
+            </div>
+          </section>
         </div>
-        <div className="lead-profile-status"><StatusBadge status={lead.status} /><span className="score">{lead.score ?? 0}</span><small>Điểm AI</small></div>
-      </section>
+      </div>
+      {quoteOpen && (
+        <div className="overlay" style={{ display: 'grid', placeItems: 'center', padding: 24 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setQuoteOpen(null); }}>
+          <form className="card dialog" onSubmit={(event) => void saveQuote(event)}>
+            <div className="row"><h2>{quoteOpen === 'quote' ? 'Báo giá' : 'Đơn hàng'}</h2><span className="spacer" /><button className="btn btn--ghost btn--icon btn--sm" type="button" aria-label="Đóng" onClick={() => setQuoteOpen(null)}><X size={16} /></button></div>
+            <label className="field"><span className="field__label">Sản phẩm</span><input className="input" name="product" required /></label>
+            <div className="row">
+              <label className="field" style={{ flex: 1 }}><span className="field__label">Số lượng</span><input className="input" name="quantity" type="number" min="1" step="1" defaultValue="1" required /></label>
+              <label className="field" style={{ flex: 1 }}><span className="field__label">Đơn giá</span><input className="input" name="unitPrice" type="number" min="0" step="0.01" required /></label>
+              <label className="field" style={{ flex: 1 }}><span className="field__label">Tiền tệ</span><input className="input" name="currency" defaultValue="USD" maxLength={3} required /></label>
+            </div>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button className="btn btn--secondary" type="button" onClick={() => setQuoteOpen(null)}>Hủy</button>
+              <button className="btn btn--primary" type="submit">Lưu</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </AppShell>
+  );
+}
 
-      <section className="lead-detail-grid">
-        <article className="panel lead-detail-card">
-          <SectionHeading title="Thông tin khách hàng" />
-          <div className="lead-facts">
-            <Fact label="Tên doanh nghiệp" value={lead.businessName} />
-            <Fact label="Loại hình" value={lead.type} />
-            {lead.customerType && <Fact label="Nhóm khách" value={customerTypeLabel(lead.customerType)} />}
-            {lead.domain && <Fact label="Domain" value={lead.domain} />}
-            {lead.chainDomain && <Fact label="Chuỗi" value={lead.chainDomain} />}
-            {!!lead.relatedLeadIds?.length && <Fact label="Cơ sở liên quan" value={String(lead.relatedLeadIds.length)} />}
-            <Fact label="Địa chỉ đường" value={lead.street} />
-            <Fact label="Địa chỉ" value={lead.address} />
-            <Fact label="Thành phố" value={lead.city} />
-            <Fact label="Quốc gia" value={lead.countryCode && lead.countryCode !== lead.country ? `${lead.country || '—'} (${lead.countryCode})` : lead.country || lead.countryCode} />
-            <Fact label="Nguồn dữ liệu" value={lead.source === 'apify_google_maps' ? 'Google Maps · Apify' : lead.source || 'Nhập thủ công'} />
-            <Fact label="Người phụ trách" value={lead.assignedToLabel} />
-            <Fact label="Follow-up" value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : undefined} />
-            <Fact label="Ngày thêm" value={formatDate(lead.createdAt)} />
-            {lead.placeId && <Fact label="Place ID" value={lead.placeId} />}
-            {!!lead.categories?.length && <Fact label="Danh mục" value={lead.categories.join(', ')} />}
-            {lead.searchString && <Fact label="Từ khóa tìm" value={lead.searchString} />}
-            {lead.scrapedAt && <Fact label="Ngày cào" value={formatDate(lead.scrapedAt)} />}
-            {!!lead.openingHours?.length && <Fact label="Giờ mở cửa" value={lead.openingHours.map((row) => `${row.day}: ${row.hours}`).join(' · ')} />}
-          </div>
-        </article>
-
-        <article className="panel lead-detail-card">
-          <div className="lead-detail-title">
-            <SectionHeading title="Thông tin liên hệ" />
-            {canEnrich && !editingContact && <button className="outline-button" type="button" onClick={startEditingContact}>Chỉnh sửa</button>}
-          </div>
-          {editingContact ? <form className="contact-edit-form" onSubmit={saveContact}>
-            <label><span>Số điện thoại</span><input type="tel" value={phoneInput} onChange={(event) => setPhoneInput(event.target.value)} placeholder="Ví dụ: +84 912 345 678" /></label>
-            <label><span>Instagram</span><input type="text" value={instagramInput} onChange={(event) => setInstagramInput(event.target.value)} placeholder="Tên tài khoản hoặc instagram.com/..." /></label>
-            <div className="contact-edit-actions"><button className="primary-button" type="submit" disabled={savingContact}>{savingContact ? 'Đang lưu…' : 'Lưu thông tin'}</button><button className="outline-button" type="button" disabled={savingContact} onClick={() => setEditingContact(false)}>Hủy</button></div>
-          </form> : <div className="lead-contact-list">
-            {lead.phone ? <a href={links.tel}><span className="contact-icon">☎</span><span><small>Số điện thoại</small><strong>{lead.callingCode && !lead.phone.trim().startsWith('+') ? `+${digits(lead.callingCode)} ` : ''}{lead.phone}</strong></span></a> : <ContactMissing label="Số điện thoại" />}
-            {whatsappHref ? <a href={whatsappHref} target="_blank" rel="noreferrer"><span className="contact-icon">◉</span><span><small>WhatsApp</small><strong>{lead.whatsapp || 'Mở chat bằng số điện thoại'}</strong></span></a> : <ContactMissing label="WhatsApp" />}
-            {instagram ? <a href={instagram} target="_blank" rel="noreferrer"><span className="contact-icon">◎</span><span><small>Instagram</small><strong>{lead.instagramUrl}</strong></span></a> : <ContactMissing label="Instagram" />}
-            {website ? <a href={website} target="_blank" rel="noreferrer"><span className="contact-icon">↗</span><span><small>Website</small><strong>{lead.website}</strong></span></a> : <ContactMissing label="Website" />}
-          </div>}
-          {contactMessage && <p className="contact-edit-message" role="status">{contactMessage}</p>}
-        </article>
-
-        <article className="panel lead-detail-card lead-map-card">
-          <div className="lead-detail-title"><SectionHeading title="Vị trí trên bản đồ" /><a className="outline-button" href={mapHref} target="_blank" rel="noreferrer">Mở Google Maps ↗</a></div>
-          <iframe title={`Bản đồ vị trí ${lead.businessName}`} src={`https://maps.google.com/maps?q=${mapQuery}&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
-          <p>{location || 'Chưa có địa chỉ cụ thể; bản đồ đang tìm theo tên doanh nghiệp.'}</p>
-        </article>
-
-        <article className="panel lead-detail-card lead-website-card">
-          <SectionHeading title="Website của khách" />
-          {website ? <><div className="website-preview"><span>↗</span><div><strong>{lead.website}</strong><p>Mở website doanh nghiệp trong tab mới.</p></div></div><a className="primary-button" href={website} target="_blank" rel="noreferrer">Truy cập website</a></> : <p className="muted">File dữ liệu chưa có website cho khách hàng này.</p>}
-        </article>
-
-        <LeadOperations lead={lead} onLead={setLead} />
-        {(lead.outreachAngle || lead.note || lead.messageDraft) && <article className="panel lead-detail-card lead-ai-card">
-          <SectionHeading title="Thông tin chăm sóc" />
-          {lead.outreachAngle && <Fact label="Hướng tiếp cận AI" value={lead.outreachAngle} />}
-          {lead.note && <Fact label="Ghi chú" value={lead.note} />}
-          {lead.messageDraft && <div className="lead-message-detail"><small>Bản nháp tin nhắn</small><p>{lead.messageDraft}</p></div>}
-        </article>}
-      </section>
+function CommercialPanel({ quotes, orders, canSell, onAdd }: { quotes: CommercialDoc[]; orders: CommercialDoc[]; canSell: boolean; onAdd: (kind: 'quote' | 'order') => void }) {
+  if (!quotes.length && !orders.length) {
+    return (
+      <div className="empty">
+        <span className="empty__icon"><FileText size={20} /></span>
+        <b>Chưa có báo giá</b>
+        <span>Tạo báo giá đầu tiên khi khách hỏi giá sản phẩm.</span>
+        {canSell && <button className="btn btn--primary" type="button" style={{ marginTop: 8 }} onClick={() => onAdd('quote')}><Plus size={16} />Báo giá</button>}
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {canSell && (
+        <div className="row">
+          <button className="btn btn--primary btn--sm" type="button" onClick={() => onAdd('quote')}><Plus size={14} />Báo giá</button>
+          <button className="btn btn--secondary btn--sm" type="button" onClick={() => onAdd('order')}><Plus size={14} />Đơn</button>
+        </div>
+      )}
+      <DocList title="Báo giá" rows={quotes} />
+      <DocList title="Đơn hàng" rows={orders} />
     </div>
-  </AppShell>;
+  );
 }
 
-function customerTypeLabel(value: string) {
-  const labels: Record<string, string> = {
-    vendor: 'Nhà cung cấp',
-    beauty_supply: 'Beauty supply',
-    salon: 'Salon',
-    other: 'Khác',
-  };
-  return labels[value] ?? value;
+function DocList({ title, rows }: { title: string; rows: CommercialDoc[] }) {
+  if (!rows.length) return null;
+  return (
+    <div>
+      <h3 className="section-title">{title}</h3>
+      <ul className="list">
+        {rows.map((row) => (
+          <li className="list__item" key={row._id}>
+            <div>
+              <b>{row.lines.map((line) => line.product).filter(Boolean).join(', ') || title}</b>
+              <div className="muted text-sm">{row.createdAt ? formatClock(row.createdAt) : ''}</div>
+            </div>
+            <span className="spacer" />
+            <b>{formatMoney(row.total, row.currency)}</b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
-function SectionHeading({ title }: { title: string }) {
-  return <div className="section-title"><div><h2>{title}</h2></div></div>;
+function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; isAdmin: boolean; canSell: boolean; onLead: (lead: Lead) => void; onError: (message: string) => void }) {
+  const facts = [
+    ['Loại khách', lead.type?.trim() ? categoryLabel(lead.type) : categoryLabel(lead.customerType)],
+    ['Quốc gia', countryName(lead.countryCode || lead.country)],
+    ['Thành phố', lead.city],
+    ['Điểm đánh giá', lead.rating != null ? String(lead.rating) : ''],
+    ['Số đánh giá', lead.reviewCount != null ? String(lead.reviewCount) : ''],
+    ['Website', lead.website],
+    ['Email', lead.email],
+    ['Điện thoại', lead.phone],
+    ['Danh mục', lead.categories?.filter(Boolean).join(', ')],
+    ['Lý do không thành', lead.lostReason],
+    ['Nguồn', lead.source ? sourceLabel(lead.source) : ''],
+  ].filter(([, value]) => value);
+
+  async function toggleDnc() {
+    const next = !lead.doNotContact;
+    const reason = next ? window.prompt('Lý do không liên hệ?')?.trim() : undefined;
+    if (next && !reason) return;
+    try {
+      onLead(await setDoNotContact(lead._id, next, reason));
+    } catch {
+      onError('Không cập nhật được.');
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {facts.map(([label, value]) => (
+        <div className="row" key={label} style={{ alignItems: 'flex-start' }}>
+          <span className="muted" style={{ width: 140, flex: 'none' }}>{label}</span>
+          <span>{value}</span>
+        </div>
+      ))}
+      {isAdmin && lead.placeId && (
+        <details className="tech-details">
+          <summary>Chi tiết kỹ thuật</summary>
+          <div className="row" style={{ marginTop: 8 }}><span style={{ width: 140 }}>Mã Google</span><span>{lead.placeId}</span></div>
+        </details>
+      )}
+      {lead.doNotContact && <p>Không liên hệ{lead.doNotContactReason ? `: ${lead.doNotContactReason}` : ''}.</p>}
+      {canSell && <button className="btn btn--secondary btn--sm" type="button" onClick={() => void toggleDnc()}>{lead.doNotContact ? 'Bỏ đánh dấu không liên hệ' : 'Đánh dấu không liên hệ'}</button>}
+      {lead.website && <a className="link text-sm" href={withProtocol(lead.website)} target="_blank" rel="noreferrer"><Globe size={14} />Mở website</a>}
+    </div>
+  );
 }
 
-function Fact({ label, value }: { label: string; value?: string }) {
-  return <div className="lead-fact"><small>{label}</small><strong>{value || 'Chưa có dữ liệu'}</strong></div>;
+function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent[], savedNote?: string) {
+  const items: { key: string; at: string; icon: ReactNode; body: ReactNode }[] = [];
+  for (const message of messages) {
+    const note = message.direction === 'note';
+    const inbound = message.direction === 'inbound' || message.direction === 'reply';
+    items.push({
+      key: `m-${message._id}`,
+      at: message.occurredAt,
+      icon: <span className={`tl-icon ${note ? '' : inbound ? 'tl-icon--in' : 'tl-icon--out'}`}>{note ? <StickyNote size={14} /> : <Send size={14} />}</span>,
+      body: (
+        <>
+          <div className="tl-head"><b>{message.actorLabel || 'Nhân viên'}</b> {note ? 'ghi chú' : inbound ? 'nhận tin' : 'đã nhắn'}{!note && <> qua <b>{channelName(message.channel)}</b></>}<span className="tl-time">{formatClock(message.occurredAt)}</span></div>
+          {(message.body || message.summary) && <div className={`bubble ${note ? 'bubble--note' : inbound ? 'bubble--in' : ''}`}>{displayNote(message.body || message.summary)}</div>}
+        </>
+      ),
+    });
+  }
+  if (savedNote) {
+    items.push({
+      key: 'saved-note',
+      at: lead.updatedAt || lead.createdAt || '',
+      icon: <span className="tl-icon"><StickyNote size={14} /></span>,
+      body: (
+        <>
+          <div className="tl-head"><b>{lead.assignedToLabel || 'Nhân viên'}</b> ghi chú<span className="tl-time">{formatClock(lead.updatedAt || lead.createdAt)}</span></div>
+          <div className="bubble bubble--note">{displayNote(savedNote)}</div>
+        </>
+      ),
+    });
+  }
+  for (const event of history) {
+    items.push({
+      key: `s-${event.at}-${event.to}`,
+      at: event.at,
+      icon: <span className="tl-icon"><RefreshCw size={14} /></span>,
+      body: (
+        <div className="tl-head">
+          Trạng thái {event.from && <><span className={`badge badge--${event.from}`}>{statusLabel(event.from)}</span> → </>}
+          <span className={`badge badge--${event.to}`}>{statusLabel(event.to)}</span>
+          <span className="tl-time">{formatClock(event.at)}</span>
+        </div>
+      ),
+    });
+  }
+  if (lead.createdAt) {
+    items.push({
+      key: 'created',
+      at: lead.createdAt,
+      icon: <span className="tl-icon"><Download size={14} /></span>,
+      body: <div className="tl-head">Thêm từ <b>{sourceLabel(lead.source)}</b><span className="tl-time">{formatClock(lead.createdAt)}</span></div>,
+    });
+  }
+  return items.sort((a, b) => Date.parse(b.at || '0') - Date.parse(a.at || '0'));
 }
 
-function ContactMissing({ label }: { label: string }) {
-  return <div className="lead-contact-missing"><span className="contact-icon">—</span><span><small>{label}</small><strong>Chưa có dữ liệu</strong></span></div>;
+function ownerOptions(assignees: Assignee[], lead: Lead) {
+  if (lead.assignedTo && !assignees.some((person) => person.id === lead.assignedTo)) {
+    return [{ id: lead.assignedTo, name: lead.assignedToLabel || 'Người phụ trách', email: '', role: '' }, ...assignees];
+  }
+  return assignees;
+}
+
+function FollowUpDate({ value, tone, onCommit }: { value: string; tone: string; onCommit: (isoDay: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <input
+      className="input"
+      inputMode="numeric"
+      placeholder="dd/mm/yyyy"
+      aria-label="Ngày nhắc lại"
+      value={text}
+      style={tone === 'overdue' ? { borderColor: 'var(--danger)' } : tone === 'today' ? { borderColor: 'var(--warning)' } : undefined}
+      onChange={(event) => setText(maskDmy(event.target.value))}
+      onBlur={() => {
+        if (!text.trim()) {
+          if (value) onCommit('');
+          return;
+        }
+        const iso = dmyToIso(text);
+        if (!iso) {
+          setText(value);
+          return;
+        }
+        if (isoToDmy(iso) !== value) onCommit(iso);
+      }}
+    />
+  );
+}
+
+function channelName(channel?: string) {
+  if (channel === 'instagram') return 'Instagram';
+  if (channel === 'email') return 'email';
+  if (channel === 'other') return 'kênh khác';
+  return 'WhatsApp';
+}
+
+function withProtocol(value: string) {
+  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
 }

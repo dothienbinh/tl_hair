@@ -62,7 +62,7 @@ export function ContentHub() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [periodPickerOpen]);
-  async function action(id: string, label: string, path: string, method = 'POST', body?: unknown) { setBusy(id); try { await runAction(path, method, body); setNotice(label); await load(); } catch { setNotice('Không thể thực hiện thao tác. Hãy kiểm tra API NestJS.'); } finally { setBusy(null); } }
+  async function action(id: string, label: string, path: string, method = 'POST', body?: unknown) { setBusy(id); try { await runAction(path, method, body); setNotice(label); await load(); } catch { setNotice('Không thực hiện được.'); } finally { setBusy(null); } }
   async function deleteDraft() {
     if (!deleteTarget) return;
     const { item, type } = deleteTarget;
@@ -71,7 +71,7 @@ export function ContentHub() {
       await runAction(`/${type === 'post' ? 'posts' : 'reels'}/${encodeURIComponent(item._id)}`, 'DELETE');
       setDeleteTarget(null);
       setDeleteError('');
-      setNotice(`Đã xóa ${type === 'post' ? 'Post' : 'Reel'} nháp. Tài nguyên trong Khu lưu trữ vẫn được giữ.`);
+      setNotice(`Đã xóa ${type === 'post' ? 'Post' : 'Reel'} nháp. Tài nguyên trong Media vẫn được giữ.`);
       await load();
     } catch {
       setDeleteError('Không thể xóa bản nháp. Nội dung có thể đã được duyệt hoặc đã đăng.');
@@ -99,12 +99,12 @@ export function ContentHub() {
     setPickerType(null);
     setPickerTarget(null);
   }
-  return <AppShell eyebrow="Instagram studio" title="Nội dung & Reels">
-    <div className="page-content">
-      <Toast message={notice || (isDemo && !demoNoticeDismissed ? 'Đang hiển thị dữ liệu mẫu. Nest API chưa phản hồi.' : '')} onClose={() => { setNotice(''); setDemoNoticeDismissed(true); }} />
-      <section className="content-hero"><div><p className="eyebrow">CONTENT PIPELINE</p><h2>Tạo và duyệt nội dung.</h2><p>Chọn media rồi gửi Post hoặc Reel vào hàng chờ duyệt. Ứng dụng không tự đăng theo lịch.</p></div><a className="outline-button" href="/assets">▤ Mở Khu lưu trữ</a></section>
+  return <AppShell title="Nội dung">
+    <div className="page-body">
+      <Toast message={notice || (isDemo && !demoNoticeDismissed ? 'Đang hiển thị dữ liệu mẫu.' : '')} onClose={() => { setNotice(''); setDemoNoticeDismissed(true); }} />
+      <section className="card card__body row"><div><h2 className="card__title">Tạo và duyệt nội dung</h2><p className="muted">Chọn tệp trong Media, rồi gửi bài hoặc reel vào hàng chờ duyệt.</p></div><span className="spacer" /><a className="btn btn--secondary" href="/assets">Mở Media</a></section>
       <section className="content-create panel" aria-label="Tạo Post hoặc Reel">
-        <div className="content-create-heading"><div><h3>Tạo nội dung</h3><p>Post và Reel đều được tạo thủ công từ Khu lưu trữ.</p></div></div>
+        <div className="content-create-heading"><div><h3>Tạo nội dung</h3><p>Post và Reel đều được tạo thủ công từ Media.</p></div></div>
         <div className="content-create-grid">
           <article className="content-create-card">
             <div className="content-create-card-heading"><span className="content-create-icon post">✦</span><div><h4>Tạo Post</h4><p>Ảnh hoặc video từ thư viện</p></div></div>
@@ -113,7 +113,7 @@ export function ContentHub() {
             <button className="primary-button content-create-submit" disabled={busy === 'post' || !selectedPostUrl} onClick={() => action('post', 'Đã tạo Post nháp, chờ duyệt.', '/posts/generate-daily', 'POST', { product: 'bulk_hair', vibe: 'luxury', imageUrl: postMediaType === 'image' ? postImageUrl : undefined, videoUrl: postMediaType === 'video' ? postVideoUrl : undefined })}>＋ Tạo Post</button>
           </article>
           <article className="content-create-card">
-            <div className="content-create-card-heading"><span className="content-create-icon reel">▶</span><div><h4>Tạo Reel</h4><p>Video từ Khu lưu trữ</p></div></div>
+            <div className="content-create-card-heading"><span className="content-create-icon reel">▶</span><div><h4>Tạo Reel</h4><p>Video từ Media</p></div></div>
             <button className="outline-button media-picker-trigger" type="button" onClick={() => openPicker('reel', 'video')}>{selectedReelAsset ? `▶ ${selectedReelAsset.originalName}` : 'Chọn video từ thư viện'}</button>
             <button className="primary-button content-create-submit" disabled={busy === 'reel' || !reelVideoUrl} onClick={() => action('reel', 'Đã tạo Reel nháp, chờ duyệt.', '/reels/generate-daily', 'POST', { product: 'bulk_hair', vibe: 'luxury', inputVideoUrl: reelVideoUrl })}>◒ Tạo Reel</button>
           </article>
@@ -149,13 +149,13 @@ export function ContentHub() {
     {pickerType && <div className="media-library-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPickerType(null); }}>
       <section className="media-library-modal" role="dialog" aria-modal="true" aria-labelledby="media-library-title">
         <header className="media-library-header">
-          <div><p className="eyebrow">KHU LƯU TRỮ</p><h2 id="media-library-title">Chọn {pickerType === 'image' ? 'ảnh' : 'video'}</h2><p>Chạm vào một tài nguyên để chọn.</p></div>
+          <div><h2 id="media-library-title">Chọn {pickerType === 'image' ? 'ảnh' : 'video'}</h2><p>Chạm vào một tệp để chọn.</p></div>
           <button className="media-library-close" type="button" aria-label="Đóng thư viện" onClick={() => setPickerType(null)}>×</button>
         </header>
         {pickerAssets.length ? <div className="media-library-grid">{pickerAssets.map((asset) => <button className={`media-library-item ${pendingAssetUrl === asset.url ? 'selected' : ''}`} type="button" key={asset.url} aria-pressed={pendingAssetUrl === asset.url} onClick={() => setPendingAssetUrl(asset.url)}>
           <span className="media-library-thumbnail">{asset.kind === 'image' ? <img src={asset.url} alt={asset.originalName} /> : <video src={asset.url} muted preload="metadata" />}{pendingAssetUrl === asset.url && <span className="media-selected-check">✓</span>}{asset.isUsed && <span className="asset-used-flag">Đã dùng</span>}</span>
           <strong title={asset.originalName}>{asset.originalName}</strong><small>{asset.folder}</small>
-        </button>)}</div> : <div className="media-library-empty"><EmptyState title={`Chưa có ${pickerType === 'image' ? 'ảnh' : 'video'}`} body="Tải tài nguyên lên Khu lưu trữ rồi quay lại để chọn." /><a className="outline-button" href="/assets">Mở Khu lưu trữ</a></div>}
+        </button>)}</div> : <div className="media-library-empty"><EmptyState title={`Chưa có ${pickerType === 'image' ? 'ảnh' : 'video'}`} body="Tải tài nguyên lên Media rồi quay lại để chọn." /><a className="outline-button" href="/assets">Mở Media</a></div>}
         <footer className="media-library-footer"><span>{pendingAssetUrl ? 'Đã chọn 1 tài nguyên' : 'Chưa chọn tài nguyên'}{pickerAssets.find((asset) => asset.url === pendingAssetUrl)?.isUsed ? ' · Đã dùng trong nội dung' : ''}</span><button className="outline-button" type="button" onClick={() => setPickerType(null)}>Hủy</button><button className="primary-button" type="button" disabled={!pendingAssetUrl} onClick={confirmAssetSelection}>Dùng tài nguyên</button></footer>
       </section>
     </div>}
@@ -164,7 +164,7 @@ export function ContentHub() {
         <span className="confirm-modal-icon" aria-hidden="true">!</span>
         <h2 id="delete-content-title">Xóa bản nháp?</h2>
         <p className="confirm-modal-file">{deleteTarget.type === 'post' ? 'Instagram Post' : 'Reel'} · {deleteTarget.item.product.replaceAll('_', ' ')}</p>
-        <p id="delete-content-description">Bản nháp sẽ bị xóa khỏi danh sách nội dung. Ảnh/video trong Khu lưu trữ không bị xóa.</p>
+        <p id="delete-content-description">Bản nháp sẽ bị xóa khỏi danh sách nội dung. Ảnh/video trong Media không bị xóa.</p>
         {deleteError && <p className="content-delete-error" role="alert">{deleteError}</p>}
         <div className="confirm-modal-actions">
           <button className="outline-button" type="button" disabled={Boolean(busy)} onClick={() => setDeleteTarget(null)}>Hủy</button>
@@ -174,7 +174,7 @@ export function ContentHub() {
     </div>}
     {previewTarget && <div className="media-preview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewTarget(null); }}>
       <section className="media-preview-modal" role="dialog" aria-modal="true" aria-labelledby="content-preview-title">
-        <header className="media-preview-header"><div><p className="eyebrow">XEM TRƯỚC NỘI DUNG</p><h2 id="content-preview-title">{previewTarget.title}</h2></div><button className="media-library-close" type="button" aria-label="Đóng xem trước" onClick={() => setPreviewTarget(null)}>×</button></header>
+        <header className="media-preview-header"><div><h2 id="content-preview-title">{previewTarget.title}</h2></div><button className="media-library-close" type="button" aria-label="Đóng xem trước" onClick={() => setPreviewTarget(null)}>×</button></header>
         <div className="media-preview-stage">{previewTarget.kind === 'image' ? <img src={previewTarget.src} alt={previewTarget.title} /> : <video src={previewTarget.src} controls playsInline />}</div>
       </section>
     </div>}
@@ -233,7 +233,7 @@ function PeriodPicker({ mode, selectedDate, selectedMonth, calendarMonth, calend
   return <div className="period-picker-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="period-picker-modal" role="dialog" aria-modal="true" aria-labelledby="period-picker-title">
       <header className="period-picker-header">
-        <div><p className="eyebrow">LỌC NỘI DUNG</p><h2 id="period-picker-title">{mode === 'day' ? 'Chọn ngày' : 'Chọn tháng'}</h2></div>
+        <div><h2 id="period-picker-title">{mode === 'day' ? 'Chọn ngày' : 'Chọn tháng'}</h2></div>
         <button className="media-library-close" type="button" aria-label="Đóng" onClick={onClose}>×</button>
       </header>
       <div className="period-picker-calendar">

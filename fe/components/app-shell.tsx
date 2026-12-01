@@ -1,71 +1,131 @@
 'use client';
 
+import {
+  BarChart3,
+  Bell,
+  ChevronsUpDown,
+  Image as ImageIcon,
+  LayoutDashboard,
+  LogOut,
+  Settings,
+  Users,
+} from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
-import { logout } from '../lib/api';
+import { usePathname } from 'next/navigation';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { getFollowUpsDue, logout } from '../lib/api';
+import { APP_TZ, initials } from '../lib/presentation';
 import { useSession } from './auth-gate';
 
 const nav = [
-  { href: '/', icon: '▦', label: 'Tổng quan', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
-  { href: '/leads', icon: '◎', label: 'Khách hàng', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
-  { href: '/follow-ups', icon: '◷', label: 'Follow-up', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
-  { href: '/missing-contacts', icon: '⌕', label: 'Thiếu liên hệ', roles: ['admin', 'sales_lead', 'lead_finder'] },
-  { href: '/imports', icon: '⇩', label: 'Lịch sử import', roles: ['admin'] },
-  { href: '/reports', icon: '▤', label: 'Báo cáo', roles: ['admin', 'reporter'] },
-  { href: '/assets', icon: '▣', label: 'Thư viện media', roles: ['admin', 'sales_lead', 'viewer'] },
-  { href: '/admin', icon: '⚙', label: 'Người dùng & API key', roles: ['admin'] },
-  { href: '/settings', icon: 'ⓘ', label: 'Ghi chú hệ thống', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
+  { href: '/', icon: LayoutDashboard, label: 'Tổng quan', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
+  { href: '/leads', icon: Users, label: 'Khách hàng', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
+  { href: '/follow-ups', icon: Bell, label: 'Nhắc lại', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'], count: true },
+  { href: '/assets', icon: ImageIcon, label: 'Media', roles: ['admin', 'sales_lead', 'viewer'] },
+  { href: '/reports', icon: BarChart3, label: 'Báo cáo', roles: ['admin', 'reporter'] },
+  { href: '/settings', icon: Settings, label: 'Cài đặt', roles: ['admin'] },
 ];
 
 const roleLabels: Record<string, string> = {
   admin: 'Quản trị',
   sales_lead: 'Sales & CSKH',
-  lead_finder: 'Tìm lead',
+  lead_finder: 'Tìm khách',
   viewer: 'Chỉ xem',
   reporter: 'Báo cáo',
 };
 
-export function AppShell({ title, eyebrow, children }: { title: string; eyebrow: string; children: ReactNode }) {
+export function AppShell({ title, actions, children, heading }: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+  backHref?: string;
+  actions?: ReactNode;
+  eyebrow?: string;
+  heading?: ReactNode;
+}) {
   const pathname = usePathname();
-  const router = useRouter();
   const session = useSession();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dueCount, setDueCount] = useState(0);
+  const menuRef = useRef<HTMLDivElement>(null);
   const links = nav.filter((item) => !session || item.roles.includes(session.role));
+  const todayLabel = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: 'long', timeZone: APP_TZ }).format(new Date());
+
+  useEffect(() => {
+    if (!session || session.role === 'reporter') return;
+    void getFollowUpsDue().then((result) => setDueCount(result.today.length + result.overdue.length)).catch(() => setDueCount(0));
+  }, [session]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointer(event: MouseEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false);
+    }
+    window.addEventListener('mousedown', onPointer);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onPointer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
 
   async function signOut() {
     await logout().catch(() => undefined);
     window.location.assign('/login');
   }
 
+  function active(href: string) {
+    if (href === '/') return pathname === '/';
+    if (href === '/leads') return pathname.startsWith('/leads') || pathname.startsWith('/imports');
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }
+
   return (
-    <div className="app-frame">
+    <div className="app">
       <aside className="sidebar">
-        <Link className="brand" href="/">
-          <span className="brand-mark">T</span>
-          <span><strong>TL HAIR</strong><small>System of record</small></span>
+        <Link className="sidebar__brand" href="/">
+          <img src="/logo-icon.svg" alt="" />
+          <b>TL HAIR</b>
         </Link>
-        <nav>
-          <p className="nav-label">VẬN HÀNH</p>
-          {links.map((item) => (
-            <Link className={`nav-link ${pathname === item.href || (item.href !== '/' && pathname.startsWith(`${item.href}/`)) ? 'active' : ''}`} href={item.href} key={item.href}>
-              <span className="nav-icon">{item.icon}</span>{item.label}
-            </Link>
-          ))}
+        <nav className="sidebar__nav">
+          {links.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link className={`nav-item ${active(item.href) ? 'is-active' : ''}`} href={item.href} key={item.href}>
+                <Icon size={18} strokeWidth={1.75} />
+                <span>{item.label}</span>
+                {item.count && dueCount > 0 && <em className="nav-item__count">{dueCount}</em>}
+              </Link>
+            );
+          })}
         </nav>
-        <div className="sidebar-footer">
-          <span className="today">{new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: 'long' }).format(new Date())}</span>
-          <div className="user-card">
-            <span className="avatar avatar-small">{(session?.name ?? 'TL').slice(0, 2).toUpperCase()}</span>
-            <span><strong>{session?.name ?? 'TL Hair'}</strong><small>{roleLabels[session?.role ?? ''] ?? session?.email}</small></span>
-          </div>
-          <button className="outline-button sidebar-logout" type="button" onClick={() => window.location.assign('/change-password')}>Đổi mật khẩu</button>
-          <button className="outline-button sidebar-logout" type="button" onClick={() => void signOut()}>Đăng xuất</button>
+        <div className="sidebar__footer" ref={menuRef}>
+          {menuOpen && (
+            <div className="menu" role="menu">
+              <button className="menu__item" type="button" role="menuitem" onClick={() => { setMenuOpen(false); window.location.assign('/change-password'); }}>Đổi mật khẩu</button>
+              <button className="menu__item menu__item--danger" type="button" role="menuitem" onClick={() => void signOut()}><LogOut size={16} /> Đăng xuất</button>
+            </div>
+          )}
+          <button className="user-btn" type="button" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setMenuOpen((open) => !open)}>
+            <span className="avatar avatar--gold">{initials(session?.name ?? 'TL')}</span>
+            <div>{session?.name ?? 'TL Hair'}<small>{roleLabels[session?.role ?? ''] ?? session?.email}</small></div>
+            <ChevronsUpDown size={16} />
+          </button>
         </div>
       </aside>
-      <main className="main-area">
-        <header className="topbar">
-          <div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>
-          <div className="topbar-actions"><button className="back-button" type="button" onClick={() => window.history.length > 1 ? router.back() : router.push('/')} aria-label="Quay lại"><span aria-hidden="true">←</span> Quay lại</button></div>
+      <main className="main">
+        <header className="page-header" style={heading ? { flexDirection: 'column', alignItems: 'stretch', gap: 4 } : undefined}>
+          {heading ?? (
+            <>
+              <h1 className="page-title">{title}</h1>
+              {pathname === '/' && <span className="page-subtitle">{todayLabel}</span>}
+              <span className="spacer" />
+              {actions}
+            </>
+          )}
         </header>
         {children}
       </main>

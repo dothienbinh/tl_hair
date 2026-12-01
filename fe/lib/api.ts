@@ -59,6 +59,8 @@ export type Lead = {
   searchString?: string;
   scrapedAt?: string;
   phoneE164?: string;
+  phoneKeys?: string[];
+  whatsappE164?: string;
   instagramHandle?: string;
   websiteDomain?: string;
   domain?: string;
@@ -66,8 +68,16 @@ export type Lead = {
   chainDomain?: string;
   relatedLeadIds?: string[];
   createdAt?: string;
+  importedAt?: string;
+  firstSeenAt?: string;
   updatedAt?: string;
 };
+
+export function mediaSrc(url: string) {
+  const marker = url.indexOf('/uploads/');
+  if (marker >= 0) return `/backend${url.slice(marker)}`;
+  return url;
+}
 
 export type CrawlHistory = {
   _id: string;
@@ -210,6 +220,10 @@ function parseError(body: string, status: number) {
 
 export async function getLeads(): Promise<ApiResult<Lead[]>> {
   return { data: await request<Lead[]>('/leads?limit=0'), isDemo: false };
+}
+
+export function createLead(body: { businessName: string; city?: string; country?: string; phone?: string; website?: string }) {
+  return request<Lead>('/leads', { method: 'POST', body: JSON.stringify(body) });
 }
 
 export async function getLead(id: string): Promise<ApiResult<Lead>> {
@@ -356,6 +370,7 @@ export type ImportSummary = {
   counts: { total: number; added: number; duplicate: number; error: number };
   rawBytes: number;
   mapperError: string | null;
+  rawUnavailable?: boolean;
   submittedBy: string | null;
   createdAt: string | null;
 };
@@ -420,8 +435,8 @@ export function getLeadMessages(id: string) {
   return request<LeadMessage[]>(`/leads/${encodeURIComponent(id)}/messages`);
 }
 
-export function logLeadMessage(id: string, body: { direction: string; channel: string; text?: string; summary?: string }) {
-  return request(`/leads/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify(body) });
+export function logLeadMessage(id: string, body: { direction: string; channel?: string; text?: string; summary?: string }) {
+  return request<{ lead: Lead }>(`/leads/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 export function getQuotes(id: string) {
@@ -444,6 +459,24 @@ export function setDoNotContact(id: string, doNotContact: boolean, reason?: stri
   return request<Lead>(`/leads/${encodeURIComponent(id)}/do-not-contact`, { method: 'PATCH', body: JSON.stringify({ doNotContact, reason }) });
 }
 
-export function getReport() {
-  return request<Record<string, unknown>>('/reports');
+export type Report = {
+  range: { from: string; to: string };
+  leadsByDay: { date: string; source: string; country: string; count: number }[];
+  statusCounts: { status: string; count: number }[];
+  messagesSent: number;
+  replies: number;
+  replyRate: number | null;
+  overdueFollowUps: number;
+  mediaPosted: number;
+  importsByDay: { date: string; runs: number; added: number; duplicate: number; error: number; cost: number }[];
+  revenue: { currency: string; total: number; orders: number }[];
+  averageTimeToCloseHours: number | null;
+};
+
+export function getReport(range?: { from?: string; to?: string }) {
+  const params = new URLSearchParams();
+  if (range?.from) params.set('from', range.from);
+  if (range?.to) params.set('to', range.to);
+  const query = params.size ? `?${params}` : '';
+  return request<Report>(`/reports${query}`);
 }

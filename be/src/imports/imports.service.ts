@@ -77,6 +77,7 @@ export class ImportsService {
   async reprocess(id: string, actor: Actor) {
     const run = await this.runs.findById(id).exec();
     if (!run) throw new NotFoundException('Import not found');
+    if (run.rawUnavailable) throw new BadRequestException('Raw data is not available for this import');
     const raw = await this.readRaw(id);
     await this.rows.deleteMany({ importId: id }).exec();
     return this.process(run, raw, actor, 'import.reprocess');
@@ -98,8 +99,9 @@ export class ImportsService {
   }
 
   async raw(id: string) {
-    const exists = await this.runs.exists({ _id: id }).exec();
-    if (!exists) throw new NotFoundException('Import not found');
+    const run = await this.runs.findById(id).exec();
+    if (!run) throw new NotFoundException('Import not found');
+    if (run.rawUnavailable) throw new NotFoundException('Raw data is not available for this import');
     return this.readRaw(id);
   }
 
@@ -235,7 +237,7 @@ export class ImportsService {
     return parsed;
   }
 
-  private summary(run: { _id?: { toString(): string }; id?: string; actor: string; runId: string; cost?: number; added: number; duplicate: number; error: number; total: number; rawBytes: number; mapperError?: string; submittedByLabel?: string; submittedByType?: string; createdAt?: Date }) {
+  private summary(run: { _id?: { toString(): string }; id?: string; actor: string; runId: string; cost?: number; added: number; duplicate: number; error: number; total: number; rawBytes: number; mapperError?: string; rawUnavailable?: boolean; submittedByLabel?: string; submittedByType?: string; createdAt?: Date }) {
     return {
       id: run._id?.toString() ?? run.id,
       actor: run.actor,
@@ -244,6 +246,7 @@ export class ImportsService {
       counts: { total: run.total, added: run.added, duplicate: run.duplicate, error: run.error },
       rawBytes: run.rawBytes,
       mapperError: run.mapperError ?? null,
+      rawUnavailable: run.rawUnavailable === true,
       submittedBy: run.submittedByLabel ?? null,
       submittedByType: run.submittedByType ?? null,
       createdAt: run.createdAt ?? null,
