@@ -53,6 +53,7 @@ export type Actor = {
   scopes: Scope[];
   label: string;
   keyId?: string;
+  mustChangePassword?: boolean;
 };
 
 export type AccessRequirement = {

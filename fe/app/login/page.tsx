@@ -15,9 +15,17 @@ export default function LoginPage() {
     setError('');
     try {
       const session = await login(email, password);
+      if (session.user.mustChangePassword) {
+        window.location.assign('/change-password');
+        return;
+      }
       window.location.assign(session.user.role === 'reporter' ? '/reports' : '/');
     } catch (cause) {
-      setError(cause instanceof ApiError ? 'Email hoặc mật khẩu không đúng.' : 'Không kết nối được API.');
+      if (cause instanceof ApiError && cause.code === 'LOGIN_RATE_LIMITED') {
+        setError('Quá nhiều lần đăng nhập sai. Thử lại sau 15 phút.');
+      } else {
+        setError(cause instanceof ApiError ? 'Email hoặc mật khẩu không đúng.' : 'Không kết nối được API.');
+      }
       setBusy(false);
     }
   }

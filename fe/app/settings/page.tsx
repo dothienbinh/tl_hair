@@ -10,8 +10,8 @@ export default function SettingsPage() {
         <p>Người dùng đăng nhập bằng mật khẩu. Bot ghi lead, trạng thái, tin nhắn và cờ đã đăng qua API key. Frontend đang nói chuyện với API qua cùng origin <code>/backend</code>; API cấu hình là <code>{getApiUrl()}</code>.</p>
       </section>
       <section className="panel settings-card">
-        <h2>Automation đang tắt</h2>
-        <p>Mã Apify, OpenAI và Meta vẫn nằm trong backend nhưng cron và endpoint tương ứng không chạy khi <code>AUTOMATION_ENABLED</code> khác <code>true</code>. Không cần token Apify hay Meta cho vận hành hiện tại.</p>
+        <h2>Không còn tác vụ nền</h2>
+        <p>Ứng dụng không chạy cron. Bot bên ngoài ghi lead, tin nhắn và cờ đã đăng qua API. Mã Apify, OpenAI và Meta vẫn nằm trong backend; các endpoint đó chỉ trả lời khi <code>AUTOMATION_ENABLED=true</code>, và không có lịch nào gọi chúng.</p>
       </section>
       <section className="warning-box">
         <strong>Cloudflare Access</strong>

@@ -17,27 +17,6 @@ export class PostsController {
     return this.posts.generateDaily(body);
   }
 
-  @Get('automation')
-  getAutomationSettings() {
-    return this.posts.getAutomationSettings();
-  }
-
-  @Patch('automation')
-  @Roles('admin')
-  @Scopes()
-  @RequiresAutomation()
-  setAutomationEnabled(@Body() body: { enabled?: boolean }) {
-    return this.posts.setAutomationEnabled(body.enabled as boolean);
-  }
-
-  @Post('automation/run')
-  @Roles('admin')
-  @Scopes()
-  @RequiresAutomation()
-  runAutomationNow() {
-    return this.posts.createAutomatedPostsIfEnabled();
-  }
-
   @Patch(':id/approve')
   @Roles('admin')
   @Scopes()

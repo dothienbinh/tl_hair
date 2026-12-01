@@ -58,6 +58,7 @@ export function AppShell({ title, eyebrow, children }: { title: string; eyebrow:
             <span className="avatar avatar-small">{(session?.name ?? 'TL').slice(0, 2).toUpperCase()}</span>
             <span><strong>{session?.name ?? 'TL Hair'}</strong><small>{roleLabels[session?.role ?? ''] ?? session?.email}</small></span>
           </div>
+          <button className="outline-button sidebar-logout" type="button" onClick={() => window.location.assign('/change-password')}>Đổi mật khẩu</button>
           <button className="outline-button sidebar-logout" type="button" onClick={() => void signOut()}>Đăng xuất</button>
         </div>
       </aside>
