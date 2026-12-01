@@ -804,6 +804,7 @@ export class LeadsService {
       ...(identity.facebookPath ? { facebookPath: identity.facebookPath } : {}),
       ...(identity.email ? { email: identity.email } : {}),
       ...(identity.placeId ? { placeId: identity.placeId } : {}),
+      hasPlaceId: Boolean(identity.placeId),
       ...(identity.phoneKeys.length ? { phoneKeys: identity.phoneKeys } : {}),
       dedupeKeys: identity.dedupeKeys,
       dedupeConflict: false,
@@ -811,7 +812,11 @@ export class LeadsService {
   }
 
   private identityUpdate(identity: LeadIdentity) {
-    const $set: Record<string, unknown> = { dedupeKeys: identity.dedupeKeys, dedupeConflict: false };
+    const $set: Record<string, unknown> = {
+      dedupeKeys: identity.dedupeKeys,
+      dedupeConflict: false,
+      hasPlaceId: Boolean(identity.placeId),
+    };
     const $unset: Record<string, 1> = {};
     const put = (key: string, value?: string) => {
       if (value) $set[key] = value;

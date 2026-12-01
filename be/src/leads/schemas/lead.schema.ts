@@ -62,6 +62,12 @@ export class Lead {
   @Prop()
   placeId?: string;
 
+  // Equality flag for partial unique indexes. MongoDB 7 rejects `$exists: false`
+  // in partialFilterExpression (it is rewritten as `$not`). Missing is not the
+  // same as false, so every write and the migration set this explicitly.
+  @Prop({ default: false })
+  hasPlaceId: boolean;
+
   @Prop()
   rating?: number;
 
@@ -193,7 +199,7 @@ LeadSchema.index(
   { phoneKeys: 1 },
   {
     unique: true,
-    partialFilterExpression: { 'phoneKeys.0': { $exists: true }, placeId: { $exists: false } },
+    partialFilterExpression: { 'phoneKeys.0': { $exists: true }, hasPlaceId: false },
     name: 'uniq_phone_keys',
   },
 );
@@ -209,7 +215,7 @@ LeadSchema.index(
   { websiteDomain: 1 },
   {
     unique: true,
-    partialFilterExpression: { websiteDomain: { $type: 'string' }, placeId: { $exists: false } },
+    partialFilterExpression: { websiteDomain: { $type: 'string' }, hasPlaceId: false },
     name: 'uniq_website_domain',
   },
 );

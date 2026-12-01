@@ -25,7 +25,7 @@ npm run dev
 
 Sales console: `http://localhost:3001`. Trình duyệt gọi API cùng origin qua rewrite `/backend` (cookie `httpOnly` `tl_session`). Có thể đổi API upstream bằng `NEXT_PUBLIC_API_URL`.
 
-Migration chạy khi API khởi động: map trạng thái cũ, điền khóa chuẩn hóa, rồi tạo unique index. Có thể chạy riêng:
+Migration chạy khi API khởi động: map trạng thái cũ, điền khóa chuẩn hóa (kể cả `hasPlaceId`), rồi tạo unique index. Có thể chạy riêng:
 
 ```bash
 cd be
@@ -248,7 +248,7 @@ Chuẩn hóa trước khi so và trước khi ghi:
 - Website: chỉ domain, bỏ `www`.
 - `placeId`: đúng chuỗi Google place id. URL Maps cũ có `query_place_id` hoặc `place_id` cũng được nhận khi migration.
 
-Unique index một phần trên `phoneKeys`, `instagramHandle`, `websiteDomain`, `placeId`. Lead chỉ có Instagram (không phone, không placeId) vẫn hợp lệ. Index được tạo sau bước migration.
+Unique index một phần trên `phoneKeys`, `instagramHandle`, `facebookPath`, `websiteDomain`, `placeId`. Index phone và website chỉ gồm lead có `hasPlaceId: false` (MongoDB 7 không nhận `$exists: false` trong partial index). Hai cơ sở khác `placeId` vẫn được trùng số hoặc domain. Lead chỉ có Instagram vẫn hợp lệ. Migration điền `hasPlaceId` cho mọi lead cũ trước khi tạo index, và chạy lại không ghi đè giá trị đã đúng.
 
 Nếu dữ liệu cũ trùng khóa, bản ghi sớm hơn giữ khóa chuẩn. Bản sau giữ nguyên số/URL gốc, bỏ khóa unique và gắn `dedupeConflict: true`. Không xóa lead.
 
