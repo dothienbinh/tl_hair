@@ -34,7 +34,7 @@ export function Dashboard() {
         </section>
         <section className="split-grid main-split">
           <div className="panel pipeline-panel">
-            <SectionTitle title="Trạng thái lead" hint="new → qualified → assigned → contacted → replied → interested → won/lost" />
+            <SectionTitle title="Trạng thái lead" hint="new → qualified → assigned → contacted → replied → interested → quoted → sample → won, hoặc lost" />
             <div className="pipeline-list">
               {pipeline.map((status, index) => {
                 const count = counts[status] ?? 0;

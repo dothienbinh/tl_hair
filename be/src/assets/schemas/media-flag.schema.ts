@@ -18,6 +18,12 @@ export class MediaFlag {
   postedAt?: Date;
 
   @Prop()
+  postUrl?: string;
+
+  @Prop()
+  channel?: string;
+
+  @Prop()
   actorType?: string;
 
   @Prop()

@@ -39,6 +39,28 @@ describe('system-of-record migration', () => {
     expect(second.set.websiteDomain).toBeUndefined();
   });
 
+  it('keeps the oldest place id, including one recovered from a Maps URL', () => {
+    const seen = emptySeen();
+    const first = planLeadMigration({
+      _id: 'old',
+      status: 'new',
+      phone: '0901234567',
+      googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=Salon&query_place_id=ChIJoldestplace',
+    }, seen);
+    const second = planLeadMigration({
+      _id: 'new',
+      status: 'new',
+      placeId: 'ChIJoldestplace',
+      phone: '+84901234567',
+    }, seen);
+    expect(first.set.placeId).toBe('ChIJoldestplace');
+    expect(first.set.phoneE164).toBe('+84901234567');
+    expect(first.conflict).toBe(false);
+    expect(second.conflict).toBe(true);
+    expect(second.set.placeId).toBeUndefined();
+    expect(second.set.phoneE164).toBeUndefined();
+  });
+
   it('is idempotent when the same oldest lead is planned again on a fresh index', () => {
     const original = {
       _id: 'a',
@@ -66,8 +88,11 @@ describe('lead rules', () => {
     expect(canTransition('assigned', 'contacted')).toBe(true);
     expect(canTransition('contacted', 'replied')).toBe(true);
     expect(canTransition('replied', 'interested')).toBe(true);
-    expect(canTransition('interested', 'won')).toBe(true);
-    expect(canTransition('interested', 'lost')).toBe(true);
+    expect(canTransition('interested', 'quoted')).toBe(true);
+    expect(canTransition('quoted', 'sample')).toBe(true);
+    expect(canTransition('sample', 'won')).toBe(true);
+    expect(canTransition('interested', 'won')).toBe(false);
+    expect(canTransition('quoted', 'lost')).toBe(true);
     expect(canTransition('new', 'won')).toBe(false);
     expect(canTransition('contacted', 'archived')).toBe(true);
     expect(canEnrichLead('lead_finder', 'new')).toBe(true);

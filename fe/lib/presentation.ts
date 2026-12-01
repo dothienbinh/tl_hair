@@ -7,6 +7,8 @@ export const statusLabels: Record<string, string> = {
   contacted: 'Đã liên hệ',
   replied: 'Đã phản hồi',
   interested: 'Quan tâm',
+  quoted: 'Đã báo giá',
+  sample: 'Đã gửi mẫu',
   won: 'Thành công',
   lost: 'Không thành',
   archived: 'Lưu trữ',
@@ -20,7 +22,7 @@ export const statusLabels: Record<string, string> = {
   failed: 'Lỗi',
 };
 
-export const pipeline: LeadStatus[] = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'won', 'lost'];
+export const pipeline: LeadStatus[] = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'quoted', 'sample', 'won', 'lost'];
 
 export const outreachEntryMethodLabels: Record<string, string> = {
   ai_scoring: 'AI chấm điểm',

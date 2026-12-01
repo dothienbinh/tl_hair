@@ -1,0 +1,18 @@
+[
+  {
+    "title": "Kim's Island",
+    "categoryName": "Chinese restaurant",
+    "address": "175 Main St, Staten Island, NY 10307",
+    "street": "175 Main St",
+    "city": "Staten Island",
+    "countryCode": "US",
+    "website": "http://kimsislandsi.com/",
+    "phone": "(718) 356-5168",
+    "phoneUnformatted": "+17183565168",
+    "totalScore": 4.5,
+    "reviewsCount": 91,
+    "placeId": "ChIJJQz5EZzKw4kRCZ95UajbyGw",
+    "url": "https://www.google.com/maps/search/?api=1&query=Kim%27s%20Island&query_place_id=ChIJJQz5EZzKw4kRCZ95UajbyGw",
+    "instagrams": ["https://www.instagram.com/kimsisland/"]
+  }
+]

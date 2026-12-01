@@ -1,5 +1,5 @@
 import { Connection } from 'mongoose';
-import { normalizeInstagram, normalizePhone, normalizeWebsite } from '../identity/normalize';
+import { inspectIdentity } from '../identity/dedupe';
 
 const STATUS_MAP: Record<string, string> = {
   drafted: 'qualified',
@@ -11,10 +11,11 @@ export type SeenKeys = {
   phones: Map<string, string>;
   instagram: Map<string, string>;
   websites: Map<string, string>;
+  placeIds: Map<string, string>;
 };
 
 export function emptySeen(): SeenKeys {
-  return { phones: new Map(), instagram: new Map(), websites: new Map() };
+  return { phones: new Map(), instagram: new Map(), websites: new Map(), placeIds: new Map() };
 }
 
 export type LeadMigrationPlan = {
@@ -47,16 +48,27 @@ function sameList(left: unknown, right: unknown) {
 export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): LeadMigrationPlan {
   const id = String(doc._id);
   const status = STATUS_MAP[doc.status] ?? doc.status ?? 'new';
-  const phone = claim(normalizePhone(doc.phone), seen.phones, id);
-  const whatsapp = claim(normalizePhone(doc.whatsapp), seen.phones, id);
-  const instagram = claim(normalizeInstagram(doc.instagramUrl), seen.instagram, id);
-  const website = claim(normalizeWebsite(doc.website), seen.websites, id);
+  const identity = inspectIdentity({
+    phone: doc.phone,
+    whatsapp: doc.whatsapp,
+    instagramUrl: doc.instagramUrl,
+    website: doc.website,
+    email: doc.email,
+    placeId: typeof doc.placeId === 'string' ? doc.placeId : undefined,
+    googleMapsUrl: doc.googleMapsUrl,
+  });
+  const phone = claim(identity.phoneE164, seen.phones, id);
+  const whatsapp = claim(identity.whatsappE164, seen.phones, id);
+  const instagram = claim(identity.instagramHandle, seen.instagram, id);
+  const website = claim(identity.websiteDomain, seen.websites, id);
+  const place = claim(identity.placeId, seen.placeIds, id);
   const phoneKeys = [...new Set([phone.value, whatsapp.value].filter((value): value is string => Boolean(value)))];
-  const conflict = phone.conflict || whatsapp.conflict || instagram.conflict || website.conflict;
+  const conflict = phone.conflict || whatsapp.conflict || instagram.conflict || website.conflict || place.conflict;
   const dedupeKeys = [
     ...phoneKeys.map((value) => `phone:${value}`),
     instagram.value ? `instagram:${instagram.value}` : undefined,
     website.value ? `website:${website.value}` : undefined,
+    place.value ? `place:${place.value}` : undefined,
   ].filter((value): value is string => Boolean(value));
 
   const set: Record<string, unknown> = {};
@@ -74,6 +86,7 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
   put('whatsappE164', whatsapp.value);
   put('instagramHandle', instagram.value);
   put('websiteDomain', website.value);
+  put('placeId', place.value);
   if (phoneKeys.length) {
     if (!sameList(doc.phoneKeys, phoneKeys)) set.phoneKeys = phoneKeys;
   } else if (Array.isArray(doc.phoneKeys) && doc.phoneKeys.length) {
@@ -117,6 +130,50 @@ export async function migrateLeadDocuments(connection: Connection) {
     updated += 1;
   }
   return { scanned: docs.length, updated, conflicts, statusChanges };
+}
+
+export async function backfillStatusHistory(connection: Connection) {
+  const leads = connection.collection('leads');
+  const events = connection.collection('status_events');
+  const docs = await leads.find({}).project({ status: 1, createdAt: 1, updatedAt: 1 }).toArray();
+  let inserted = 0;
+  for (const doc of docs) {
+    const leadId = String(doc._id);
+    const existing = await events.countDocuments({ leadId });
+    if (existing > 0) continue;
+    const created = doc.createdAt ? new Date(doc.createdAt) : new Date();
+    const updated = doc.updatedAt ? new Date(doc.updatedAt) : created;
+    const status = typeof doc.status === 'string' && doc.status ? doc.status : 'new';
+    await events.insertOne({
+      leadId,
+      to: 'new',
+      at: created,
+      actorType: 'system',
+      actorId: 'migration',
+      actorLabel: 'migration',
+    });
+    inserted += 1;
+    if (status !== 'new') {
+      await events.insertOne({
+        leadId,
+        from: 'new',
+        to: status,
+        at: updated,
+        actorType: 'system',
+        actorId: 'migration',
+        actorLabel: 'migration',
+      });
+      inserted += 1;
+    }
+  }
+  return { leads: docs.length, inserted };
+}
+
+export async function canonicalizeMessageDirections(connection: Connection) {
+  const messages = connection.collection('messagelogs');
+  const sent = await messages.updateMany({ direction: 'sent' }, { $set: { direction: 'outbound' } });
+  const replies = await messages.updateMany({ direction: 'reply' }, { $set: { direction: 'inbound' } });
+  return { outbound: sent.modifiedCount, inbound: replies.modifiedCount };
 }
 
 export async function syncAllIndexes(connection: Connection) {

@@ -7,7 +7,7 @@ import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { EmptyState, Pagination, SectionTitle, StatusBadge, Toast } from './ui';
 
-const STATUSES = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'won', 'lost', 'archived'];
+const STATUSES = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'quoted', 'sample', 'won', 'lost', 'archived'];
 
 export function LeadsBoard() {
   const session = useSession();
@@ -51,9 +51,18 @@ export function LeadsBoard() {
       setNotice('Chọn người phụ trách trước khi chuyển sang Đã giao.');
       return;
     }
+    let lostReason: string | undefined;
+    if (next === 'lost' && lead.status !== 'lost') {
+      const reason = window.prompt('Lý do không thành công?');
+      if (!reason?.trim()) {
+        setNotice('Cần lý do khi chuyển sang Không thành.');
+        return;
+      }
+      lostReason = reason.trim();
+    }
     setBusyId(lead._id);
     try {
-      await updateLeadStatus(lead._id, { status: next, assignedTo: assignedTo || lead.assignedTo });
+      await updateLeadStatus(lead._id, { status: next, assignedTo: assignedTo || lead.assignedTo, lostReason });
       await load();
     } catch (cause) {
       setNotice(cause instanceof ApiError ? cause.message : 'Không cập nhật được trạng thái.');

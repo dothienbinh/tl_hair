@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { getLead, updateLeadContact, type Lead } from '../lib/api';
+import { LeadOperations } from './lead-operations';
 import { formatDate as formatDateTime } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
@@ -157,6 +158,7 @@ export function LeadDetail({ id }: { id: string }) {
           {website ? <><div className="website-preview"><span>↗</span><div><strong>{lead.website}</strong><p>Mở website doanh nghiệp trong tab mới.</p></div></div><a className="primary-button" href={website} target="_blank" rel="noreferrer">Truy cập website</a></> : <p className="muted">File dữ liệu chưa có website cho khách hàng này.</p>}
         </article>
 
+        <LeadOperations lead={lead} onLead={setLead} />
         {(lead.outreachAngle || lead.note || lead.messageDraft) && <article className="panel lead-detail-card lead-ai-card">
           <SectionHeading title="Thông tin chăm sóc" />
           {lead.outreachAngle && <Fact label="Hướng tiếp cận AI" value={lead.outreachAngle} />}

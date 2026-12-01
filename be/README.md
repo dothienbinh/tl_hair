@@ -43,6 +43,9 @@ npm run migrate
 | `SESSION_COOKIE_SECURE` | `true` khi site chạy HTTPS |
 | `SESSION_COOKIE_SAMESITE` | `lax` khi UI proxy cùng site; `none` chỉ khi cookie phải cross-site |
 | `AUTOMATION_ENABLED` | `false` tắt Apify, AI nội bộ và đăng Meta |
+| `IMPORT_RAW_MAX_BYTES` | Trần payload raw của `POST /imports`, mặc định 32MB. File lớn hơn bị từ chối; phần dưới trần được cắt chunk |
+| `FIRST_CONTACT_DAILY_LIMIT_WHATSAPP` | Số khách mới được liên hệ lần đầu trên WhatsApp mỗi ngày. Mặc định `50`. `0` là chặn hết |
+| `FIRST_CONTACT_DAILY_LIMIT_INSTAGRAM` | Như trên, cho Instagram |
 
 Các biến cũ (`MONGO_URI`, `FRONTEND_ORIGIN`, `APP_TIMEZONE`, `UPLOAD_DIR`, `PUBLIC_API_URL`, Redis, và khóa Apify/OpenAI/Meta) giữ nguyên. Khóa bên thứ ba để trống là đủ cho system of record.
 
@@ -56,8 +59,9 @@ Mọi route khác từ chối nếu không đăng nhập và không khai báo va
 | --- | --- |
 | `admin` | Toàn bộ, gồm quản lý user và API key |
 | `sales_lead` | Đọc lead, đổi trạng thái, ghi tin đã gửi/phản hồi, đặt follow-up, quản lý media và đánh dấu đã đăng |
-| `lead_finder` | Tạo lead, kiểm tra trùng, bổ sung phone/WhatsApp/Instagram/website/email khi status là `new` hoặc `qualified`. Không xóa |
+| `lead_finder` | Tạo lead, kiểm tra trùng, gửi raw Apify vào `/imports`, bổ sung liên hệ khi status là `new` hoặc `qualified`. Không xóa |
 | `viewer` | Chỉ đọc. `phone`, `whatsapp`, `email` và số E.164 bị che trong response |
+| `reporter` | Chỉ `GET /reports`. Không thấy liên hệ, chỉ số tổng hợp |
 
 Không có API xóa lead. Kết thúc hồ sơ bằng `lost` hoặc `archived`.
 
@@ -71,7 +75,7 @@ curl -c cookies.txt -H 'Content-Type: application/json' \
 
 Mỗi bot có một API key, hash SHA-256 trong Mongo (secret đủ entropy nên không dùng argon2, để tra theo hash). Giá trị `tlh_...` chỉ trả về một lần lúc `POST /api-keys`. Thu hồi bằng `POST /api-keys/:id/revoke`. Key gắn một role và danh sách scope; scope phải nằm trong quyền của role đó.
 
-Scope: `leads:create`, `leads:check`, `leads:read`, `leads:update_status`, `leads:enrich`, `messages:log`, `followups:schedule`, `media:read`, `media:upload`, `media:mark_posted`, `media:delete`, `users:manage`, `keys:manage`, `export:leads`.
+Scope: `leads:create`, `leads:check`, `leads:read`, `leads:update_status`, `leads:enrich`, `leads:do_not_contact`, `messages:log`, `followups:schedule`, `quotes:write`, `orders:write`, `imports:create`, `imports:read`, `reports:read`, `media:read`, `media:upload`, `media:mark_posted`, `media:delete`, `users:manage`, `keys:manage`, `export:leads`.
 
 Gửi key bằng `Authorization: Bearer tlh_...` hoặc `X-Api-Key`. Có header key thì cookie session không được dùng làm fallback.
 
@@ -145,8 +149,42 @@ curl -sS -X PATCH "$API/assets/posted" \
   -H "CF-Access-Client-Secret: $CF_SECRET" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"folder":"2026/12/01","filename":"look-1.jpg","posted":true}'
+  -d '{"folder":"2026/12/01","filename":"look-1.jpg","posted":true,"postUrl":"https://instagram.com/p/example","channel":"instagram","postedAt":"2026-12-01T03:00:00.000Z"}'
+
+# Liên hệ lần đầu. 429 khi hết hạn mức ngày của kênh. Lead doNotContact bị 403.
+curl -sS "$API/leads/first-contact-limits" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY"
+
+curl -sS -X POST "$API/leads/LEAD_ID/orders" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"currency":"USD","lines":[{"product":"weft","quantity":2,"unitPrice":80}]}'
 ```
+
+Bot `lead_finder` gửi **raw Apify**, không gửi lead đã chuẩn hóa. Ứng dụng không gọi Apify. `actor` là chuỗi tự do; ba mapper hiện có:
+
+- `compass/crawler-google-places`
+- `apify/instagram-hashtag-scraper`
+- `apify/instagram-profile-scraper`
+
+Actor lạ vẫn được lưu raw và trả `422` với `No mapper for actor ...`. Admin chạy lại `POST /imports/:id/reprocess` sau khi mapper đổi.
+
+```bash
+curl -sS -X POST "$API/imports" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"actor":"compass/crawler-google-places","runId":"RUN_ID","cost":1.2,"raw":[{"title":"Salon Example","phoneUnformatted":"+84901234567","placeId":"ChIJexampleplace","city":"Hanoi","countryCode":"VN","categoryName":"Hair salon","website":"https://example.com","url":"https://maps.google.com/?query_place_id=ChIJexampleplace","totalScore":4.6,"reviewsCount":12}]}'
+```
+
+Mỗi dòng trong `results` là `added` (kèm `leadId`), `duplicate` (kèm `leadId`, `matchedOn`, `field`) hoặc `error` (kèm `reason`). Post hashtag cùng một `ownerUsername` gộp một lead; lead đó trùng handle với profile scraper.
+
+Bot `reporter` (scope `reports:read`) chỉ gọi `GET /reports?from=2026-12-01&to=2026-12-02`. Response không có số điện thoại hay email.
 
 Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 
@@ -159,8 +197,14 @@ Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 | `GET` | `/auth/me` | đã đăng nhập | — |
 | `GET` | `/leads/check` | admin, lead_finder | `leads:check` |
 | `POST` | `/leads` | admin, lead_finder | `leads:create` |
-| `GET` | `/leads`, `/leads/:id` | mọi role | `leads:read` |
-| `GET` | `/leads/follow-ups/today` | mọi role | `leads:read` |
+| `GET` | `/leads`, `/leads/:id` | admin, sales_lead, lead_finder, viewer | `leads:read` |
+| `GET` | `/leads/follow-ups/today`, `/leads/follow-ups/due` | mọi role trừ reporter | `leads:read` |
+| `GET` | `/leads/missing-contact` | admin, sales_lead, lead_finder | `leads:read` |
+| `GET` | `/leads/first-contact-limits` | admin, sales_lead | `messages:log` |
+| `POST` | `/imports` | admin, lead_finder | `imports:create` |
+| `GET` | `/imports`, `/imports/:id`, `/imports/:id/raw` | admin | `imports:read` |
+| `POST` | `/imports/:id/reprocess` | admin | `imports:create` |
+| `GET` | `/reports` | admin, reporter | `reports:read` |
 | `GET` | `/leads/export` | admin, sales_lead | `export:leads` |
 | `PATCH` | `/leads/:id/enrich` hoặc `/contact` | admin, lead_finder | `leads:enrich` |
 | `PATCH` | `/leads/:id/status` | admin, sales_lead | `leads:update_status` |
@@ -172,13 +216,19 @@ Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 | `DELETE` | `/assets` | admin, sales_lead | `media:delete` |
 | `GET/POST/PATCH` | `/users`, `/api-keys` | admin | `users:manage` hoặc `keys:manage` |
 
-`POST /leads` nhận một lead hoặc `{ "leads": [ ... ] }`. Lô trả `created`, `duplicate`, `invalid` theo từng dòng. Một lead bị trùng trả `409` với `matches[].matchedOn`.
+`POST /leads` nhận một lead hoặc `{ "leads": [ ... ] }` đã là hồ sơ lead, không phải JSON Apify. Lô trả `created`, `duplicate`, `invalid`. Một lead bị trùng trả `409` với `matches[].matchedOn` (`phone`, `instagram`, `website`, `placeId`).
+
+`POST /imports` nhận `{ actor, runId, raw, cost? }`. `raw` là mảng JSON đúng như Apify trả. `leads` nếu có thì bị bỏ qua. Server map theo actor, rồi chuẩn hóa và chống trùng bằng cùng module với `POST /leads` và `GET /leads/check`.
 
 `assignedTo` là id hoặc email của user đang hoạt động. `source` nên do bot gửi; nếu bỏ trống thì bot được ghi `bot`, người dùng được ghi `manual`.
 
 Ghi `direction: sent` khi status là `assigned` chuyển lead sang `contacted`. Ghi `direction: reply` khi status là `contacted` chuyển sang `replied`. Các bước khác dùng `PATCH /status`.
 
-Luồng trạng thái: `new → qualified → assigned → contacted → replied → interested → won` hoặc `lost`. `archived` đi được từ mọi trạng thái đang mở. Admin có thể sửa lệch luồng; role khác bị `400` nếu nhảy bước. Lead không hard-delete.
+Luồng trạng thái: `new → qualified → assigned → contacted → replied → interested → quoted → sample → won`. `lost` cần `lostReason`. `archived` đi được từ mọi trạng thái đang mở. Admin có thể sửa lệch luồng; role khác bị `400` nếu nhảy bước. Lead không hard-delete.
+
+`direction` của tin nhắn là `outbound` hoặc `inbound` (`sent` / `reply` vẫn được nhận). Outbound lần đầu trên WhatsApp hoặc Instagram tính vào hạn mức ngày và bị `429` khi hết slot. Lead `doNotContact` từ chối mọi outbound.
+
+Báo giá: `POST /leads/:id/quotes`. Đơn: `POST /leads/:id/orders` với `lines[].product`, `quantity`, `unitPrice`, `currency`. Tổng do server tính. `orderValue` trên lead là tổng các đơn. Doanh thu trên `/reports` chỉ tính đơn của lead đang `won`.
 
 ## Dedupe
 
@@ -187,8 +237,9 @@ Chuẩn hóa trước khi so và trước khi ghi:
 - Số điện thoại / WhatsApp: E.164 qua `libphonenumber`. Chỉ khi chuỗi **không** bắt đầu bằng `+` hoặc `00` thì mặc định region `VN`.
 - Instagram: chữ thường, bỏ `@`, nếu là URL thì chỉ lấy handle profile (bỏ `/p/`, `/reel/`, …).
 - Website: chỉ domain, bỏ `www`.
+- `placeId`: đúng chuỗi Google place id. URL Maps cũ có `query_place_id` hoặc `place_id` cũng được nhận khi migration.
 
-Unique index một phần trên `phoneKeys` (mảng E.164 của phone và WhatsApp), `instagramHandle`, `websiteDomain`. Lead không có các trường này không bị coi là trùng nhau. Index được tạo sau bước migration, `autoIndex` của Mongoose tắt để dữ liệu cũ được gỡ xung đột trước.
+Unique index một phần trên `phoneKeys`, `instagramHandle`, `websiteDomain`, `placeId`. Lead chỉ có Instagram (không phone, không placeId) vẫn hợp lệ. Index được tạo sau bước migration.
 
 Nếu dữ liệu cũ trùng khóa, bản ghi sớm hơn giữ khóa chuẩn. Bản sau giữ nguyên số/URL gốc, bỏ khóa unique và gắn `dedupeConflict: true`. Không xóa lead.
 
@@ -198,9 +249,11 @@ Trạng thái cũ được map khi boot: `drafted` và `approved` → `qualified
 
 Collection `auditlogs` ghi:
 
-- `lead.status_change` (người và bot; `actorType` phân biệt)
+- `lead.status_change` (người và bot; `actorType` phân biệt). Mọi lần đổi trạng thái cũng vào `status_events` để tính thời gian chốt
 - `api_key.create`, `api_key.revoke`
 - `export` khi `GET /leads/export`
+- `import.create`, `import.reprocess`
+- `lead.do_not_contact`
 
 Metadata của key chỉ có tên và prefix, không có secret.
 
@@ -211,9 +264,13 @@ Tối giản, để designer chỉnh sau:
 - `/login`
 - `/` tổng quan
 - `/leads` danh sách, trạng thái, người phụ trách, follow-up
-- `/follow-ups` việc đến hạn trong ngày theo `APP_TIMEZONE`
-- `/assets` thư viện và cờ đã đăng
+- `/follow-ups` việc hôm nay và quá hạn theo `APP_TIMEZONE`
+- `/missing-contacts` lead `new`/`qualified` thiếu WhatsApp hoặc Instagram
+- `/imports` lịch sử import (admin): actor, run, ngày, số thêm/trùng/lỗi; bấm vào xem raw và từng dòng trùng khớp field nào
+- `/reports` số liệu tổng hợp
+- `/assets` thư viện, cờ đã đăng (URL, ngày, kênh) và lead đã nhận file
 - `/admin` user và API key
+- Hồ sơ lead: hội thoại, báo giá/đơn, lịch sử trạng thái
 
 ## Automation cũ
 

@@ -1,12 +1,15 @@
 export type LeadStatus =
   | 'new'
   | 'qualified'
-  | 'drafted'
-  | 'approved'
+  | 'assigned'
   | 'contacted'
   | 'replied'
   | 'interested'
-  | 'converted'
+  | 'quoted'
+  | 'sample'
+  | 'won'
+  | 'lost'
+  | 'archived'
   | string;
 
 export type Lead = {
@@ -37,6 +40,18 @@ export type Lead = {
   assignedTo?: string;
   assignedToLabel?: string;
   nextFollowUpAt?: string;
+  placeId?: string;
+  profileUrl?: string;
+  sourceActor?: string;
+  sourceRunId?: string;
+  doNotContact?: boolean;
+  doNotContactReason?: string;
+  lostReason?: string;
+  orderValue?: number;
+  orderCurrency?: string;
+  rating?: number;
+  reviewCount?: number;
+  customerType?: string;
   phoneE164?: string;
   instagramHandle?: string;
   websiteDomain?: string;
@@ -91,6 +106,10 @@ export type StoredAsset = {
   isUsed: boolean;
   usedIn: ('post' | 'reel')[];
   posted?: boolean;
+  postedAt?: string | null;
+  postUrl?: string | null;
+  channel?: string | null;
+  sentToLeadIds?: string[];
 };
 
 export type AssetFolderYear = {
@@ -105,7 +124,7 @@ export type SessionUser = {
   id: string;
   email: string;
   name: string;
-  role: 'admin' | 'sales_lead' | 'lead_finder' | 'viewer';
+  role: 'admin' | 'sales_lead' | 'lead_finder' | 'viewer' | 'reporter';
 };
 
 export type Assignee = { id: string; name: string; email: string; role: string };
@@ -277,7 +296,7 @@ export function getFollowUps() {
   return request<Lead[]>('/leads/follow-ups/today');
 }
 
-export function updateLeadStatus(id: string, body: { status: string; assignedTo?: string; nextFollowUpAt?: string }) {
+export function updateLeadStatus(id: string, body: { status: string; assignedTo?: string; nextFollowUpAt?: string; lostReason?: string }) {
   return request<Lead>(`/leads/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify(body) });
 }
 
@@ -313,6 +332,109 @@ export function revokeApiKey(id: string) {
   return request<ApiKeySummary>(`/api-keys/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
 }
 
-export function markAssetPosted(asset: Pick<StoredAsset, 'folder' | 'filename'>, posted: boolean) {
-  return request<{ posted: boolean }>(`/assets/posted`, { method: 'PATCH', body: JSON.stringify({ folder: asset.folder, filename: asset.filename, posted }) });
+export function markAssetPosted(asset: Pick<StoredAsset, 'folder' | 'filename'>, posted: boolean, extra?: { postUrl?: string; channel?: string; postedAt?: string }) {
+  return request<{ posted: boolean; postUrl?: string | null; channel?: string | null; postedAt?: string | null }>(`/assets/posted`, {
+    method: 'PATCH',
+    body: JSON.stringify({ folder: asset.folder, filename: asset.filename, posted, ...extra }),
+  });
+}
+
+export type ImportSummary = {
+  id: string;
+  actor: string;
+  runId: string;
+  cost: number | null;
+  counts: { total: number; added: number; duplicate: number; error: number };
+  rawBytes: number;
+  mapperError: string | null;
+  submittedBy: string | null;
+  createdAt: string | null;
+};
+
+export type ImportResultRow = {
+  index: number;
+  outcome: 'added' | 'duplicate' | 'error';
+  name?: string;
+  leadId?: string;
+  matchedOn?: string[];
+  field?: string;
+  reason?: string;
+  enriched?: string[];
+};
+
+export function getImports() {
+  return request<ImportSummary[]>('/imports?limit=100');
+}
+
+export function getImport(id: string) {
+  return request<ImportSummary & { results: ImportResultRow[] }>(`/imports/${encodeURIComponent(id)}?limit=1000`);
+}
+
+export function getImportRaw(id: string) {
+  return request<unknown>(`/imports/${encodeURIComponent(id)}/raw`);
+}
+
+export function reprocessImport(id: string) {
+  return request<ImportSummary & { results: ImportResultRow[] }>(`/imports/${encodeURIComponent(id)}/reprocess`, { method: 'POST' });
+}
+
+export function getFollowUpsDue() {
+  return request<{ today: Lead[]; overdue: Lead[] }>('/leads/follow-ups/due');
+}
+
+export function getMissingContacts() {
+  return request<Array<Lead & { missingWhatsapp: boolean; missingInstagram: boolean }>>('/leads/missing-contact');
+}
+
+export type LeadMessage = {
+  _id: string;
+  direction: string;
+  channel: string;
+  body?: string;
+  summary?: string;
+  occurredAt: string;
+  actorLabel?: string;
+};
+
+export type CommercialDoc = {
+  _id: string;
+  kind: 'quote' | 'order';
+  currency: string;
+  total: number;
+  lines: { product: string; quantity: number; unitPrice: number }[];
+  createdAt?: string;
+};
+
+export type StatusEvent = { from?: string; to: string; at: string; actorLabel?: string; lostReason?: string };
+
+export function getLeadMessages(id: string) {
+  return request<LeadMessage[]>(`/leads/${encodeURIComponent(id)}/messages`);
+}
+
+export function logLeadMessage(id: string, body: { direction: string; channel: string; text?: string; summary?: string }) {
+  return request(`/leads/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function getQuotes(id: string) {
+  return request<CommercialDoc[]>(`/leads/${encodeURIComponent(id)}/quotes`);
+}
+
+export function getOrders(id: string) {
+  return request<CommercialDoc[]>(`/leads/${encodeURIComponent(id)}/orders`);
+}
+
+export function addCommercial(id: string, kind: 'quote' | 'order', body: { currency: string; lines: { product: string; quantity: number; unitPrice: number }[] }) {
+  return request<CommercialDoc>(`/leads/${encodeURIComponent(id)}/${kind === 'quote' ? 'quotes' : 'orders'}`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function getStatusHistory(id: string) {
+  return request<StatusEvent[]>(`/leads/${encodeURIComponent(id)}/status-history`);
+}
+
+export function setDoNotContact(id: string, doNotContact: boolean, reason?: string) {
+  return request<Lead>(`/leads/${encodeURIComponent(id)}/do-not-contact`, { method: 'PATCH', body: JSON.stringify({ doNotContact, reason }) });
+}
+
+export function getReport() {
+  return request<Record<string, unknown>>('/reports');
 }

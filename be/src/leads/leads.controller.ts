@@ -7,6 +7,8 @@ import type { Actor } from '../auth/roles';
 import { CheckLeadQueryDto } from './dto/check-lead-query.dto';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { ImportLeadsDto } from './dto/import-leads.dto';
+import { CreateCommercialDto } from './dto/create-commercial.dto';
+import { DoNotContactDto } from './dto/do-not-contact.dto';
 import { LogMessageDto } from './dto/log-message.dto';
 import { ScheduleFollowUpDto } from './dto/schedule-follow-up.dto';
 import { UpdateCrawlSettingsDto } from './dto/update-crawl-settings.dto';
@@ -67,6 +69,27 @@ export class LeadsController {
     return this.leads.followUpsToday(actor);
   }
 
+  @Get('follow-ups/due')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  followUpsDue(@CurrentActor() actor: Actor) {
+    return this.leads.followUpsDue(actor);
+  }
+
+  @Get('missing-contact')
+  @Roles('admin', 'sales_lead', 'lead_finder')
+  @Scopes('leads:read')
+  missingContact(@Query('missing') missing: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.missingContact(actor, missing ?? 'any');
+  }
+
+  @Get('first-contact-limits')
+  @Roles('admin', 'sales_lead')
+  @Scopes('messages:log')
+  firstContactLimits() {
+    return this.leads.firstContactLimits();
+  }
+
   @Get('export')
   @Roles('admin', 'sales_lead')
   @Scopes('export:leads')
@@ -93,6 +116,55 @@ export class LeadsController {
   @Scopes('leads:read')
   listMessages(@Param('id') id: string) {
     return this.leads.listMessages(id);
+  }
+
+  @Patch(':id/do-not-contact')
+  @Roles('admin', 'sales_lead')
+  @Scopes('leads:do_not_contact')
+  doNotContact(@Param('id') id: string, @Body() body: DoNotContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.setDoNotContact(id, body, actor);
+  }
+
+  @Get(':id/quotes')
+  @Roles('admin', 'sales_lead', 'viewer')
+  @Scopes('leads:read')
+  listQuotes(@Param('id') id: string) {
+    return this.leads.listCommercial(id, 'quote');
+  }
+
+  @Post(':id/quotes')
+  @Roles('admin', 'sales_lead')
+  @Scopes('quotes:write')
+  addQuote(@Param('id') id: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) {
+    return this.leads.addCommercial(id, 'quote', body, actor);
+  }
+
+  @Get(':id/orders')
+  @Roles('admin', 'sales_lead', 'viewer')
+  @Scopes('leads:read')
+  listOrders(@Param('id') id: string) {
+    return this.leads.listCommercial(id, 'order');
+  }
+
+  @Post(':id/orders')
+  @Roles('admin', 'sales_lead')
+  @Scopes('orders:write')
+  addOrder(@Param('id') id: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) {
+    return this.leads.addCommercial(id, 'order', body, actor);
+  }
+
+  @Get(':id/status-history')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  statusHistory(@Param('id') id: string) {
+    return this.leads.statusHistory(id);
+  }
+
+  @Get(':id/media-sent')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  mediaSent(@Param('id') id: string) {
+    return this.leads.mediaSent(id);
   }
 
   @Post(':id/messages')

@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
-import type { Role, Scope } from '../roles';
+import { ROLES, type Role, type Scope } from '../roles';
 
 export type ApiKeyDocument = HydratedDocument<ApiKey>;
 
@@ -15,7 +15,7 @@ export class ApiKey {
   @Prop({ required: true, unique: true })
   keyHash: string;
 
-  @Prop({ required: true, enum: ['admin', 'sales_lead', 'lead_finder', 'viewer'] })
+  @Prop({ required: true, enum: [...ROLES] })
   role: Role;
 
   @Prop({ type: [String], required: true })

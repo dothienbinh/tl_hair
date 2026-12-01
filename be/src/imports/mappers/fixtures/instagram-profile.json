@@ -1,0 +1,27 @@
+[
+  {
+    "inputUrl": "https://www.instagram.com/salon.example",
+    "username": "salon.example",
+    "url": "https://www.instagram.com/salon.example/",
+    "fullName": "Salon Example",
+    "biography": "Hair extensions in Hanoi. WhatsApp https://wa.me/84901234567 or owner@salon.example",
+    "externalUrl": "https://www.salon.example/book",
+    "businessCategoryName": "Beauty Salon",
+    "businessEmail": null,
+    "businessPhoneNumber": null,
+    "businessAddress": null,
+    "about": { "country": "Vietnam" }
+  },
+  {
+    "username": "studio.phone",
+    "fullName": "Studio Phone",
+    "biography": "Book a chair",
+    "externalUrl": "https://studio.example",
+    "url": "https://www.instagram.com/studio.phone/",
+    "businessCategoryName": "Hair Salon",
+    "businessEmail": "hello@studio.example",
+    "businessPhoneNumber": "+1 202-555-0123",
+    "businessAddress": { "street_address": "1 Main St", "city_name": "Hanoi" },
+    "about": { "country": "Vietnam" }
+  }
+]

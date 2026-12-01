@@ -43,8 +43,15 @@ describe('access decisions', () => {
   });
 
   it('rejects scopes outside the role that a key is bound to', () => {
-    expect(scopesAllowedForRole('lead_finder', ['leads:create', 'media:delete'])).toEqual(['media:delete']);
-    expect(scopesAllowedForRole('sales_lead', ['messages:log', 'media:mark_posted'])).toEqual([]);
+    expect(scopesAllowedForRole('lead_finder', ['leads:create', 'imports:create', 'media:delete'])).toEqual(['media:delete']);
+    expect(scopesAllowedForRole('sales_lead', ['messages:log', 'quotes:write', 'orders:write'])).toEqual([]);
+    expect(scopesAllowedForRole('reporter', ['reports:read', 'leads:read'])).toEqual(['leads:read']);
+  });
+
+  it('lets a reporting bot read aggregates and keeps it off lead routes', () => {
+    const reporter: Actor = { kind: 'bot', id: 'k3', role: 'reporter', scopes: ['reports:read'], label: 'reports' };
+    expect(decideAccess(reporter, { roles: ['admin', 'reporter'], scopes: ['reports:read'] })).toEqual({ ok: true });
+    expect(decideAccess(reporter, { roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'], scopes: ['leads:read'] })).toMatchObject({ ok: false, status: 403 });
   });
 });
 

@@ -45,7 +45,11 @@ export class AssetsController {
   @Roles('admin', 'sales_lead')
   @Scopes('media:mark_posted')
   markPosted(@Body() body: MarkPostedDto, @CurrentActor() actor: Actor) {
-    return this.assets.markPosted(body.folder, body.filename, body.posted, actor);
+    return this.assets.markPosted(body.folder, body.filename, body.posted, actor, {
+      postUrl: body.postUrl,
+      postedAt: body.postedAt,
+      channel: body.channel,
+    });
   }
 
   @Post('upload')

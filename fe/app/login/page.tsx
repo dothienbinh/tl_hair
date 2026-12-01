@@ -14,8 +14,8 @@ export default function LoginPage() {
     setBusy(true);
     setError('');
     try {
-      await login(email, password);
-      window.location.assign('/');
+      const session = await login(email, password);
+      window.location.assign(session.user.role === 'reporter' ? '/reports' : '/');
     } catch (cause) {
       setError(cause instanceof ApiError ? 'Email hoặc mật khẩu không đúng.' : 'Không kết nối được API.');
       setBusy(false);

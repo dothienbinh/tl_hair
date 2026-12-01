@@ -150,7 +150,15 @@ export function AssetLibrary() {
           <div className="asset-card-info">
             <strong title={asset.originalName}>{asset.originalName}</strong>
             <small>{asset.folder} · {formatSize(asset.size)}</small>
-            <div className="asset-card-actions"><button className="outline-button" type="button" onClick={() => void copyUrl(asset.url)}>Sao chép URL</button>{canManage && <button className="outline-button" type="button" onClick={() => void markAssetPosted(asset, !asset.posted).then(load).catch((cause) => setNotice(cause instanceof Error ? cause.message : 'Không cập nhật được cờ đã đăng.'))}>{asset.posted ? 'Bỏ đã đăng' : 'Đánh dấu đã đăng'}</button>}{canManage && <button className="asset-delete-button" type="button" disabled={Boolean(deleting)} onClick={() => setAssetToDelete(asset)}>Xóa</button>}</div>
+            {asset.posted && <small>{[asset.channel, asset.postedAt ? new Date(asset.postedAt).toLocaleString('vi-VN') : '', asset.postUrl].filter(Boolean).join(' · ') || 'Đã đăng'}</small>}
+            {!!asset.sentToLeadIds?.length && <small>Đã gửi cho {asset.sentToLeadIds.length} lead</small>}
+            <div className="asset-card-actions"><button className="outline-button" type="button" onClick={() => void copyUrl(asset.url)}>Sao chép URL</button>{canManage && <button className="outline-button" type="button" onClick={() => {
+              const posted = !asset.posted;
+              const postUrl = posted ? window.prompt('URL bài đã đăng (có thể bỏ trống)') ?? undefined : undefined;
+              const channelRaw = posted ? window.prompt('Kênh: instagram, whatsapp hoặc other', 'instagram')?.trim().toLowerCase() : undefined;
+              const channel = channelRaw === 'instagram' || channelRaw === 'whatsapp' || channelRaw === 'other' ? channelRaw : undefined;
+              void markAssetPosted(asset, posted, posted ? { postUrl: postUrl || undefined, channel } : undefined).then(load).catch((cause) => setNotice(cause instanceof Error ? cause.message : 'Không cập nhật được cờ đã đăng.'));
+            }}>{asset.posted ? 'Bỏ đã đăng' : 'Đánh dấu đã đăng'}</button>}{canManage && <button className="asset-delete-button" type="button" disabled={Boolean(deleting)} onClick={() => setAssetToDelete(asset)}>Xóa</button>}</div>
           </div>
         </article>)}</div> : <EmptyState title="Chưa có tài nguyên trong thư mục này" body="Tải ảnh hoặc video lên để lưu vào Khu lưu trữ và dùng URL cho nội dung." />}
       </section>

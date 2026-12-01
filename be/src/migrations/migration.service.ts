@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
-import { migrateLeadDocuments, syncAllIndexes } from './system-of-record.migration';
+import { backfillStatusHistory, canonicalizeMessageDirections, migrateLeadDocuments, syncAllIndexes } from './system-of-record.migration';
 
 @Injectable()
 export class MigrationService implements OnModuleInit {
@@ -11,9 +11,11 @@ export class MigrationService implements OnModuleInit {
 
   async onModuleInit() {
     const report = await migrateLeadDocuments(this.connection);
+    const history = await backfillStatusHistory(this.connection);
+    const messages = await canonicalizeMessageDirections(this.connection);
     await syncAllIndexes(this.connection);
     this.logger.log(
-      `System-of-record migration scanned ${report.scanned} leads, updated ${report.updated}, conflicts ${report.conflicts}, status rewrites ${report.statusChanges}.`,
+      `System-of-record migration scanned ${report.scanned} leads, updated ${report.updated}, conflicts ${report.conflicts}, status rewrites ${report.statusChanges}, status events ${history.inserted}, message directions ${messages.outbound + messages.inbound}.`,
     );
   }
 }

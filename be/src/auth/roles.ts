@@ -1,4 +1,4 @@
-export const ROLES = ['admin', 'sales_lead', 'lead_finder', 'viewer'] as const;
+export const ROLES = ['admin', 'sales_lead', 'lead_finder', 'viewer', 'reporter'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const SCOPES = [
@@ -16,6 +16,12 @@ export const SCOPES = [
   'users:manage',
   'keys:manage',
   'export:leads',
+  'imports:create',
+  'imports:read',
+  'quotes:write',
+  'orders:write',
+  'leads:do_not_contact',
+  'reports:read',
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -31,9 +37,13 @@ export const ROLE_SCOPES: Record<Role, readonly Scope[]> = {
     'media:mark_posted',
     'media:delete',
     'export:leads',
+    'quotes:write',
+    'orders:write',
+    'leads:do_not_contact',
   ],
-  lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich'],
+  lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create'],
   viewer: ['leads:read', 'media:read'],
+  reporter: ['reports:read'],
 };
 
 export type Actor = {

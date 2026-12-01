@@ -12,4 +12,8 @@ export class CheckLeadQueryDto {
   @IsOptional()
   @IsString()
   website?: string;
+
+  @IsOptional()
+  @IsString()
+  placeId?: string;
 }

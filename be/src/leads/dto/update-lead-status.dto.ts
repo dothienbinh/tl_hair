@@ -16,4 +16,8 @@ export class UpdateLeadStatusDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @IsOptional()
+  @IsString()
+  lostReason?: string;
 }

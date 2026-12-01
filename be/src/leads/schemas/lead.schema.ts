@@ -50,6 +50,45 @@ export class Lead {
   @Prop()
   email?: string;
 
+  @Prop()
+  customerType?: string;
+
+  @Prop()
+  profileUrl?: string;
+
+  @Prop()
+  placeId?: string;
+
+  @Prop()
+  rating?: number;
+
+  @Prop()
+  reviewCount?: number;
+
+  @Prop()
+  sourceActor?: string;
+
+  @Prop()
+  sourceRunId?: string;
+
+  @Prop({ default: false, index: true })
+  doNotContact?: boolean;
+
+  @Prop()
+  doNotContactReason?: string;
+
+  @Prop()
+  doNotContactAt?: Date;
+
+  @Prop()
+  lostReason?: string;
+
+  @Prop()
+  orderValue?: number;
+
+  @Prop()
+  orderCurrency?: string;
+
   // Canonical identifiers used for duplicate checks. Empty values are omitted so
   // the partial unique indexes do not collide on missing contact data.
   @Prop({ type: [String] })
@@ -128,4 +167,8 @@ LeadSchema.index(
 LeadSchema.index(
   { websiteDomain: 1 },
   { unique: true, partialFilterExpression: { websiteDomain: { $type: 'string' } }, name: 'uniq_website_domain' },
+);
+LeadSchema.index(
+  { placeId: 1 },
+  { unique: true, partialFilterExpression: { placeId: { $type: 'string' } }, name: 'uniq_place_id' },
 );

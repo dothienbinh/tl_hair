@@ -1,4 +1,4 @@
-import { IsBoolean, IsString, Matches } from 'class-validator';
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches } from 'class-validator';
 
 export class MarkPostedDto {
   @IsString()
@@ -11,4 +11,16 @@ export class MarkPostedDto {
 
   @IsBoolean()
   posted: boolean;
+
+  @IsOptional()
+  @IsString()
+  postUrl?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  postedAt?: string;
+
+  @IsOptional()
+  @IsIn(['instagram', 'whatsapp', 'other'])
+  channel?: 'instagram' | 'whatsapp' | 'other';
 }

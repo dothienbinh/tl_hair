@@ -9,8 +9,11 @@ import { useSession } from './auth-gate';
 const nav = [
   { href: '/', icon: '▦', label: 'Tổng quan', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
   { href: '/leads', icon: '◎', label: 'Khách hàng', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
-  { href: '/follow-ups', icon: '◷', label: 'Follow-up hôm nay', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
-  { href: '/assets', icon: '▤', label: 'Thư viện media', roles: ['admin', 'sales_lead', 'viewer'] },
+  { href: '/follow-ups', icon: '◷', label: 'Follow-up', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
+  { href: '/missing-contacts', icon: '⌕', label: 'Thiếu liên hệ', roles: ['admin', 'sales_lead', 'lead_finder'] },
+  { href: '/imports', icon: '⇩', label: 'Lịch sử import', roles: ['admin'] },
+  { href: '/reports', icon: '▤', label: 'Báo cáo', roles: ['admin', 'reporter'] },
+  { href: '/assets', icon: '▣', label: 'Thư viện media', roles: ['admin', 'sales_lead', 'viewer'] },
   { href: '/admin', icon: '⚙', label: 'Người dùng & API key', roles: ['admin'] },
   { href: '/settings', icon: 'ⓘ', label: 'Ghi chú hệ thống', roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'] },
 ];
@@ -20,6 +23,7 @@ const roleLabels: Record<string, string> = {
   sales_lead: 'Sales & CSKH',
   lead_finder: 'Tìm lead',
   viewer: 'Chỉ xem',
+  reporter: 'Báo cáo',
 };
 
 export function AppShell({ title, eyebrow, children }: { title: string; eyebrow: string; children: ReactNode }) {

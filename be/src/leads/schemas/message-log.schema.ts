@@ -8,14 +8,23 @@ export class MessageLog {
   @Prop({ required: true, index: true })
   leadId: string;
 
-  @Prop({ required: true, enum: ['sent', 'reply'] })
-  direction: 'sent' | 'reply';
+  @Prop({ required: true, enum: ['sent', 'reply', 'outbound', 'inbound'] })
+  direction: 'sent' | 'reply' | 'outbound' | 'inbound';
 
   @Prop({ required: true })
   channel: string;
 
   @Prop()
   body?: string;
+
+  @Prop()
+  summary?: string;
+
+  @Prop({ default: false })
+  firstContact?: boolean;
+
+  @Prop({ type: [{ folder: String, filename: String }], default: undefined })
+  media?: { folder: string; filename: string }[];
 
   @Prop({ required: true })
   occurredAt: Date;
@@ -31,3 +40,5 @@ export class MessageLog {
 }
 
 export const MessageLogSchema = SchemaFactory.createForClass(MessageLog);
+MessageLogSchema.index({ channel: 1, firstContact: 1, occurredAt: 1 });
+MessageLogSchema.index({ leadId: 1, channel: 1, direction: 1 });
