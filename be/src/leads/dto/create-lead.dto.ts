@@ -58,5 +58,9 @@ export class CreateLeadDto {
 
   @IsOptional()
   @IsString()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
   source?: string;
 }

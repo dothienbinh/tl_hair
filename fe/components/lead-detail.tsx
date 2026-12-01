@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { getLead, updateLeadContact, type Lead } from '../lib/api';
+import { formatDate as formatDateTime } from '../lib/presentation';
+import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { EmptyState, StatusBadge, Toast } from './ui';
 
@@ -35,6 +37,8 @@ function formatDate(value?: string) {
 }
 
 export function LeadDetail({ id }: { id: string }) {
+  const session = useSession();
+  const canEnrich = session?.role === 'admin' || session?.role === 'lead_finder';
   const [lead, setLead] = useState<Lead | null>(null);
   const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
@@ -118,6 +122,8 @@ export function LeadDetail({ id }: { id: string }) {
             <Fact label="Thành phố" value={lead.city} />
             <Fact label="Quốc gia" value={lead.countryCode && lead.countryCode !== lead.country ? `${lead.country || '—'} (${lead.countryCode})` : lead.country || lead.countryCode} />
             <Fact label="Nguồn dữ liệu" value={lead.source === 'apify_google_maps' ? 'Google Maps · Apify' : lead.source || 'Nhập thủ công'} />
+            <Fact label="Người phụ trách" value={lead.assignedToLabel} />
+            <Fact label="Follow-up" value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : undefined} />
             <Fact label="Ngày thêm" value={formatDate(lead.createdAt)} />
           </div>
         </article>
@@ -125,7 +131,7 @@ export function LeadDetail({ id }: { id: string }) {
         <article className="panel lead-detail-card">
           <div className="lead-detail-title">
             <SectionHeading title="Thông tin liên hệ" />
-            {!editingContact && <button className="outline-button" type="button" onClick={startEditingContact}>Chỉnh sửa</button>}
+            {canEnrich && !editingContact && <button className="outline-button" type="button" onClick={startEditingContact}>Chỉnh sửa</button>}
           </div>
           {editingContact ? <form className="contact-edit-form" onSubmit={saveContact}>
             <label><span>Số điện thoại</span><input type="tel" value={phoneInput} onChange={(event) => setPhoneInput(event.target.value)} placeholder="Ví dụ: +84 912 345 678" /></label>

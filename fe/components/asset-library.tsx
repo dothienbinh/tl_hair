@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './app-shell';
 import { EmptyState, SectionTitle, Toast } from './ui';
-import { deleteAsset, getAssets, type AssetFolderYear, type StoredAsset, uploadAsset } from '../lib/api';
+import { deleteAsset, getAssets, markAssetPosted, type AssetFolderYear, type StoredAsset, uploadAsset } from '../lib/api';
+import { useSession } from './auth-gate';
 
 export function AssetLibrary() {
+  const session = useSession();
+  const canManage = session?.role === 'admin' || session?.role === 'sales_lead';
   const [folders, setFolders] = useState<AssetFolderYear[]>([]);
   const [assets, setAssets] = useState<StoredAsset[]>([]);
   const [year, setYear] = useState('');
@@ -109,14 +112,14 @@ export function AssetLibrary() {
       <section className="content-hero asset-hero">
         <div>
           <p className="eyebrow">MEDIA LIBRARY</p>
-          <h2>Lưu ảnh và video cho nội dung Instagram.</h2>
-          <p>Tệp được lưu tại backend theo ngày tải lên: năm / tháng / ngày.</p>
+          <h2>Thư viện ảnh và video.</h2>
+          <p>Đánh dấu đã đăng khi nội dung đã được đưa lên bên ngoài hệ thống.</p>
         </div>
-        <div className="asset-upload-actions">
+        {canManage && <div className="asset-upload-actions">
           <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden onChange={(event) => void handleUpload(event.target.files)} />
           <button className="primary-button" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? 'Đang tải lên…' : '＋ Tải ảnh / video'}</button>
           <small>{uploadProgress || 'JPG, PNG, WebP, MP4 hoặc MOV · tối đa 512 MB/tệp'}</small>
-        </div>
+        </div>}
       </section>
 
       <section className="panel asset-browser">
@@ -141,16 +144,17 @@ export function AssetLibrary() {
           <a className="asset-preview" href={asset.url} target="_blank" rel="noreferrer" aria-label={`Mở ${asset.originalName}`}>
             {asset.kind === 'image' ? <img src={asset.url} alt={asset.originalName} /> : <video src={asset.url} muted preload="metadata" />}
             <span className="asset-type-flag">{asset.kind === 'image' ? 'Ảnh' : 'Video'}</span>
-            {asset.isUsed && <span className="asset-used-flag">Đã dùng{asset.usedIn.length ? ` · ${asset.usedIn.map((item) => item === 'post' ? 'Post' : 'Reel').join(', ')}` : ''}</span>}
+            {asset.posted && <span className="asset-used-flag">Đã đăng</span>}
+            {!asset.posted && asset.isUsed && <span className="asset-used-flag">Đã dùng{asset.usedIn.length ? ` · ${asset.usedIn.map((item) => item === 'post' ? 'Post' : 'Reel').join(', ')}` : ''}</span>}
           </a>
           <div className="asset-card-info">
             <strong title={asset.originalName}>{asset.originalName}</strong>
             <small>{asset.folder} · {formatSize(asset.size)}</small>
-            <div className="asset-card-actions"><button className="outline-button" type="button" onClick={() => void copyUrl(asset.url)}>Sao chép URL</button><button className="asset-delete-button" type="button" disabled={Boolean(deleting)} onClick={() => setAssetToDelete(asset)}>Xóa</button></div>
+            <div className="asset-card-actions"><button className="outline-button" type="button" onClick={() => void copyUrl(asset.url)}>Sao chép URL</button>{canManage && <button className="outline-button" type="button" onClick={() => void markAssetPosted(asset, !asset.posted).then(load).catch((cause) => setNotice(cause instanceof Error ? cause.message : 'Không cập nhật được cờ đã đăng.'))}>{asset.posted ? 'Bỏ đã đăng' : 'Đánh dấu đã đăng'}</button>}{canManage && <button className="asset-delete-button" type="button" disabled={Boolean(deleting)} onClick={() => setAssetToDelete(asset)}>Xóa</button>}</div>
           </div>
         </article>)}</div> : <EmptyState title="Chưa có tài nguyên trong thư mục này" body="Tải ảnh hoặc video lên để lưu vào Khu lưu trữ và dùng URL cho nội dung." />}
       </section>
-      <section className="panel publishing-note"><span className="content-icon">↗</span><div><strong>Dùng tài nguyên trong Nội dung & Reels</strong><p>Mỗi tệp có URL công khai để backend và Instagram truy cập. Khi chạy backend ở máy chủ public, đặt PUBLIC_API_URL bằng domain của API.</p></div><a className="outline-button" href="/content">Mở Nội dung & Reels</a></section>
+      <section className="panel publishing-note"><span className="content-icon">↗</span><div><strong>Đăng bài nằm ngoài ứng dụng</strong><p>Ứng dụng không tự đăng Instagram. Sau khi đăng thủ công hoặc bằng bot, đánh dấu tài nguyên là đã đăng.</p></div></section>
     </div>
     {assetToDelete && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setAssetToDelete(null); }}>
       <section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-asset-title" aria-describedby="delete-asset-description">

@@ -1,212 +1,166 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { getLeads, runAction, type Lead } from "../lib/api";
-import { formatNumber, initials } from "../lib/presentation";
-import { AppShell } from "./app-shell";
-import { EmptyState, Pagination, SectionTitle, StatusBadge, Toast } from "./ui";
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ApiError, getAssignees, getLeads, scheduleFollowUp, updateLeadStatus, type Assignee, type Lead } from '../lib/api';
+import { formatDate, formatNumber, initials, statusLabel } from '../lib/presentation';
+import { useSession } from './auth-gate';
+import { AppShell } from './app-shell';
+import { EmptyState, Pagination, SectionTitle, StatusBadge, Toast } from './ui';
+
+const STATUSES = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'won', 'lost', 'archived'];
 
 export function LeadsBoard() {
+  const session = useSession();
+  const canUpdate = session?.role === 'admin' || session?.role === 'sales_lead';
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [isDemo, setIsDemo] = useState(false);
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
-  const [notice, setNotice] = useState("");
-  const [demoNoticeDismissed, setDemoNoticeDismissed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [assignees, setAssignees] = useState<Assignee[]>([]);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('all');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 30;
+
   const load = useCallback(async () => {
-    const result = await getLeads();
-    setLeads(result.data);
-    setIsDemo(result.isDemo);
+    try {
+      const result = await getLeads();
+      setLeads(result.data);
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Không tải được danh sách lead.');
+    }
   }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
-  const filtered = useMemo(
-    () =>
-      leads
-        .filter((lead) => {
-          const matchesSearch =
-            `${lead.businessName} ${lead.country} ${lead.city} ${lead.type}`
-              .toLowerCase()
-              .includes(query.toLowerCase());
-          return matchesSearch && (status === "all" || lead.status === status);
-        })
-        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0)),
-    [leads, query, status],
-  );
+    if (!canUpdate) return;
+    void getAssignees().then(setAssignees).catch(() => setAssignees([]));
+  }, [load, canUpdate]);
+
+  const filtered = useMemo(() => leads.filter((lead) => {
+    const haystack = `${lead.businessName} ${lead.city ?? ''} ${lead.country ?? ''} ${lead.assignedToLabel ?? ''} ${lead.source ?? ''}`.toLowerCase();
+    return haystack.includes(query.toLowerCase()) && (status === 'all' || lead.status === status);
+  }), [leads, query, status]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageLeads = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  async function runCrawl() {
-    setBusy(true);
-    try {
-      const result = await runAction<{ imported: number; existingLeads?: number; totalFound?: number }>("/leads/crawl", "POST", {});
-      await load();
-      setNotice(
-        result.imported
-          ? `Crawl thành công: ${result.imported} khách hàng mới, ${result.existingLeads ?? 0} khách hàng đã có.`
-          : `Crawl thành công: không có khách hàng mới, ${result.existingLeads ?? result.totalFound ?? 0} kết quả đã có trong hệ thống.`,
-      );
-    } catch {
-      setNotice("Không thể crawl data hãy kiểm tra lại env và các dữ liệu liên quan");
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function score() {
-    const leadIds = pageLeads.filter((lead) => lead.status === "new").map((lead) => lead._id);
-    if (!leadIds.length) {
-      setNotice("Trang hiện tại không có lead mới để chấm điểm.");
+
+  async function changeStatus(lead: Lead, next: string, assignedTo?: string) {
+    if (next === 'assigned' && !assignedTo && !lead.assignedTo) {
+      setNotice('Chọn người phụ trách trước khi chuyển sang Đã giao.');
       return;
     }
-    setBusy(true);
+    setBusyId(lead._id);
     try {
-      const result = await runAction<{ scored: number }>("/leads/score", "POST", { leadIds });
-      setNotice(`Đã chấm điểm ${result.scored} lead mới đang hiển thị.`);
+      await updateLeadStatus(lead._id, { status: next, assignedTo: assignedTo || lead.assignedTo });
       await load();
-    } catch {
-      setNotice("Không thể chạy AI scoring.");
+    } catch (cause) {
+      setNotice(cause instanceof ApiError ? cause.message : 'Không cập nhật được trạng thái.');
     } finally {
-      setBusy(false);
+      setBusyId('');
     }
   }
-  async function sendToOutreach(lead: Lead) {
-    setBusy(true);
+
+  async function changeFollowUp(lead: Lead, value: string) {
+    setBusyId(lead._id);
     try {
-      await runAction(`/leads/${lead._id}/send-to-outreach`);
+      await scheduleFollowUp(lead._id, value ? new Date(value).toISOString() : null);
       await load();
-      setNotice("Đã dùng AI chấm điểm và đưa khách vào danh sách Nhắn tin thủ công.");
-    } catch {
-      setNotice("Không thể đưa khách vào Nhắn tin. Hãy kiểm tra API NestJS.");
+    } catch (cause) {
+      setNotice(cause instanceof ApiError ? cause.message : 'Không lưu được lịch follow-up.');
     } finally {
-      setBusy(false);
+      setBusyId('');
     }
   }
+
   return (
-    <AppShell
-      eyebrow="Khách hàng tiềm năng"
-      title="Quản lý lead (Khách hàng tiềm năng)"
-    >
+    <AppShell eyebrow="Khách hàng tiềm năng" title="Danh sách lead">
       <div className="page-content">
-        <Toast message={notice || (isDemo && !demoNoticeDismissed ? "Đang hiển thị dữ liệu mẫu. Nest API chưa phản hồi." : "")} onClose={() => { setNotice(""); setDemoNoticeDismissed(true); }} />
+        <Toast message={notice} onClose={() => setNotice('')} />
         <section className="panel toolbar-panel">
           <div className="toolbar-copy">
-            <span className="eyebrow">KHO DỮ LIỆU</span>
-            <strong>
-              {formatNumber(leads.length)} doanh nghiệp trong hệ thống
-            </strong>
+            <span className="eyebrow">SỔ GHI</span>
+            <strong>{formatNumber(leads.length)} lead trong hệ thống</strong>
           </div>
-          <div className="toolbar-actions">
-            <a className="outline-button" href="/crawl-history">Lịch sử crawl</a>
-            <button className="outline-button" disabled={busy || !pageLeads.some((lead) => lead.status === "new")} onClick={score}>
-              ✦ AI chấm điểm trang này
-            </button>
-            <button
-              className="primary-button"
-              disabled={busy}
-              onClick={runCrawl}
-            >
-              {busy ? "Đang xử lý…" : "＋ Tìm lead mới"}
-            </button>
-          </div>
+          <a className="outline-button" href="/follow-ups">Follow-up hôm nay</a>
         </section>
         <section className="panel list-panel">
-          <SectionTitle
-            title="Danh sách khách hàng"
-            hint="Ưu tiên theo điểm AI và mức độ sẵn sàng mua hàng"
-          />
+          <SectionTitle title="Lead, trạng thái và người phụ trách" hint="Lead không bị xóa. Trạng thái cuối là thành công, không thành hoặc lưu trữ." />
           <div className="filters">
             <label className="search-input">
               <span>⌕</span>
-              <input
-                value={query}
-                onChange={(event) => { setQuery(event.target.value); setPage(1); }}
-                placeholder="Tìm tên, thành phố, thị trường…"
-              />
+              <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, thành phố, người phụ trách…" />
             </label>
-            <select
-              value={status}
-              onChange={(event) => { setStatus(event.target.value); setPage(1); }}
-            >
+            <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
               <option value="all">Tất cả trạng thái</option>
-              <option value="new">Lead mới</option>
-              <option value="qualified">Đã chấm điểm</option>
-              <option value="drafted">Đã soạn tin</option>
-              <option value="approved">Đã duyệt</option>
-              <option value="contacted">Đã gửi</option>
-              <option value="replied">Đã phản hồi</option>
-              <option value="interested">Quan tâm</option>
+              {STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}
             </select>
           </div>
-          {filtered.length ? (
+          {error ? <EmptyState title="Không tải được lead" body={error} /> : filtered.length ? (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>STT</th>
                     <th>DOANH NGHIỆP</th>
-                    <th>THỊ TRƯỜNG</th>
-                    <th>PHÂN LOẠI AI</th>
-                    <th>ĐIỂM</th>
+                    <th>LIÊN HỆ</th>
                     <th>TRẠNG THÁI</th>
-                    <th />
+                    <th>PHỤ TRÁCH</th>
+                    <th>FOLLOW-UP</th>
+                    <th>NGUỒN</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {pageLeads.map((lead, index) => (
+                  {pageLeads.map((lead) => (
                     <tr key={lead._id}>
-                      <td>{(currentPage - 1) * pageSize + index + 1}</td>
                       <td>
                         <span className="lead-name">
-                          <span className="avatar lead-avatar">
-                            {initials(lead.businessName)}
-                          </span>
+                          <span className="avatar lead-avatar">{initials(lead.businessName)}</span>
                           <span>
-                            <strong>{lead.businessName}</strong>
-                            <small>
-                              {lead.phone ||
-                                lead.website ||
-                                lead.instagramUrl ||
-                                "Chưa có liên hệ"}
-                            </small>
+                            <strong><a className="row-link" href={`/leads/${encodeURIComponent(lead._id)}`}>{lead.businessName}</a></strong>
+                            <small>{[lead.city, lead.country].filter(Boolean).join(', ') || '—'}</small>
                           </span>
                         </span>
                       </td>
+                      <td>{lead.phone || lead.instagramHandle || lead.websiteDomain || lead.email || '—'}</td>
                       <td>
-                        {lead.city ? `${lead.city}, ` : ""}
-                        {lead.country || "—"}
+                        {canUpdate ? (
+                          <select aria-label={`Trạng thái ${lead.businessName}`} value={lead.status} disabled={busyId === lead._id} onChange={(event) => void changeStatus(lead, event.target.value)}>
+                            {STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}
+                          </select>
+                        ) : <StatusBadge status={lead.status} />}
                       </td>
-                      <td>{lead.type || "Chưa phân loại"}</td>
                       <td>
-                        <span className="score">{lead.score ?? 0}</span>
+                        {canUpdate ? (
+                          <select aria-label={`Người phụ trách ${lead.businessName}`} value={lead.assignedTo ?? ''} disabled={busyId === lead._id} onChange={(event) => void changeStatus(lead, event.target.value && (lead.status === 'new' || lead.status === 'qualified') ? 'assigned' : lead.status, event.target.value)}>
+                            <option value="">Chưa giao</option>
+                            {assignees.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}
+                          </select>
+                        ) : (lead.assignedToLabel || '—')}
                       </td>
                       <td>
-                        <StatusBadge status={lead.status} />
+                        {canUpdate ? (
+                          <input className="follow-up-input" type="datetime-local" aria-label={`Follow-up ${lead.businessName}`} defaultValue={toLocalInput(lead.nextFollowUpAt)} disabled={busyId === lead._id} onBlur={(event) => void changeFollowUp(lead, event.target.value)} />
+                        ) : formatDate(lead.nextFollowUpAt)}
                       </td>
-                      <td><div className="lead-row-actions"><a className="row-link" href={`/leads/${encodeURIComponent(lead._id)}`}>Chi tiết</a>{["qualified", "drafted", "approved", "contacted", "replied", "interested", "converted"].includes(lead.status) ? (
-                        <a className="row-link" href={`/outreach?leadId=${encodeURIComponent(lead._id)}`}>Nhắn tin</a>
-                      ) : (
-                        <button className="outline-button" disabled={busy} onClick={() => sendToOutreach(lead)}>
-                          {busy ? "Đang xử lý…" : "Đưa sang tin nhắn"}
-                        </button>
-                      )}</div></td>
+                      <td>{lead.source || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : (
-            <EmptyState
-              title="Không tìm thấy lead"
-              body="Đổi bộ lọc hoặc chạy tìm lead mới từ Google Maps."
-            />
-          )}
+          ) : <EmptyState title="Không có lead" body="Bot hoặc người tìm lead sẽ tạo hồ sơ qua API." />}
           {filtered.length > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} />}
         </section>
       </div>
     </AppShell>
   );
+}
+
+function toLocalInput(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

@@ -1,5 +1,7 @@
 # Tổng quan dự án TL Hair Outreach
 
+> Hướng hiện tại: đây là **system of record**, không còn là công cụ tự crawl hay tự đăng bài. Bot ghi dữ liệu qua API; người dùng xem và điều khiển trên web. `AUTOMATION_ENABLED` mặc định `false`, nên Apify / Meta không chạy và không cần API key của họ. Chi tiết endpoint, header Cloudflare Access và biến môi trường nằm ở `be/README.md`. Phần dưới mô tả kiến trúc cũ và vẫn hữu ích khi đọc mã automation được giữ lại.
+
 ## 1. Giới thiệu
 
 **TL Hair Outreach** là công cụ nội bộ hỗ trợ đội ngũ kinh doanh TL Hair tìm kiếm, đánh giá và chăm sóc khách hàng doanh nghiệp trong ngành tóc nối. Dự án kết hợp dữ liệu khách hàng tiềm năng, trợ lý AI, quy trình duyệt nội dung và lịch đăng Instagram trong một sales console.

@@ -33,6 +33,13 @@ export type Lead = {
   outreachAngle?: string;
   messageDraft?: string;
   note?: string;
+  email?: string;
+  assignedTo?: string;
+  assignedToLabel?: string;
+  nextFollowUpAt?: string;
+  phoneE164?: string;
+  instagramHandle?: string;
+  websiteDomain?: string;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -83,6 +90,7 @@ export type StoredAsset = {
   extension: string;
   isUsed: boolean;
   usedIn: ('post' | 'reel')[];
+  posted?: boolean;
 };
 
 export type AssetFolderYear = {
@@ -92,18 +100,39 @@ export type AssetFolderYear = {
 
 export type ApiResult<T> = { data: T; isDemo: boolean };
 
+export type SessionUser = {
+  kind: 'user';
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'sales_lead' | 'lead_finder' | 'viewer';
+};
+
+export type Assignee = { id: string; name: string; email: string; role: string };
+
+export type ApiKeySummary = {
+  id: string;
+  name: string;
+  prefix: string;
+  role: string;
+  scopes: string[];
+  createdAt?: string;
+  revokedAt?: string | null;
+  lastUsedAt?: string | null;
+};
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 
-const demoLeads: Lead[] = [
-  { _id: 'demo-1', businessName: 'Glow Hair Studio', country: 'US', city: 'New York', type: 'Hair salon', score: 92, status: 'approved', source: 'apify_google_maps', messageDraft: 'Hi Glow Hair Studio, we love your transformation work. Are you currently sourcing premium Vietnamese hair for clients?' },
-  { _id: 'demo-2', businessName: 'The Extension House', country: 'UK', city: 'London', type: 'Hair extension supplier', score: 87, status: 'drafted', source: 'apify_google_maps', messageDraft: 'Hi, TL Hair Vietnam supplies wholesale raw hair directly from our factory. May I send your team our current catalogue?' },
-  { _id: 'demo-3', businessName: 'Sleek & Co.', country: 'Canada', city: 'Toronto', type: 'Hair salon', score: 78, status: 'qualified', source: 'manual' },
-  { _id: 'demo-4', businessName: 'Mane District', country: 'US', city: 'Atlanta', type: 'Hair salon', score: 74, status: 'contacted', source: 'apify_google_maps' },
-  { _id: 'demo-5', businessName: 'Noble Hair Supply', country: 'US', city: 'Houston', type: 'Hair supplier', score: 69, status: 'new', source: 'apify_google_maps' },
-  { _id: 'demo-6', businessName: 'Salon Aurora', country: 'France', city: 'Paris', type: 'Hair salon', score: 83, status: 'replied', source: 'apify_google_maps' },
-  { _id: 'demo-7', businessName: 'Velvet Hair Lab', country: 'UK', city: 'Manchester', type: 'Hair salon', score: 80, status: 'interested', source: 'manual' },
-  { _id: 'demo-8', businessName: 'Blush Extensions', country: 'Canada', city: 'Vancouver', type: 'Hair salon', score: 65, status: 'new', source: 'apify_google_maps' },
-];
+function apiBase() {
+  if (typeof window === 'undefined') return apiUrl;
+  return '/backend';
+}
 
 const demoPosts: ContentItem[] = [
   { _id: 'post-1', product: 'bulk_hair', vibe: 'luxury', status: 'pending_review', scheduledAt: new Date().toISOString(), caption: 'Premium bulk hair, sourced directly from Vietnam.' },
@@ -118,34 +147,36 @@ const demoCrawlHistory: CrawlHistory[] = [
 ];
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${apiUrl}${path}`, {
+  const response = await fetch(`${apiBase()}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    credentials: 'include',
+    headers: init?.body instanceof FormData ? init.headers : { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   });
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(body || `API error ${response.status}`);
+    throw new ApiError(errorMessage(body, response.status), response.status);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
-export async function getLeads(): Promise<ApiResult<Lead[]>> {
+function errorMessage(body: string, status: number) {
   try {
-    return { data: await request<Lead[]>('/leads?limit=0'), isDemo: false };
+    const parsed = JSON.parse(body) as { message?: unknown };
+    if (typeof parsed.message === 'string') return parsed.message;
+    if (Array.isArray(parsed.message)) return parsed.message.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(', ');
   } catch {
-    return { data: demoLeads, isDemo: true };
+    // Response was not JSON.
   }
+  return body || `API error ${status}`;
+}
+
+export async function getLeads(): Promise<ApiResult<Lead[]>> {
+  return { data: await request<Lead[]>('/leads?limit=0'), isDemo: false };
 }
 
 export async function getLead(id: string): Promise<ApiResult<Lead>> {
-  try {
-    return { data: await request<Lead>(`/leads/${encodeURIComponent(id)}`), isDemo: false };
-  } catch {
-    const fallback = await getLeads();
-    const lead = fallback.data.find((item) => item._id === id);
-    if (!lead) throw new Error('Không tìm thấy thông tin khách hàng.');
-    return { data: lead, isDemo: fallback.isDemo };
-  }
+  return { data: await request<Lead>(`/leads/${encodeURIComponent(id)}`), isDemo: false };
 }
 
 export async function getCrawlHistory(): Promise<ApiResult<CrawlHistory[]>> {
@@ -167,7 +198,9 @@ export async function getContent(filters: { mode?: 'day' | 'month'; date?: strin
       request<ContentItem[]>(`/reels${query}`),
     ]);
     return { data: { posts, reels }, isDemo: false };
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw error;
+    if (error instanceof ApiError && error.status === 403) return { data: { posts: [], reels: [] }, isDemo: false };
     return { data: { posts: demoPosts, reels: demoReels }, isDemo: true };
   }
 }
@@ -215,7 +248,7 @@ export function runPostAutomationNow() {
 export async function uploadAsset(file: File) {
   const form = new FormData();
   form.append('file', file);
-  const response = await fetch(`${apiUrl}/assets/upload`, { method: 'POST', body: form });
+  const response = await fetch(`${apiBase()}/assets/upload`, { method: 'POST', body: form, credentials: 'include' });
   if (!response.ok) {
     const body = await response.text();
     throw new Error(body || `Upload lỗi (${response.status})`);
@@ -226,4 +259,60 @@ export async function uploadAsset(file: File) {
 export async function deleteAsset(asset: Pick<StoredAsset, 'folder' | 'filename'>) {
   const params = new URLSearchParams({ folder: asset.folder, filename: asset.filename });
   return request<{ deleted: boolean }>(`/assets?${params}`, { method: 'DELETE' });
+}
+
+export function getMe() {
+  return request<SessionUser>('/auth/me');
+}
+
+export function login(email: string, password: string) {
+  return request<{ user: SessionUser }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+}
+
+export function logout() {
+  return request<{ ok: boolean }>('/auth/logout', { method: 'POST' });
+}
+
+export function getFollowUps() {
+  return request<Lead[]>('/leads/follow-ups/today');
+}
+
+export function updateLeadStatus(id: string, body: { status: string; assignedTo?: string; nextFollowUpAt?: string }) {
+  return request<Lead>(`/leads/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export function scheduleFollowUp(id: string, nextFollowUpAt: string | null) {
+  return request<Lead>(`/leads/${encodeURIComponent(id)}/follow-up`, { method: 'PATCH', body: JSON.stringify({ nextFollowUpAt }) });
+}
+
+export function getAssignees() {
+  return request<Assignee[]>('/users/assignees');
+}
+
+export function getUsers() {
+  return request<Array<{ _id: string; email: string; name: string; role: string; active: boolean }>>('/users');
+}
+
+export function createUser(body: { email: string; name: string; password: string; role: string }) {
+  return request('/users', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function updateUser(id: string, body: { name?: string; role?: string; active?: boolean; password?: string }) {
+  return request(`/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export function getApiKeys() {
+  return request<ApiKeySummary[]>('/api-keys');
+}
+
+export function createApiKey(body: { name: string; role: string; scopes: string[] }) {
+  return request<ApiKeySummary & { apiKey: string }>('/api-keys', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function revokeApiKey(id: string) {
+  return request<ApiKeySummary>(`/api-keys/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
+}
+
+export function markAssetPosted(asset: Pick<StoredAsset, 'folder' | 'filename'>, posted: boolean) {
+  return request<{ posted: boolean }>(`/assets/posted`, { method: 'PATCH', body: JSON.stringify({ folder: asset.folder, filename: asset.filename, posted }) });
 }

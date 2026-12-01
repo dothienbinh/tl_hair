@@ -47,6 +47,29 @@ export class Lead {
   @Prop({ index: true })
   website: string;
 
+  @Prop()
+  email?: string;
+
+  // Canonical identifiers used for duplicate checks. Empty values are omitted so
+  // the partial unique indexes do not collide on missing contact data.
+  @Prop({ type: [String] })
+  phoneKeys?: string[];
+
+  @Prop()
+  phoneE164?: string;
+
+  @Prop()
+  whatsappE164?: string;
+
+  @Prop()
+  instagramHandle?: string;
+
+  @Prop()
+  websiteDomain?: string;
+
+  @Prop({ default: false })
+  dedupeConflict?: boolean;
+
   // Canonical identifiers derived from contact and location fields. They make
   // repeated imports resilient to formatting changes from external sources.
   @Prop({ type: [String], default: [], index: true })
@@ -78,10 +101,31 @@ export class Lead {
 
   @Prop()
   lastContactedAt: Date;
+
+  @Prop({ index: true })
+  assignedTo?: string;
+
+  @Prop()
+  assignedToLabel?: string;
+
+  @Prop({ index: true })
+  nextFollowUpAt?: Date;
 }
 
 export const LeadSchema = SchemaFactory.createForClass(Lead);
 LeadSchema.index(
   { website: 1, instagramUrl: 1, whatsapp: 1 },
   { unique: false, sparse: true },
+);
+LeadSchema.index(
+  { phoneKeys: 1 },
+  { unique: true, partialFilterExpression: { 'phoneKeys.0': { $exists: true } }, name: 'uniq_phone_keys' },
+);
+LeadSchema.index(
+  { instagramHandle: 1 },
+  { unique: true, partialFilterExpression: { instagramHandle: { $type: 'string' } }, name: 'uniq_instagram_handle' },
+);
+LeadSchema.index(
+  { websiteDomain: 1 },
+  { unique: true, partialFilterExpression: { websiteDomain: { $type: 'string' } }, name: 'uniq_website_domain' },
 );

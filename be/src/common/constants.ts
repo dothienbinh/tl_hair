@@ -1,13 +1,45 @@
 export const LEAD_STATUSES = [
   'new',
   'qualified',
-  'drafted',
-  'approved',
+  'assigned',
   'contacted',
   'replied',
   'interested',
-  'converted',
+  'won',
+  'lost',
+  'archived',
 ] as const;
+
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+
+/** Legacy values kept readable until the system-of-record migration rewrites them. */
+export const LEGACY_LEAD_STATUSES = ['drafted', 'approved', 'converted'] as const;
+
+const TRANSITIONS: Record<string, readonly string[]> = {
+  new: ['qualified', 'lost', 'archived'],
+  qualified: ['assigned', 'lost', 'archived'],
+  assigned: ['contacted', 'lost', 'archived'],
+  contacted: ['replied', 'lost', 'archived'],
+  replied: ['interested', 'lost', 'archived'],
+  interested: ['won', 'lost', 'archived'],
+  won: ['archived'],
+  lost: ['archived'],
+  archived: [],
+  drafted: ['qualified', 'assigned', 'lost', 'archived'],
+  approved: ['qualified', 'assigned', 'lost', 'archived'],
+  converted: ['won', 'lost', 'archived'],
+};
+
+export function canTransition(from: string, to: string): boolean {
+  if (from === to) return true;
+  return (TRANSITIONS[from] ?? []).includes(to);
+}
+
+export function canEnrichLead(role: string, status: string): boolean {
+  if (role === 'admin') return true;
+  if (role === 'lead_finder') return status === 'new' || status === 'qualified';
+  return false;
+}
 
 export const VIBE_CATEGORIES = [
   'luxury',

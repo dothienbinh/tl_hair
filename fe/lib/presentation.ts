@@ -2,12 +2,16 @@ import type { LeadStatus } from './api';
 
 export const statusLabels: Record<string, string> = {
   new: 'Mới',
-  qualified: 'Đã chấm điểm',
-  drafted: 'Đã soạn tin',
-  approved: 'Đã duyệt',
-  contacted: 'Đã gửi',
+  qualified: 'Đủ điều kiện',
+  assigned: 'Đã giao',
+  contacted: 'Đã liên hệ',
   replied: 'Đã phản hồi',
   interested: 'Quan tâm',
+  won: 'Thành công',
+  lost: 'Không thành',
+  archived: 'Lưu trữ',
+  drafted: 'Đã soạn tin',
+  approved: 'Đã duyệt',
   converted: 'Chuyển đổi',
   pending_review: 'Chờ duyệt',
   rendered: 'Đã render',
@@ -16,7 +20,7 @@ export const statusLabels: Record<string, string> = {
   failed: 'Lỗi',
 };
 
-export const pipeline: LeadStatus[] = ['new', 'qualified', 'drafted', 'approved', 'contacted', 'replied', 'interested', 'converted'];
+export const pipeline: LeadStatus[] = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'won', 'lost'];
 
 export const outreachEntryMethodLabels: Record<string, string> = {
   ai_scoring: 'AI chấm điểm',
