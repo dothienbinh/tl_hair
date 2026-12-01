@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import type { Actor } from '../auth/roles';
 import { inspectIdentity } from '../identity/dedupe';
@@ -23,6 +23,16 @@ type StoredRow = {
   enriched?: string[];
 };
 
+/** Manual file imports omit runId. The caller then stores the import document id. */
+export function resolveImportRunId(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new BadRequestException('runId must be a string');
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 300) throw new BadRequestException('runId is too long');
+  return trimmed;
+}
+
 @Injectable()
 export class ImportsService {
   constructor(
@@ -41,9 +51,11 @@ export class ImportsService {
     if (rawBytes > limit) {
       throw new PayloadTooLargeException(`Raw payload is ${rawBytes} bytes and the limit is ${limit}`);
     }
+    const importId = new Types.ObjectId();
     const run = await this.runs.create({
+      _id: importId,
       actor: envelope.actor,
-      runId: envelope.runId,
+      runId: envelope.runId ?? importId.toString(),
       cost: envelope.cost,
       added: 0,
       duplicate: 0,
@@ -54,10 +66,10 @@ export class ImportsService {
       submittedById: actor.id,
       submittedByLabel: actor.label,
     });
-    const importId = run._id.toString();
+    const storedId = run._id.toString();
     const parts = chunkText(rawText);
     if (parts.length) {
-      await this.chunks.insertMany(parts.map((data, index) => ({ importId, index, data })));
+      await this.chunks.insertMany(parts.map((data, index) => ({ importId: storedId, index, data })));
     }
     return this.process(run, envelope.raw, actor, 'import.create');
   }
@@ -169,7 +181,7 @@ export class ImportsService {
           continue;
         }
         if (ingested.outcome === 'duplicate') {
-          const enriched = ingested.matchedOn.includes('instagram')
+          const enriched = ingested.matchedOn.some((field) => field === 'instagram' || field === 'placeId')
             ? await this.leads.fillBlanks(ingested.leadId, row.lead)
             : [];
           if (handle) handles.set(handle, { leadId: ingested.leadId, matchedOn: ingested.matchedOn, field: ingested.field });
@@ -199,11 +211,9 @@ export class ImportsService {
 
   private envelope(body: Record<string, unknown>) {
     const actor = typeof body.actor === 'string' ? body.actor.trim() : '';
-    const runId = typeof body.runId === 'string' ? body.runId.trim() : '';
     if (!actor) throw new BadRequestException('actor is required');
     if (actor.length > 300) throw new BadRequestException('actor is too long');
-    if (!runId) throw new BadRequestException('runId is required');
-    if (runId.length > 300) throw new BadRequestException('runId is too long');
+    const runId = resolveImportRunId(body.runId);
     if (!Array.isArray(body.raw)) throw new BadRequestException('raw must be the JSON array returned by Apify');
     if (body.cost !== undefined && body.cost !== null && (typeof body.cost !== 'number' || !Number.isFinite(body.cost))) {
       throw new BadRequestException('cost must be a number');

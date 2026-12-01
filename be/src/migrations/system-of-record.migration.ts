@@ -56,6 +56,7 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
     email: doc.email,
     placeId: typeof doc.placeId === 'string' ? doc.placeId : undefined,
     googleMapsUrl: doc.googleMapsUrl,
+    countryCode: typeof doc.countryCode === 'string' ? doc.countryCode : undefined,
   });
   const phone = claim(identity.phoneE164, seen.phones, id);
   const whatsapp = claim(identity.whatsappE164, seen.phones, id);

@@ -15,6 +15,9 @@ export class Lead {
   city: string;
 
   @Prop()
+  state?: string;
+
+  @Prop()
   type: string;
 
   @Prop({ index: true })
@@ -64,6 +67,21 @@ export class Lead {
 
   @Prop()
   reviewCount?: number;
+
+  @Prop({ type: [String] })
+  categories?: string[];
+
+  @Prop({ type: { lat: { type: Number }, lng: { type: Number } }, _id: false })
+  location?: { lat: number; lng: number };
+
+  @Prop({ type: [{ day: { type: String }, hours: { type: String }, _id: false }] })
+  openingHours?: { day: string; hours: string }[];
+
+  @Prop()
+  searchString?: string;
+
+  @Prop()
+  scrapedAt?: Date;
 
   @Prop()
   sourceActor?: string;

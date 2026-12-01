@@ -1,6 +1,13 @@
-import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
+import { isSupportedCountry, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 
 const DEFAULT_REGION: CountryCode = 'VN';
+
+export function phoneRegion(value?: string | null): CountryCode | undefined {
+  if (!value) return undefined;
+  const code = value.trim().toUpperCase();
+  if (!isSupportedCountry(code)) return undefined;
+  return code;
+}
 
 const INSTAGRAM_RESERVED = new Set([
   'p',
@@ -14,8 +21,11 @@ const INSTAGRAM_RESERVED = new Set([
   'tv',
 ]);
 
-/** E.164. A missing country code is parsed as Vietnam; + or 00 keeps the number's own country. */
-export function normalizePhone(value?: string | null): string | undefined {
+/**
+ * E.164. A leading + or 00 keeps the number's own country.
+ * Without one, `region` (ISO country, such as a Maps countryCode) is used, otherwise Vietnam.
+ */
+export function normalizePhone(value?: string | null, region?: string | null): string | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
   if (!trimmed) return undefined;
@@ -23,7 +33,7 @@ export function normalizePhone(value?: string | null): string | undefined {
   const candidate = trimmed.startsWith('00') ? `+${trimmed.slice(2).trim()}` : trimmed;
   const parsed = explicitCountry
     ? parsePhoneNumberFromString(candidate)
-    : parsePhoneNumberFromString(candidate, DEFAULT_REGION);
+    : parsePhoneNumberFromString(candidate, phoneRegion(region) ?? DEFAULT_REGION);
   if (!parsed?.isValid()) return undefined;
   return parsed.number;
 }

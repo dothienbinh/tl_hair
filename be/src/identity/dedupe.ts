@@ -13,6 +13,8 @@ export type IdentityInput = {
   placeId?: string | null;
   mapsUrl?: string | null;
   googleMapsUrl?: string | null;
+  /** ISO country used only when the phone has no + or 00 prefix. */
+  countryCode?: string | null;
 };
 
 export type IdentityError = { field: string; message: string };
@@ -79,8 +81,8 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   const placeRaw = blank(input.placeId);
   const errors: IdentityError[] = [];
 
-  const phoneE164 = phoneRaw ? normalizePhone(phoneRaw) : undefined;
-  const whatsappE164 = whatsappRaw ? normalizePhone(whatsappRaw) : undefined;
+  const phoneE164 = phoneRaw ? normalizePhone(phoneRaw, input.countryCode) : undefined;
+  const whatsappE164 = whatsappRaw ? normalizePhone(whatsappRaw, input.countryCode) : undefined;
   const instagramHandle = instagramRaw ? normalizeInstagram(instagramRaw) : undefined;
   const websiteDomain = websiteRaw ? normalizeWebsite(websiteRaw) : undefined;
   const email = emailRaw ? normalizeEmail(emailRaw) : undefined;

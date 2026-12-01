@@ -44,8 +44,9 @@ npm run migrate
 | `SESSION_COOKIE_SAMESITE` | `lax` khi UI proxy cùng site; `none` chỉ khi cookie phải cross-site |
 | `AUTOMATION_ENABLED` | `false` tắt Apify, AI nội bộ và đăng Meta |
 | `IMPORT_RAW_MAX_BYTES` | Trần payload raw của `POST /imports`, mặc định 32MB. File lớn hơn bị từ chối; phần dưới trần được cắt chunk |
-| `FIRST_CONTACT_DAILY_LIMIT_WHATSAPP` | Số khách mới được liên hệ lần đầu trên WhatsApp mỗi ngày. Mặc định `50`. `0` là chặn hết |
-| `FIRST_CONTACT_DAILY_LIMIT_INSTAGRAM` | Như trên, cho Instagram |
+| `FIRST_CONTACT_DAILY_LIMIT` | Trần liên hệ lần đầu mỗi ngày khi không đặt riêng theo kênh. Mặc định `20`. `0` là chặn hết |
+| `FIRST_CONTACT_DAILY_LIMIT_WHATSAPP` | Ghi đè trần WhatsApp. Bỏ trống thì dùng `FIRST_CONTACT_DAILY_LIMIT` |
+| `FIRST_CONTACT_DAILY_LIMIT_INSTAGRAM` | Ghi đè trần Instagram |
 
 Các biến cũ (`MONGO_URI`, `FRONTEND_ORIGIN`, `APP_TIMEZONE`, `UPLOAD_DIR`, `PUBLIC_API_URL`, Redis, và khóa Apify/OpenAI/Meta) giữ nguyên. Khóa bên thứ ba để trống là đủ cho system of record.
 
@@ -218,7 +219,9 @@ Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 
 `POST /leads` nhận một lead hoặc `{ "leads": [ ... ] }` đã là hồ sơ lead, không phải JSON Apify. Lô trả `created`, `duplicate`, `invalid`. Một lead bị trùng trả `409` với `matches[].matchedOn` (`phone`, `instagram`, `website`, `placeId`).
 
-`POST /imports` nhận `{ actor, runId, raw, cost? }`. `raw` là mảng JSON đúng như Apify trả. `leads` nếu có thì bị bỏ qua. Server map theo actor, rồi chuẩn hóa và chống trùng bằng cùng module với `POST /leads` và `GET /leads/check`.
+`POST /imports` nhận `{ actor, runId?, raw, cost? }`. `raw` là mảng JSON đúng như Apify trả, hoặc file export cũ. `leads` nếu có thì bị bỏ qua. `runId` bỏ trống khi import file tay; server dùng id của bản import. Server map theo actor, rồi chuẩn hóa và chống trùng bằng cùng module với `POST /leads` và `GET /leads/check`.
+
+Google Maps nhận cả output camelCase của `compass/crawler-google-places` và file đổi tên cột (`Title`, `Phone Unformatted`, `url map`). `phone` và `website` có thể `null`. Lead chỉ có `placeId` vẫn được thêm và được coi là trùng khi gặp lại đúng place id. Số không có `+` được parse theo `countryCode` của dòng đó. `categories`, `location`, `openingHours`, `searchString`, `scrapedAt` lưu trên lead; toàn bộ item vẫn nằm trong raw đã lưu.
 
 `assignedTo` là id hoặc email của user đang hoạt động. `source` nên do bot gửi; nếu bỏ trống thì bot được ghi `bot`, người dùng được ghi `manual`.
 

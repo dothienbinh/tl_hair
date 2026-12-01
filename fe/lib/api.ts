@@ -52,6 +52,12 @@ export type Lead = {
   rating?: number;
   reviewCount?: number;
   customerType?: string;
+  state?: string;
+  categories?: string[];
+  location?: { lat: number; lng: number };
+  openingHours?: { day: string; hours: string }[];
+  searchString?: string;
+  scrapedAt?: string;
   phoneE164?: string;
   instagramHandle?: string;
   websiteDomain?: string;

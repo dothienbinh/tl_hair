@@ -126,6 +126,11 @@ export function LeadDetail({ id }: { id: string }) {
             <Fact label="Người phụ trách" value={lead.assignedToLabel} />
             <Fact label="Follow-up" value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : undefined} />
             <Fact label="Ngày thêm" value={formatDate(lead.createdAt)} />
+            {lead.placeId && <Fact label="Place ID" value={lead.placeId} />}
+            {!!lead.categories?.length && <Fact label="Danh mục" value={lead.categories.join(', ')} />}
+            {lead.searchString && <Fact label="Từ khóa tìm" value={lead.searchString} />}
+            {lead.scrapedAt && <Fact label="Ngày cào" value={formatDate(lead.scrapedAt)} />}
+            {!!lead.openingHours?.length && <Fact label="Giờ mở cửa" value={lead.openingHours.map((row) => `${row.day}: ${row.hours}`).join(' · ')} />}
           </div>
         </article>
 

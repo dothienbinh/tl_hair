@@ -7,6 +7,13 @@ describe('dedupe normalization', () => {
     expect(normalizePhone('0912345678')).toBe('+84912345678');
   });
 
+  it('uses the given region only when the number has no + or 00 prefix', () => {
+    expect(normalizePhone('(347) 858-6891', 'US')).toBe('+13478586891');
+    expect(normalizePhone('(347) 858-6891', 'us')).toBe('+13478586891');
+    expect(normalizePhone('+13478586891', 'VN')).toBe('+13478586891');
+    expect(normalizePhone('0901234567')).toBe('+84901234567');
+  });
+
   it('keeps an explicit country code and does not force Vietnam', () => {
     expect(normalizePhone('+1 202-555-0123')).toBe('+12025550123');
     expect(normalizePhone('0044 20 7946 0958')).toBe('+442079460958');

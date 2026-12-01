@@ -1,10 +1,16 @@
+export type MapsLocation = { lat: number; lng: number };
+export type MapsHours = { day: string; hours: string };
+
 /** Lead shape produced by an actor mapper, before the shared dedupe module runs. */
 export type MappedLead = {
   businessName: string;
   customerType?: string;
   country?: string;
+  countryCode?: string;
   city?: string;
+  state?: string;
   address?: string;
+  street?: string;
   phone?: string;
   whatsapp?: string;
   instagram?: string;
@@ -13,9 +19,15 @@ export type MappedLead = {
   mapsUrl?: string;
   profileUrl?: string;
   placeId?: string;
+  imageUrl?: string;
   rating?: number;
   reviewCount?: number;
   notes?: string;
+  categories?: string[];
+  location?: MapsLocation;
+  openingHours?: MapsHours[];
+  searchString?: string;
+  scrapedAt?: string;
 };
 
 export type MappedRow = {

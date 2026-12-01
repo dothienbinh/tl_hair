@@ -1,0 +1,231 @@
+[
+  {
+    "title": "PuRity Hair Extensions",
+    "price": null,
+    "categoryName": "Hair extension technician",
+    "address": "30-63 31st St 2nd floor, Long Island City, NY 11102",
+    "neighborhood": "Long Island City",
+    "street": "30-63 31st St 2nd floor",
+    "city": "Long Island City",
+    "postalCode": "11102",
+    "state": "New York",
+    "countryCode": "US",
+    "website": "http://prhairextension.com/",
+    "phone": "(347) 858-6891",
+    "phoneUnformatted": "+13478586891",
+    "claimThisBusiness": false,
+    "location": {
+      "lat": 40.76516,
+      "lng": -73.923148
+    },
+    "totalScore": 4.9,
+    "permanentlyClosed": false,
+    "temporarilyClosed": false,
+    "placeId": "ChIJW656ggdfwokRdhPWdU6_oDc",
+    "categories": [
+      "Hair extension technician",
+      "Hair extensions supplier",
+      "Hair salon"
+    ],
+    "fid": "0x89c25f07827aae5b:0x37a0bf4e75d61376",
+    "cid": "4008414012065059702",
+    "reviewsCount": 70,
+    "imagesCount": 606,
+    "imageCategories": [],
+    "scrapedAt": "2025-09-03T09:16:27.755Z",
+    "googleFoodUrl": null,
+    "hotelAds": [],
+    "openingHours": [
+      {
+        "day": "Monday",
+        "hours": "Closed"
+      },
+      {
+        "day": "Tuesday",
+        "hours": "9 AM to 7 PM"
+      },
+      {
+        "day": "Wednesday",
+        "hours": "9 AM to 7 PM"
+      },
+      {
+        "day": "Thursday",
+        "hours": "9 AM to 7 PM"
+      },
+      {
+        "day": "Friday",
+        "hours": "9 AM to 7 PM"
+      },
+      {
+        "day": "Saturday",
+        "hours": "9 AM to 7 PM"
+      },
+      {
+        "day": "Sunday",
+        "hours": "Closed"
+      }
+    ],
+    "peopleAlsoSearch": [],
+    "placesTags": [],
+    "reviewsTags": [],
+    "additionalInfo": {
+      "Accessibility": [
+        {
+          "Wheelchair accessible entrance": true
+        }
+      ],
+      "Amenities": [
+        {
+          "Restroom": true
+        }
+      ],
+      "Planning": [
+        {
+          "Appointment required": true
+        }
+      ],
+      "Payments": [
+        {
+          "Credit cards": true
+        },
+        {
+          "Debit cards": true
+        }
+      ]
+    },
+    "gasPrices": [],
+    "url": "https://www.google.com/maps/search/?api=1&query=PuRity%20Hair%20Extensions&query_place_id=ChIJW656ggdfwokRdhPWdU6_oDc",
+    "searchPageUrl": "https://www.google.com/maps/search/hair%20extension%20technician/@40.80099311231582,-73.84296222367298,13z?hl=en",
+    "searchString": "hair extension technician",
+    "language": "en",
+    "rank": 1,
+    "isAdvertisement": false,
+    "imageUrl": "https://lh3.googleusercontent.com/p/AF1QipMYTh21HV0isIvfyEwGYh5KHi-Wo-f8-vqhzHxg=w408-h408-k-no",
+    "kgmid": "/g/11bx4lknyd"
+  },
+  {
+    "title": "HAIR EXTENSIONS NY & Hair Salon / LIZ HAIR EXTENSIONS SUPPLIER/ EYELASHES EXTENSIONS",
+    "price": null,
+    "categoryName": "Hair extension technician",
+    "address": "40-15 30th Ave., Astoria, NY 11103",
+    "neighborhood": "Astoria",
+    "street": "40-15 30th Ave.",
+    "city": "Astoria",
+    "postalCode": "11103",
+    "state": "New York",
+    "countryCode": "US",
+    "website": "http://www.lizhairextensions.com/",
+    "phone": "(917) 500-4864",
+    "phoneUnformatted": "+19175004864",
+    "claimThisBusiness": false,
+    "location": {
+      "lat": 40.7637751,
+      "lng": -73.9142895
+    },
+    "totalScore": 4.9,
+    "permanentlyClosed": false,
+    "temporarilyClosed": false,
+    "placeId": "ChIJ9yHw2lVfwokRKWZSPEEPyrA",
+    "categories": [
+      "Hair extension technician",
+      "Beauty salon",
+      "Eyelash salon",
+      "Hair extensions supplier",
+      "Hair salon"
+    ],
+    "fid": "0x89c25f55daf021f7:0xb0ca0f413c526629",
+    "cid": "12739011268830193193",
+    "reviewsCount": 25,
+    "imagesCount": 265,
+    "imageCategories": [],
+    "scrapedAt": "2025-09-03T09:16:27.756Z",
+    "googleFoodUrl": null,
+    "hotelAds": [],
+    "openingHours": [
+      {
+        "day": "Monday",
+        "hours": "Open 24 hours"
+      },
+      {
+        "day": "Tuesday",
+        "hours": "Open 24 hours"
+      },
+      {
+        "day": "Wednesday",
+        "hours": "Open 24 hours"
+      },
+      {
+        "day": "Thursday",
+        "hours": "Open 24 hours"
+      },
+      {
+        "day": "Friday",
+        "hours": "Open 24 hours"
+      },
+      {
+        "day": "Saturday",
+        "hours": "Open 24 hours"
+      },
+      {
+        "day": "Sunday",
+        "hours": "Open 24 hours"
+      }
+    ],
+    "peopleAlsoSearch": [],
+    "placesTags": [],
+    "reviewsTags": [],
+    "additionalInfo": {
+      "Service options": [
+        {
+          "Onsite services": true
+        }
+      ],
+      "Amenities": [
+        {
+          "Restroom": true
+        }
+      ],
+      "Crowd": [
+        {
+          "LGBTQ+ friendly": true
+        }
+      ],
+      "Planning": [
+        {
+          "Appointment required": true
+        }
+      ],
+      "Payments": [
+        {
+          "Cash-only": true
+        },
+        {
+          "Credit cards": true
+        },
+        {
+          "Debit cards": true
+        },
+        {
+          "NFC mobile payments": true
+        },
+        {
+          "Credit cards": true
+        }
+      ],
+      "Parking": [
+        {
+          "Paid street parking": true
+        }
+      ]
+    },
+    "gasPrices": [],
+    "url": "https://www.google.com/maps/search/?api=1&query=HAIR%20EXTENSIONS%20NY%20%26%20Hair%20Salon%20%2F%20LIZ%20HAIR%20EXTENSIONS%20SUPPLIER%2F%20EYELASHES%20EXTENSIONS&query_place_id=ChIJ9yHw2lVfwokRKWZSPEEPyrA",
+    "searchPageUrl": "https://www.google.com/maps/search/hair%20extension%20technician/@40.80099311231582,-73.84296222367298,13z?hl=en",
+    "searchString": "hair extension technician",
+    "language": "en",
+    "rank": 2,
+    "isAdvertisement": false,
+    "imageUrl": "https://lh3.googleusercontent.com/p/AF1QipNe-f5ssFG4G1Ocobax5LLd6phKrWnBhx5Bg-Rx=w408-h408-k-no",
+    "kgmid": "/g/11qnlf1sdd"
+  }
+]

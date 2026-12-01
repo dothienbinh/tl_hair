@@ -35,6 +35,78 @@ describe('actor mappers', () => {
     expect(identity.instagramHandle).toBe('kimsisland');
   });
 
+  it('maps a real compass/crawler-google-places payload, including place details', () => {
+    const rows = mapGooglePlaces(fixture('google-maps-full-raw.json'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0].lead).toMatchObject({
+      businessName: 'PuRity Hair Extensions',
+      customerType: 'Hair extension technician',
+      countryCode: 'US',
+      city: 'Long Island City',
+      state: 'New York',
+      phone: '+13478586891',
+      website: 'http://prhairextension.com/',
+      placeId: 'ChIJW656ggdfwokRdhPWdU6_oDc',
+      rating: 4.9,
+      reviewCount: 70,
+      categories: ['Hair extension technician', 'Hair extensions supplier', 'Hair salon'],
+      location: { lat: 40.76516, lng: -73.923148 },
+      searchString: 'hair extension technician',
+      scrapedAt: '2025-09-03T09:16:27.755Z',
+    });
+    expect(rows[0].lead?.openingHours?.[0]).toEqual({ day: 'Monday', hours: 'Closed' });
+    expect(rows[0].lead?.openingHours).toHaveLength(7);
+    const identity = inspectIdentity(rows[0].lead ?? {});
+    expect(identity.errors).toEqual([]);
+    expect(identity.phoneE164).toBe('+13478586891');
+    expect(identity.placeId).toBe('ChIJW656ggdfwokRdhPWdU6_oDc');
+    expect(identity.websiteDomain).toBe('prhairextension.com');
+  });
+
+  it('uses countryCode when the only phone has no + prefix', () => {
+    const [row] = mapGooglePlaces([{
+      title: 'Local Salon',
+      phone: '(347) 858-6891',
+      phoneUnformatted: null,
+      website: null,
+      countryCode: 'US',
+      placeId: 'ChIJnationalphone01',
+    }]);
+    expect(row.lead?.phone).toBe('(347) 858-6891');
+    expect(row.lead?.website).toBeUndefined();
+    const identity = inspectIdentity(row.lead ?? {});
+    expect(identity.errors).toEqual([]);
+    expect(identity.phoneE164).toBe('+13478586891');
+    expect(identity.placeId).toBe('ChIJnationalphone01');
+  });
+
+  it('maps the renamed-column export and dedupes a place that has no phone or website', () => {
+    const rows = mapGooglePlaces(fixture('google-maps-export-renamed-columns.json'));
+    expect(rows[0].lead).toMatchObject({
+      businessName: 'Pure Glam',
+      customerType: 'Hair extension technician',
+      countryCode: 'US',
+      street: '126-26 Merrick Blvd',
+      address: 'Jamaica, New York, US',
+      placeId: 'ChIJ_Sn7erRmwokRmXNOzDgBbSo',
+      categories: ['Hair extension technician'],
+      searchString: 'hair extension technician',
+      scrapedAt: '2025-09-03T09:42:49.915Z',
+    });
+    expect(rows[0].lead?.phone).toBeUndefined();
+    expect(rows[0].lead?.website).toBeUndefined();
+    const identity = inspectIdentity(rows[0].lead ?? {});
+    expect(identity.errors).toEqual([]);
+    expect(identity.phoneKeys).toEqual([]);
+    expect(identity.websiteDomain).toBeUndefined();
+    expect(identity.dedupeKeys).toEqual(['place:ChIJ_Sn7erRmwokRmXNOzDgBbSo']);
+    expect(matchedFields({ placeId: 'ChIJ_Sn7erRmwokRmXNOzDgBbSo' }, identity)).toEqual(['placeId']);
+
+    expect(rows[1].lead?.placeId).toBe('ChIJ38H5PXMOEggRuLIqklO-ySw');
+    expect(rows[1].lead?.website).toBe('http://hairbyester.com/');
+    expect(inspectIdentity(rows[1].lead ?? {}).websiteDomain).toBe('hairbyester.com');
+  });
+
   it('maps Instagram profiles from username, bio, external URL, and business fields', () => {
     const rows = mapInstagramProfile(fixture('instagram-profile.json'));
     expect(rows[0].lead).toMatchObject({

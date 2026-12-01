@@ -116,6 +116,7 @@ export class LeadsService {
         businessName: name,
         country: this.blank(input.country),
         city: this.blank(input.city),
+        state: this.blank(input.state),
         type: customerType,
         customerType,
         instagramUrl: this.blank(input.instagramUrl) ?? this.blank(input.instagram),
@@ -131,6 +132,7 @@ export class LeadsService {
         profileUrl: this.blank(input.profileUrl),
         rating: input.rating,
         reviewCount: input.reviewCount,
+        ...this.mapsDetails(input),
         note: this.blank(input.notes) ?? this.blank(input.note),
         source: this.blank(input.source) ?? this.blank(input.sourceActor) ?? (actor?.kind === 'bot' ? 'bot' : 'manual'),
         sourceActor: this.blank(input.sourceActor),
@@ -671,7 +673,8 @@ export class LeadsService {
     const email = lead.email || input.email;
     const placeId = lead.placeId || input.placeId;
     const mapsUrl = lead.googleMapsUrl || input.mapsUrl;
-    const identity = inspectIdentity({ phone, whatsapp, instagramUrl, website, email, placeId, mapsUrl });
+    const countryCode = lead.countryCode || input.countryCode;
+    const identity = inspectIdentity({ phone, whatsapp, instagramUrl, website, email, placeId, mapsUrl, countryCode });
     if (identity.errors.length) return filled;
     if ((await this.findMatches(identity, id)).length) return filled;
 
@@ -691,7 +694,31 @@ export class LeadsService {
     take('address', lead.address, input.address, 'address');
     take('city', lead.city, input.city, 'city');
     take('country', lead.country, input.country, 'country');
+    take('countryCode', lead.countryCode, input.countryCode, 'countryCode');
+    take('state', lead.state, input.state, 'state');
+    take('street', lead.street, input.street, 'street');
+    take('imageUrl', lead.imageUrl, input.imageUrl, 'imageUrl');
+    take('searchString', lead.searchString, input.searchString, 'searchString');
     take('customerType', lead.customerType, input.customerType, 'customerType');
+    if (!lead.categories?.length && input.categories?.length) {
+      update.$set.categories = input.categories;
+      filled.push('categories');
+    }
+    if (!lead.location && input.location) {
+      update.$set.location = input.location;
+      filled.push('location');
+    }
+    if (!lead.openingHours?.length && input.openingHours?.length) {
+      update.$set.openingHours = input.openingHours;
+      filled.push('openingHours');
+    }
+    if (!lead.scrapedAt && input.scrapedAt) {
+      const scrapedAt = this.parsedDate(input.scrapedAt);
+      if (scrapedAt) {
+        update.$set.scrapedAt = scrapedAt;
+        filled.push('scrapedAt');
+      }
+    }
     if (!lead.type && input.customerType) {
       update.$set.type = input.customerType;
       if (!filled.includes('customerType')) filled.push('customerType');
@@ -723,6 +750,24 @@ export class LeadsService {
       ? (lead as LeadDocument).toObject()
       : { ...lead }) as Record<string, unknown>;
     return actor.role === 'viewer' ? maskLead(plain) : plain;
+  }
+
+  private mapsDetails(input: IngestLead) {
+    const scrapedAt = this.parsedDate(input.scrapedAt);
+    const searchString = this.blank(input.searchString);
+    return {
+      ...(input.categories?.length ? { categories: input.categories } : {}),
+      ...(input.location ? { location: input.location } : {}),
+      ...(input.openingHours?.length ? { openingHours: input.openingHours } : {}),
+      ...(searchString ? { searchString } : {}),
+      ...(scrapedAt ? { scrapedAt } : {}),
+    };
+  }
+
+  private parsedDate(value?: string) {
+    if (!value) return undefined;
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
   }
 
   private identityFields(identity: LeadIdentity) {
