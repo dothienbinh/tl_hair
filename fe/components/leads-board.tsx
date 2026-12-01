@@ -32,7 +32,7 @@ export function LeadsBoard() {
   const [missingIds, setMissingIds] = useState<Set<string> | null>(null);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState(readStatus(params.get('status')));
   const [source, setSource] = useState('all');
   const [country, setCountry] = useState('all');
   const [chip, setChip] = useState<Chip>(readChip(params.get('chip')));
@@ -322,6 +322,10 @@ function initialsSafe(value: string) {
 function readChip(value: string | null): Chip {
   if (value === 'unassigned' || value === 'due' || value === 'missing' || value === 'mine') return value;
   return 'all';
+}
+
+function readStatus(value: string | null) {
+  return value && (LEAD_STATUSES as readonly string[]).includes(value) ? value : 'all';
 }
 
 function needsAttention(lead: Lead) {
