@@ -16,9 +16,12 @@ import { randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { generateApiKey, isApiKeyUsable, readPresentedApiKey, safeEqualHex, sha256 } from './api-key.util';
 import { readCookie, SESSION_COOKIE } from './cookies';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { LoginRateLimiter } from './login-rate-limiter';
+import { passwordPolicyError } from './password-policy';
 import { ApiKey } from './schemas/api-key.schema';
 import { Session } from './schemas/session.schema';
 import { User, UserDocument } from './schemas/user.schema';
@@ -36,6 +39,7 @@ export class AuthService implements OnModuleInit {
     @InjectModel(ApiKey.name) private readonly apiKeys: Model<ApiKey>,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
+    private readonly loginAttempts: LoginRateLimiter,
   ) {}
 
   async onModuleInit() {
@@ -55,11 +59,15 @@ export class AuthService implements OnModuleInit {
     return this.authenticateSession(token);
   }
 
-  async login(email: string, password: string) {
-    const user = await this.users.findOne({ email: email.trim().toLowerCase() }).select('+passwordHash').exec();
+  async login(email: string, password: string, ip: string) {
+    const normalized = email.trim().toLowerCase();
+    await this.loginAttempts.assertAllowed(normalized, ip);
+    const user = await this.users.findOne({ email: normalized }).select('+passwordHash').exec();
     if (!user?.active || !user.passwordHash || !(await argon2.verify(user.passwordHash, password))) {
+      await this.loginAttempts.recordFailure(normalized, ip);
       throw new UnauthorizedException('Authentication required');
     }
+    await this.loginAttempts.clear(normalized, ip);
     const token = randomBytes(32).toString('base64url');
     const hours = this.sessionTtlHours();
     await this.sessions.create({
@@ -98,24 +106,51 @@ export class AuthService implements OnModuleInit {
     return this.toProfile(user);
   }
 
-  async changePassword(actor: Actor, currentPassword: string, newPassword: string) {
-    if (actor.kind !== 'user') throw new ForbiddenException('Only a signed-in user can change a password');
+  async changePassword(actor: Actor, input: ChangePasswordDto, currentToken: string | undefined) {
+    if (actor.kind !== 'user') throw new ForbiddenException('API keys cannot change a user password');
     const user = await this.users.findById(actor.id).select('+passwordHash').exec();
-    if (!user?.active || !user.passwordHash || !(await argon2.verify(user.passwordHash, currentPassword))) {
-      throw new UnauthorizedException('Authentication required');
+    if (!user?.active || !user.passwordHash) throw new UnauthorizedException('Authentication required');
+    if (!(await argon2.verify(user.passwordHash, input.currentPassword))) {
+      throw new BadRequestException('Current password is incorrect');
     }
-    if (await argon2.verify(user.passwordHash, newPassword)) {
-      throw new BadRequestException('New password must be different');
-    }
-    user.passwordHash = await argon2.hash(newPassword);
+    const policyError = passwordPolicyError(input.newPassword, input.currentPassword);
+    if (policyError) throw new BadRequestException(policyError);
+    user.passwordHash = await argon2.hash(input.newPassword);
+    user.markModified('passwordHash');
+    user.mustChangePassword = false;
     await user.save();
+    const currentHash = currentToken ? sha256(currentToken) : undefined;
+    await this.sessions.deleteMany({
+      userId: user._id.toString(),
+      ...(currentHash ? { tokenHash: { $ne: currentHash } } : {}),
+    }).exec();
     await this.audit.record({
-      action: 'user.password',
+      action: 'user.password_change',
       actor,
       targetType: 'user',
       targetId: user._id.toString(),
+      metadata: { email: user.email },
     });
-    return { ok: true };
+    return this.toProfile(user);
+  }
+
+  async resetPassword(id: string, password: string, actor: Actor) {
+    if (!password) throw new BadRequestException('Password is required');
+    const user = await this.users.findById(id).exec();
+    if (!user) throw new NotFoundException('User not found');
+    user.passwordHash = await argon2.hash(password);
+    user.markModified('passwordHash');
+    user.mustChangePassword = true;
+    await user.save();
+    await this.sessions.deleteMany({ userId: user._id.toString() }).exec();
+    await this.audit.record({
+      action: 'user.password_reset',
+      actor,
+      targetType: 'user',
+      targetId: user._id.toString(),
+      metadata: { email: user.email },
+    });
+    return user;
   }
 
   async listUsers() {
@@ -142,6 +177,7 @@ export class AuthService implements OnModuleInit {
       passwordHash: await argon2.hash(input.password),
       role: input.role,
       active: true,
+      mustChangePassword: true,
     });
     await this.audit.record({
       action: 'user.create',
@@ -160,9 +196,13 @@ export class AuthService implements OnModuleInit {
     if (input.name !== undefined) user.name = input.name.trim();
     if (input.role !== undefined) user.role = input.role;
     if (input.active !== undefined) user.active = input.active;
-    if (input.password !== undefined) user.passwordHash = await argon2.hash(input.password);
+    if (input.password !== undefined) {
+      user.passwordHash = await argon2.hash(input.password);
+      user.markModified('passwordHash');
+      user.mustChangePassword = true;
+    }
     await user.save();
-    if (input.active === false) {
+    if (input.active === false || input.password !== undefined) {
       await this.sessions.deleteMany({ userId: user._id.toString() }).exec();
     }
     await this.audit.record({
@@ -245,6 +285,7 @@ export class AuthService implements OnModuleInit {
       passwordHash: await argon2.hash(password),
       role: 'admin' satisfies Role,
       active: true,
+      mustChangePassword: false,
     });
     this.logger.log(`Seeded admin user ${email}`);
   }
@@ -263,6 +304,7 @@ export class AuthService implements OnModuleInit {
       role: user.role,
       scopes: [],
       label: user.email,
+      mustChangePassword: Boolean(user.mustChangePassword),
     };
   }
 
@@ -298,6 +340,7 @@ export class AuthService implements OnModuleInit {
       email: user.email,
       name: user.name,
       role: user.role,
+      mustChangePassword: Boolean(user.mustChangePassword),
     };
   }
 

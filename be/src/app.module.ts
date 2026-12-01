@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
-import { ScheduleModule } from '@nestjs/schedule';
 import { AiModule } from './ai/ai.module';
 import { AssetsModule } from './assets/assets.module';
 import { ApifyModule } from './apify/apify.module';
@@ -14,13 +13,11 @@ import { OutreachModule } from './outreach/outreach.module';
 import { PostsModule } from './posts/posts.module';
 import { ReelsModule } from './reels/reels.module';
 import { ReportsModule } from './reports/reports.module';
-import { SchedulesModule } from './schedules/schedules.module';
 import { TrendModule } from './trend/trend.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    ScheduleModule.forRoot(),
     MongooseModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -40,7 +37,6 @@ import { TrendModule } from './trend/trend.module';
     MusicModule,
     TrendModule,
     ReelsModule,
-    SchedulesModule,
   ],
   providers: [MigrationService],
 })

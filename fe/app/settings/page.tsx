@@ -8,7 +8,7 @@ import { AppShell } from '../../components/app-shell';
 import { useSession } from '../../components/auth-gate';
 
 export default function SettingsPage() {
-  return <Suspense fallback={<p className="crm-page">Đang tải…</p>}><SettingsScreen /></Suspense>;
+  return <Suspense fallback={<p className="page-body">Đang tải…</p>}><SettingsScreen /></Suspense>;
 }
 
 function SettingsScreen() {

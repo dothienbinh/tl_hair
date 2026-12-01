@@ -6,6 +6,6 @@ export class ChangePasswordDto {
   currentPassword: string;
 
   @IsString()
-  @MinLength(8)
+  @MinLength(1)
   newPassword: string;
 }

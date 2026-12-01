@@ -2,7 +2,7 @@
 
 Ứng dụng nội bộ ghi nhận lead, follow-up và thư viện media của TL Hair. Người xem và điều khiển qua web UI. Bot bên ngoài làm việc tìm lead, nhắn tin và đăng bài, rồi ghi kết quả vào API. Ứng dụng **không** tự gọi Apify và **không** tự đăng Instagram hay WhatsApp.
 
-Mã crawl, chấm điểm AI và publish Meta vẫn còn trong `src/`, nhưng cron và các route đó không chạy khi `AUTOMATION_ENABLED` khác `true` (mặc định `false`). Bật lại chỉ khi chủ động cần luồng cũ; lúc đó mới cần `APIFY_TOKEN`, `OPENAI_API_KEY`, `META_ACCESS_TOKEN`.
+Mã crawl, chấm điểm AI và publish Meta vẫn còn trong `src/`. Không còn cron: không có `@nestjs/schedule`, không có job nền. Các route crawl / publish chỉ trả lời khi `AUTOMATION_ENABLED=true` (mặc định `false`), và không có lịch nào gọi chúng. Bật biến đó chỉ khi chủ động cần gọi tay các route cũ; lúc đó mới cần `APIFY_TOKEN`, `OPENAI_API_KEY`, `META_ACCESS_TOKEN`.
 
 ## Chạy local
 
@@ -52,7 +52,39 @@ Các biến cũ (`MONGO_URI`, `FRONTEND_ORIGIN`, `APP_TIMEZONE`, `UPLOAD_DIR`, `
 
 ## Người dùng và vai trò
 
-Mật khẩu hash bằng argon2id. Đăng nhập `POST /auth/login` đặt cookie `tl_session` (`httpOnly`). `POST /auth/logout` xóa session. `GET /auth/me` trả hồ sơ hiện tại.
+Mật khẩu hash bằng argon2id. Đăng nhập `POST /auth/login` đặt cookie `tl_session` (`httpOnly`). `POST /auth/logout` xóa session. `GET /auth/me` trả hồ sơ hiện tại, gồm `mustChangePassword`.
+
+User có `mustChangePassword: true` vẫn đăng nhập được, nhưng mọi route khác trả `403` với `code: "PASSWORD_CHANGE_REQUIRED"`. Hai route còn dùng được là `GET /auth/me` và `POST /auth/change-password` (cùng logout vì route đó public). UI chuyển sang `/change-password`.
+
+`POST /auth/change-password` cần mật khẩu hiện tại và mật khẩu mới. Mật khẩu mới phải dài ít nhất 10 ký tự, khác mật khẩu hiện tại, và không nằm trong danh sách quá phổ biến (`password`, `123456`, `password123`, …). Thành công thì xóa `mustChangePassword` và hủy mọi session khác của user đó; session đang dùng để đổi mật khẩu vẫn còn.
+
+Admin đặt lại mật khẩu bằng `POST /users/:id/reset-password` với `{ "password" }`. Mật khẩu tạm không bị chính sách 10 ký tự chặn. API đặt `mustChangePassword=true` và xóa mọi session của user đó. Tạo user mới cũng bật cờ này. `PATCH /users/:id` khi gửi `password` làm cùng việc.
+
+Đăng nhập sai quá 5 lần cho cùng email và IP trong 15 phút thì `POST /auth/login` trả `429` với `code: "LOGIN_RATE_LIMITED"`. Bộ đếm nằm trong Mongo (`loginattempts`), không cần Redis. IP lấy từ `CF-Connecting-IP` khi có, không tin `X-Forwarded-For`. Đăng nhập đúng sẽ xóa các lần sai của cặp email+IP đó. Cửa sổ 15 phút trượt theo `failedAt`.
+
+### Đặt lại mật khẩu admin trong container
+
+Script không kiểm tra độ mạnh của mật khẩu tạm, vì user bị buộc đổi ngay sau khi đăng nhập. Chạy **bên trong** container backend, tại thư mục chứa `dist/` (nơi `node dist/main.js` đang chạy):
+
+```bash
+node dist/scripts/reset-admin-password.js --email admin@example.com --password 'mat-khau-tam'
+```
+
+Cùng script, đọc từ biến môi trường hoặc stdin:
+
+```bash
+RESET_ADMIN_EMAIL=admin@example.com RESET_ADMIN_PASSWORD='mat-khau-tam' node dist/scripts/reset-admin-password.js
+printf '%s\n%s\n' 'admin@example.com' 'mat-khau-tam' | node dist/scripts/reset-admin-password.js
+```
+
+`MONGO_URI` lấy từ môi trường của container. User phải đã tồn tại. Script ghi `passwordHash`, đặt `mustChangePassword=true`, và xóa session của user đó.
+
+Trên máy dev, sau `npm run build`:
+
+```bash
+cd be
+npm run reset-admin-password -- --email admin@example.com --password 'mat-khau-tam'
+```
 
 Mọi route khác từ chối nếu không đăng nhập và không khai báo vai trò (`401` / `403`). Admin đi được mọi route đã khai báo vai trò, nhưng API key của bot vẫn phải có đúng scope.
 
@@ -195,7 +227,9 @@ Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 | --- | --- | --- | --- |
 | `POST` | `/auth/login` | public | — |
 | `POST` | `/auth/logout` | public | — |
-| `GET` | `/auth/me` | đã đăng nhập | — |
+| `GET` | `/auth/me` | đã đăng nhập, kể cả khi phải đổi mật khẩu | — |
+| `POST` | `/auth/change-password` | đã đăng nhập, kể cả khi phải đổi mật khẩu | — |
+| `POST` | `/users/:id/reset-password` | admin | `users:manage` |
 | `GET` | `/leads/check` | admin, lead_finder | `leads:check` |
 | `POST` | `/leads` | admin, lead_finder | `leads:create` |
 | `GET` | `/leads`, `/leads/:id` | admin, sales_lead, lead_finder, viewer | `leads:read` |
@@ -258,6 +292,7 @@ Trạng thái cũ được map khi boot: `drafted` và `approved` → `qualified
 
 Collection `auditlogs` ghi:
 
+- `user.password_change`, `user.password_reset` (không ghi mật khẩu)
 - `lead.status_change` (người và bot; `actorType` phân biệt). Mọi lần đổi trạng thái cũng vào `status_events` để tính thời gian chốt
 - `api_key.create`, `api_key.revoke`
 - `export` khi `GET /leads/export`
@@ -271,6 +306,7 @@ Metadata của key chỉ có tên và prefix, không có secret.
 Tối giản, để designer chỉnh sau:
 
 - `/login`
+- `/change-password`
 - `/` tổng quan
 - `/leads` danh sách, trạng thái, người phụ trách, follow-up
 - `/follow-ups` việc hôm nay và quá hạn theo `APP_TIMEZONE`
@@ -283,4 +319,20 @@ Tối giản, để designer chỉnh sau:
 
 ## Automation cũ
 
-`SchedulesService` và các route crawl, score, soạn tin, publish Post/Reel trả `403` với thông báo automation đang tắt, trừ khi `AUTOMATION_ENABLED=true`. Không cần xóa các service Apify, OpenAI hay Meta để giữ khả năng bật lại.
+Không còn scheduler. Các job đã gỡ:
+
+- 01:00 crawl lead từ Apify (`SchedulesService.crawlLeads`)
+- 03:00 chấm điểm lead mới (`scoreLeads`)
+- 04:00 tạo message draft (`draftOutreachMessages`)
+- 09:00 tạo Reel draft (`generateDailyReel`)
+- 10:00 tạo Post draft (`generateInstagramPost`)
+- `POST_AUTOMATION_CRON` (mặc định 03:15) tạo Post tự động từ media chưa dùng (`createAutomatedInstagramPosts`)
+- mỗi giờ đăng Post/Reel đã duyệt (`publishApprovedContent`)
+
+`ScheduleModule` không còn được đăng ký. Collection `postautomationsettings` và dữ liệu Post/Reel (`scheduledAt`, `createdByAutomation`) được giữ nguyên; không có job nào đọc chúng. Route crawl, score, soạn tin, publish Post/Reel vẫn trả `403` khi `AUTOMATION_ENABLED` khác `true`.
+
+## Giao diện đổi mật khẩu
+
+- `/login` chuyển tới `/change-password` khi hồ sơ có `mustChangePassword`
+- `/change-password` đổi mật khẩu của phiên hiện tại
+- `/admin` có nút đặt lại mật khẩu tạm cho từng user

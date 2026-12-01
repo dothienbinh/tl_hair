@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AiModule } from '../ai/ai.module';
-import { AssetsModule } from '../assets/assets.module';
 import { CommonModule } from '../common/common.module';
 import { PostItem, PostItemSchema } from './schemas/post-item.schema';
 import { PostAutomationSettings, PostAutomationSettingsSchema } from './schemas/post-automation-settings.schema';
@@ -10,11 +9,12 @@ import { PostsService } from './posts.service';
 
 @Module({
   imports: [
+    // PostAutomationSettings stays registered so the stored collection is left
+    // untouched. No scheduler reads or writes it anymore.
     MongooseModule.forFeature([
       { name: PostItem.name, schema: PostItemSchema },
       { name: PostAutomationSettings.name, schema: PostAutomationSettingsSchema },
     ]),
-    AssetsModule,
     AiModule,
     CommonModule,
   ],

@@ -59,7 +59,7 @@ Tài liệu kiến trúc ban đầu đề cập các thị trường Mỹ, Anh, 
 | --- | --- | --- |
 | Backend | Node.js, TypeScript, NestJS 11 | REST API và các module nghiệp vụ |
 | Database | MongoDB, Mongoose 8 | Lưu lead, lịch sử crawl, bản nháp outreach, Post/Reel và thiết lập automation |
-| Lập lịch | `@nestjs/schedule`, cron | Chạy crawl, chấm điểm, tạo bản nháp và publish nội dung đến hạn |
+| Lập lịch | không còn | Cron đã gỡ. Bot bên ngoài làm việc và ghi qua API |
 | AI | OpenAI Node SDK, Chat Completions API | Phân loại/chấm điểm lead, tạo message và caption, nhận diện vibe mẫu xu hướng |
 | Thu thập dữ liệu | Apify Client | Gọi Actor Google Maps và lấy kết quả từ dataset |
 | Gọi API ngoài | Axios | Kết nối Meta Graph API và dịch vụ bên ngoài |
@@ -136,21 +136,9 @@ Trình duyệt
 
 **Xuất bản:** backend kiểm tra mỗi giờ nội dung đã duyệt và đến hạn, sau đó gọi Meta Graph API. Video được tải dạng binary từ backend lên Meta; ảnh Post cần URL công khai. Nếu thiếu thông tin xác thực hoặc Meta trả lỗi, trạng thái nội dung được ghi là lỗi để người dùng xem và thử lại từ giao diện.
 
-## 6. Lịch tác vụ hiện tại
+## 6. Lịch tác vụ
 
-Múi giờ lấy từ `APP_TIMEZONE`, mặc định `Asia/Ho_Chi_Minh`.
-
-| Thời gian | Tác vụ |
-| --- | --- |
-| 01:00 mỗi ngày | Crawl lead từ Apify |
-| 03:00 mỗi ngày | Chấm điểm tối đa 50 lead mới |
-| 04:00 mỗi ngày | Tạo message draft cho tối đa 50 lead đủ điều kiện |
-| 09:00 mỗi ngày | Tạo Reel draft |
-| 10:00 mỗi ngày | Tạo Post draft theo chế độ thủ công |
-| 03:15 mỗi ngày, mặc định | Chạy tạo Post tự động nếu đang bật; có thể thay đổi bằng `POST_AUTOMATION_CRON` |
-| Mỗi giờ đúng giờ tròn | Đăng Post/Reel đã duyệt và đến lịch |
-
-Không có tác vụ cron gửi outreach tự động.
+Không còn cron. Các job đã gỡ khỏi `SchedulesService`: crawl Apify 01:00, chấm điểm 03:00, draft tin 04:00, Reel 09:00, Post draft 10:00, Post tự động theo `POST_AUTOMATION_CRON` (mặc định 03:15), và publish Post/Reel mỗi giờ. Dữ liệu đã lưu không bị xóa.
 
 ## 7. Các màn hình dành cho người dùng
 
@@ -181,7 +169,7 @@ Tạo `be/.env` dựa trên `be/.env.example`, sau đó thiết lập các biế
 - `APIFY_TOKEN`, `APIFY_GOOGLE_MAPS_ACTOR_ID`: tích hợp crawl.
 - `INSTAGRAM_BUSINESS_ACCOUNT_ID`, `META_ACCESS_TOKEN`, `META_GRAPH_API_VERSION`: tích hợp đăng Instagram.
 - `PUBLIC_API_URL`: URL public của backend để Meta truy cập ảnh.
-- `APP_TIMEZONE`, `POST_AUTOMATION_CRON`: múi giờ và lịch tạo Post tự động.
+- `APP_TIMEZONE`: múi giờ dùng cho ngày follow-up và nội dung. Không còn cron `POST_AUTOMATION_CRON`.
 - `FRONTEND_ORIGIN`: origin frontend được phép gọi API.
 - `UPLOAD_DIR`: thư mục media, mặc định `uploads`.
 

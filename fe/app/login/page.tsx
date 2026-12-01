@@ -15,9 +15,17 @@ export default function LoginPage() {
     setError('');
     try {
       const session = await login(email, password);
+      if (session.user.mustChangePassword) {
+        window.location.assign('/change-password');
+        return;
+      }
       window.location.assign(session.user.role === 'reporter' ? '/reports' : '/');
     } catch (cause) {
-      setError(cause instanceof ApiError ? 'Email hoặc mật khẩu không đúng.' : 'Không kết nối được.');
+      if (cause instanceof ApiError && cause.code === 'LOGIN_RATE_LIMITED') {
+        setError('Quá nhiều lần đăng nhập sai. Thử lại sau 15 phút.');
+      } else {
+        setError(cause instanceof ApiError ? 'Email hoặc mật khẩu không đúng.' : 'Không kết nối được.');
+      }
       setBusy(false);
     }
   }
@@ -25,8 +33,7 @@ export default function LoginPage() {
   return (
     <main className="login-screen">
       <form className="card login-card" onSubmit={submit}>
-        <img src="/logo-icon.svg" alt="" width={48} height={48} style={{ justifySelf: 'center' }} />
-        <h1>TL HAIR</h1>
+        <img src="/logo-icon.svg" alt="TL Hair" width={48} height={48} style={{ justifySelf: 'center' }} />
         <label className="field">
           <span className="field__label">Email</span>
           <input className="input" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />

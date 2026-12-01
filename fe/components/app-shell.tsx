@@ -9,12 +9,11 @@ import {
   LogOut,
   Settings,
   Users,
-  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { FormEvent, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ApiError, changePassword, getFollowUpsDue, logout } from '../lib/api';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { getFollowUpsDue, logout } from '../lib/api';
 import { APP_TZ, initials } from '../lib/presentation';
 import { useSession } from './auth-gate';
 
@@ -47,7 +46,6 @@ export function AppShell({ title, actions, children, heading }: {
   const pathname = usePathname();
   const session = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
   const [dueCount, setDueCount] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const links = nav.filter((item) => !session || item.roles.includes(session.role));
@@ -107,7 +105,7 @@ export function AppShell({ title, actions, children, heading }: {
         <div className="sidebar__footer" ref={menuRef}>
           {menuOpen && (
             <div className="menu" role="menu">
-              <button className="menu__item" type="button" role="menuitem" onClick={() => { setMenuOpen(false); setPasswordOpen(true); }}>Đổi mật khẩu</button>
+              <button className="menu__item" type="button" role="menuitem" onClick={() => { setMenuOpen(false); window.location.assign('/change-password'); }}>Đổi mật khẩu</button>
               <button className="menu__item menu__item--danger" type="button" role="menuitem" onClick={() => void signOut()}><LogOut size={16} /> Đăng xuất</button>
             </div>
           )}
@@ -131,58 +129,6 @@ export function AppShell({ title, actions, children, heading }: {
         </header>
         {children}
       </main>
-      {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
-    </div>
-  );
-}
-
-function PasswordDialog({ onClose }: { onClose: () => void }) {
-  const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const next = String(form.get('next') ?? '');
-    const confirm = String(form.get('confirm') ?? '');
-    if (next.length < 8) {
-      setError('Mật khẩu mới cần ít nhất 8 ký tự.');
-      return;
-    }
-    if (next !== confirm) {
-      setError('Mật khẩu nhập lại chưa khớp.');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      await changePassword(String(form.get('current') ?? ''), next);
-      setDone(true);
-    } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 400 ? 'Mật khẩu mới phải khác mật khẩu hiện tại.' : 'Mật khẩu hiện tại không đúng.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="overlay" style={{ display: 'grid', placeItems: 'center', padding: 24 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <form className="card dialog" role="dialog" aria-modal="true" aria-labelledby="password-title" onSubmit={(event) => void submit(event)} onMouseDown={(event) => event.stopPropagation()}>
-        <div className="row"><h2 id="password-title">Đổi mật khẩu</h2><span className="spacer" /><button className="btn btn--ghost btn--icon btn--sm" type="button" aria-label="Đóng" onClick={onClose}><X size={16} /></button></div>
-        {done ? <p>Đã đổi mật khẩu.</p> : (
-          <>
-            <label className="field"><span className="field__label">Mật khẩu hiện tại</span><input className="input" name="current" type="password" autoComplete="current-password" required /></label>
-            <label className="field"><span className="field__label">Mật khẩu mới</span><input className="input" name="next" type="password" autoComplete="new-password" minLength={8} required /></label>
-            <label className="field"><span className="field__label">Nhập lại mật khẩu mới</span><input className="input" name="confirm" type="password" autoComplete="new-password" minLength={8} required /></label>
-            {error && <p className="text-danger text-sm">{error}</p>}
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button className="btn btn--secondary" type="button" onClick={onClose}>Hủy</button>
-              <button className="btn btn--primary" type="submit" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
-            </div>
-          </>
-        )}
-      </form>
     </div>
   );
 }

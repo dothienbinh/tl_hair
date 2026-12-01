@@ -1,11 +1,12 @@
 import { Body, Controller, Get, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
-import { Authenticated, Public } from './decorators';
+import { clientAddress } from './client-ip';
+import { AllowDuringPasswordChange, Authenticated, Public } from './decorators';
 import { CurrentActor } from './current-actor.decorator';
-import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
-import { SESSION_COOKIE } from './cookies';
+import { LoginDto } from './dto/login.dto';
+import { readCookie, SESSION_COOKIE } from './cookies';
 import type { Actor } from './roles';
 
 @Controller('auth')
@@ -14,10 +15,17 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  async login(@Body() body: LoginDto, @Res({ passthrough: true }) response: Response) {
-    const result = await this.auth.login(body.email, body.password);
+  async login(@Body() body: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    const result = await this.auth.login(body.email, body.password, clientAddress(request));
     response.cookie(SESSION_COOKIE, result.token, this.auth.cookieOptions());
     return { user: result.user };
+  }
+
+  @Authenticated()
+  @AllowDuringPasswordChange()
+  @Post('change-password')
+  changePassword(@Body() body: ChangePasswordDto, @CurrentActor() actor: Actor, @Req() request: Request) {
+    return this.auth.changePassword(actor, body, readCookie(request.headers.cookie, SESSION_COOKIE)).then((user) => ({ user }));
   }
 
   @Public()
@@ -29,14 +37,9 @@ export class AuthController {
   }
 
   @Authenticated()
+  @AllowDuringPasswordChange()
   @Get('me')
   me(@CurrentActor() actor: Actor) {
     return this.auth.profile(actor);
-  }
-
-  @Authenticated()
-  @Post('password')
-  changePassword(@Body() body: ChangePasswordDto, @CurrentActor() actor: Actor) {
-    return this.auth.changePassword(actor, body.currentPassword, body.newPassword);
   }
 }

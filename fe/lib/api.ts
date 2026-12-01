@@ -135,6 +135,7 @@ export type SessionUser = {
   email: string;
   name: string;
   role: 'admin' | 'sales_lead' | 'lead_finder' | 'viewer' | 'reporter';
+  mustChangePassword?: boolean;
 };
 
 export type Assignee = { id: string; name: string; email: string; role: string };
@@ -151,7 +152,7 @@ export type ApiKeySummary = {
 };
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
@@ -183,21 +184,28 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.text();
-    throw new ApiError(errorMessage(body, response.status), response.status);
+    const parsed = parseError(body, response.status);
+    throw new ApiError(parsed.message, response.status, parsed.code);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
-function errorMessage(body: string, status: number) {
+function parseError(body: string, status: number) {
   try {
-    const parsed = JSON.parse(body) as { message?: unknown };
-    if (typeof parsed.message === 'string') return parsed.message;
-    if (Array.isArray(parsed.message)) return parsed.message.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(', ');
+    const parsed = JSON.parse(body) as { message?: unknown; code?: unknown };
+    const code = typeof parsed.code === 'string' ? parsed.code : undefined;
+    if (typeof parsed.message === 'string') return { message: parsed.message, code };
+    if (Array.isArray(parsed.message)) {
+      return {
+        message: parsed.message.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(', '),
+        code,
+      };
+    }
+    return { message: body || `API error ${status}`, code };
   } catch {
-    // Response was not JSON.
+    return { message: body || `API error ${status}` };
   }
-  return body || `API error ${status}`;
 }
 
 export async function getLeads(): Promise<ApiResult<Lead[]>> {
@@ -261,23 +269,6 @@ export async function getAssets(filters: { year?: string; month?: string; day?: 
   return request<{ folders: AssetFolderYear[]; assets: StoredAsset[] }>(`/assets${params.size ? `?${params}` : ''}`);
 }
 
-export type PostAutomationSettings = { enabled: boolean; startedAt: string | null; schedule: string };
-
-export function getPostAutomationSettings() {
-  return request<PostAutomationSettings>('/posts/automation');
-}
-
-export function setPostAutomationEnabled(enabled: boolean) {
-  return request<PostAutomationSettings>('/posts/automation', {
-    method: 'PATCH',
-    body: JSON.stringify({ enabled }),
-  });
-}
-
-export function runPostAutomationNow() {
-  return request<{ enabled: boolean; created: number }>('/posts/automation/run', { method: 'POST' });
-}
-
 export async function uploadAsset(file: File) {
   const form = new FormData();
   form.append('file', file);
@@ -302,6 +293,10 @@ export function login(email: string, password: string) {
   return request<{ user: SessionUser }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
 }
 
+export function changePassword(currentPassword: string, newPassword: string) {
+  return request<{ user: SessionUser }>('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+}
+
 export function logout() {
   return request<{ ok: boolean }>('/auth/logout', { method: 'POST' });
 }
@@ -323,7 +318,7 @@ export function getAssignees() {
 }
 
 export function getUsers() {
-  return request<Array<{ _id: string; email: string; name: string; role: string; active: boolean }>>('/users');
+  return request<Array<{ _id: string; email: string; name: string; role: string; active: boolean; mustChangePassword?: boolean }>>('/users');
 }
 
 export function createUser(body: { email: string; name: string; password: string; role: string }) {
@@ -332,6 +327,10 @@ export function createUser(body: { email: string; name: string; password: string
 
 export function updateUser(id: string, body: { name?: string; role?: string; active?: boolean; password?: string }) {
   return request(`/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export function resetUserPassword(id: string, password: string) {
+  return request(`/users/${encodeURIComponent(id)}/reset-password`, { method: 'POST', body: JSON.stringify({ password }) });
 }
 
 export function getApiKeys() {
@@ -469,8 +468,4 @@ export function getReport(range?: { from?: string; to?: string }) {
   if (range?.to) params.set('to', range.to);
   const query = params.size ? `?${params}` : '';
   return request<Report>(`/reports${query}`);
-}
-
-export function changePassword(currentPassword: string, newPassword: string) {
-  return request<{ ok: boolean }>('/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
 }

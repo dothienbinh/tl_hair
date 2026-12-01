@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AccessGuard } from './access.guard';
-import { Authenticated, Public, Roles, Scopes } from './decorators';
+import { AllowDuringPasswordChange, Authenticated, Public, Roles, Scopes } from './decorators';
 import type { Actor } from './roles';
 
 class Routes {
@@ -12,7 +12,12 @@ class Routes {
   plain() {}
 
   @Authenticated()
+  @AllowDuringPasswordChange()
   me() {}
+
+  @Authenticated()
+  @AllowDuringPasswordChange()
+  changePassword() {}
 
   @Roles('admin', 'sales_lead')
   @Scopes('media:delete')
@@ -94,5 +99,16 @@ describe('AccessGuard', () => {
 
     authenticate.mockResolvedValue({ kind: 'bot', id: 'k', role: 'lead_finder', scopes: ['leads:check'], label: 'bot' });
     await expect(guard.canActivate(context(Routes.prototype.check))).resolves.toBe(true);
+  });
+
+  it('blocks every granted route except change-password while a password change is required', async () => {
+    const locked = { kind: 'user' as const, id: 'a', role: 'admin' as const, scopes: [], label: 'admin', mustChangePassword: true };
+    authenticate.mockResolvedValue(locked);
+    await expect(guard.canActivate(context(Routes.prototype.removeMedia))).rejects.toMatchObject({
+      response: { code: 'PASSWORD_CHANGE_REQUIRED', statusCode: 403 },
+    });
+    await expect(guard.canActivate(context(Routes.prototype.me))).resolves.toBe(true);
+    await expect(guard.canActivate(context(Routes.prototype.changePassword))).resolves.toBe(true);
+    await expect(guard.canActivate(context(Routes.prototype.open))).resolves.toBe(true);
   });
 });
