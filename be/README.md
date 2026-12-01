@@ -225,6 +225,8 @@ Google Maps nhận cả output camelCase của `compass/crawler-google-places` v
 
 Sheet đã làm sạch (cột `Title`, `Phone`, `callingCode`, `url map`, ...) dùng actor `sheet:<tên tab>`, ví dụ `sheet:Trang tính1`. `raw` là mảng dòng, hoặc một phần tử bọc `{ rows: [...] }`. `placeId` lấy từ `query_place_id`. Ô `Phone` chỉ có `'` được bỏ; số còn lại ghép với `callingCode` (`1` hoặc `52`) rồi đưa vào cùng bộ chuẩn hóa. `address` dạng `City, State, Country` được tách city/state/country. Street dạng `1830.0` thành `"1830"`. Lead có `domain` (từ website) và `customerType` (`vendor`, `beauty_supply`, `salon`, `other`, suy từ tên danh mục).
 
+Domain của mạng xã hội, link-in-bio, đặt lịch, hoặc danh bạ (instagram, facebook, linktr.ee, booksy, wixsite, ...) không dùng làm khóa trùng. `instagram.com/<handle>` thành Instagram handle. Trang Facebook chỉ trùng khi cùng path. Hai lead đều có `placeId` khác nhau là hai cơ sở, kể cả khi trùng domain chuỗi hoặc số điện thoại trụ sở; import vẫn thêm và ghi `chainDomain` cùng `relatedLeadIds`. Danh sách host nằm ở `be/src/identity/shared-hosts.ts`.
+
 `PATCH /leads/:id/enrich` và `PATCH /leads/by-place/:placeId` (role `lead_finder`, scope `leads:enrich`) thêm Instagram, WhatsApp, email, phone, website. Cùng module chuẩn hóa và chống trùng. Giá trị thuộc lead khác trả `409`. `lead_finder` chỉ sửa khi status là `new` hoặc `qualified`.
 
 `assignedTo` là id hoặc email của user đang hoạt động. `source` nên do bot gửi; nếu bỏ trống thì bot được ghi `bot`, người dùng được ghi `manual`.

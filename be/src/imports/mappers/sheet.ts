@@ -1,6 +1,7 @@
 import { inferCustomerType } from '../../identity/customer-type';
 import { placeIdFromMapsUrl } from '../../identity/dedupe';
-import { normalizePhone, normalizeWebsite } from '../../identity/normalize';
+import { normalizePhone } from '../../identity/normalize';
+import { describeWebsite } from '../../identity/website';
 import type { MappedRow } from '../mapped-lead';
 import { stringList, text } from './contacts';
 
@@ -26,7 +27,8 @@ export function mapSheetRow(item: unknown, index: number): MappedRow {
   const categoryName = text(row['Category Name']) ?? text(row.categoryName);
   const categories = stringList(row.Categories) ?? stringList(row.categories);
   const located = parseCityStateCountry(text(row.address));
-  const website = usableWebsite(text(row.Website) ?? text(row.website));
+  const websiteRaw = text(row.Website) ?? text(row.website);
+  const site = describeWebsite(websiteRaw);
   const phone = sheetPhone(row, countryCode);
   return {
     index,
@@ -42,8 +44,10 @@ export function mapSheetRow(item: unknown, index: number): MappedRow {
       street: streetText(row.Street ?? row.street),
       phone,
       callingCode: callingCodeOf(row.callingCode),
-      website,
-      domain: website ? normalizeWebsite(website) : undefined,
+      website: site.host ? websiteRaw : undefined,
+      domain: site.domain,
+      instagram: site.instagramHandle,
+      facebook: site.facebookPath ? websiteRaw : undefined,
       mapsUrl,
       placeId: text(row.placeId) ?? placeIdFromMapsUrl(mapsUrl),
       imageUrl: text(row['img Url']) ?? text(row.imageUrl) ?? text(row.img),
@@ -112,11 +116,6 @@ function callingCodeOf(value: unknown): string | undefined {
   const raw = text(value);
   if (!raw || !/^\d{1,4}$/.test(raw)) return undefined;
   return raw;
-}
-
-function usableWebsite(value?: string): string | undefined {
-  if (!value) return undefined;
-  return normalizeWebsite(value) ? value : undefined;
 }
 
 /** "City, State, Country", or borough, city, state, country. Blank ", ," is ignored. */

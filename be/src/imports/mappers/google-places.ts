@@ -1,6 +1,6 @@
 import { inferCustomerType } from '../../identity/customer-type';
 import { placeIdFromMapsUrl } from '../../identity/dedupe';
-import { normalizeWebsite } from '../../identity/normalize';
+import { describeWebsite } from '../../identity/website';
 import type { MapsHours, MapsLocation, MappedRow } from '../mapped-lead';
 import { integerValue, numberValue, stringList, text } from './contacts';
 import { mapSheetRow } from './sheet';
@@ -52,7 +52,7 @@ function mapCanonical(row: Record<string, unknown>, index: number): MappedRow {
       street: text(row.street),
       phone: text(row.phoneUnformatted) ?? text(row.phone),
       website,
-      domain: normalizeWebsite(website),
+      domain: describeWebsite(website).domain,
       mapsUrl,
       placeId: text(row.placeId) ?? placeIdFromMapsUrl(mapsUrl),
       instagram,

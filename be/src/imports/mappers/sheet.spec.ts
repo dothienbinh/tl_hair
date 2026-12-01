@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inspectIdentity, matchedFields, type LeadIdentity } from '../../identity/dedupe';
+import { inspectIdentity, matchedFields, relatedFields, type LeadIdentity } from '../../identity/dedupe';
 import { mapActor } from './index';
 import { streetText } from './sheet';
 
@@ -9,9 +9,12 @@ function load(name: string) {
 }
 
 type Stored = {
+  title: string;
   phoneKeys: string[];
   instagramHandle?: string;
   websiteDomain?: string;
+  domain?: string;
+  facebookPath?: string;
   placeId?: string;
 };
 
@@ -21,6 +24,10 @@ function importRows(raw: unknown[], stored: Stored[]) {
   const counts = { added: 0, duplicate: 0, error: 0 };
   const reasons = new Map<string, number>();
   const duplicateFields = new Map<string, number>();
+  const duplicates: { title: string; field: string }[] = [];
+  const relatedFieldsCount = new Map<string, number>();
+  let related = 0;
+  let placeIdDuplicates = 0;
   for (const row of mapped.rows) {
     if (row.error || !row.lead) {
       counts.error += 1;
@@ -38,21 +45,32 @@ function importRows(raw: unknown[], stored: Stored[]) {
     const match = stored.find((item) => matchedFields(item, identity).length > 0);
     if (match) {
       counts.duplicate += 1;
-      const field = matchedFields(match, identity)[0] ?? 'unknown';
+      const fields = matchedFields(match, identity);
+      const field = fields[0] ?? 'unknown';
       duplicateFields.set(field, (duplicateFields.get(field) ?? 0) + 1);
+      if (fields.includes('placeId')) placeIdDuplicates += 1;
+      duplicates.push({ title: row.lead.businessName, field });
       continue;
     }
+    const relation = stored.flatMap((item) => relatedFields(item, identity));
+    if (relation.length) {
+      related += 1;
+      for (const field of new Set(relation)) relatedFieldsCount.set(field, (relatedFieldsCount.get(field) ?? 0) + 1);
+    }
     counts.added += 1;
-    stored.push(remember(identity));
+    stored.push(remember(identity, row.lead.businessName));
   }
-  return { counts, reasons, duplicateFields };
+  return { counts, reasons, duplicateFields, duplicates, related, relatedFieldsCount, placeIdDuplicates };
 }
 
-function remember(identity: LeadIdentity): Stored {
+function remember(identity: LeadIdentity, title: string): Stored {
   return {
+    title,
     phoneKeys: identity.phoneKeys,
     instagramHandle: identity.instagramHandle,
     websiteDomain: identity.websiteDomain,
+    domain: identity.domain,
+    facebookPath: identity.facebookPath,
     placeId: identity.placeId,
   };
 }
@@ -115,9 +133,12 @@ describe('sheet mapper', () => {
     const stored: Stored[] = [];
     const first = importRows(raw, stored);
     const second = importRows(raw, stored);
-    expect(first.counts).toEqual({ added: 585, duplicate: 123, error: 0 });
-    expect(Object.fromEntries(first.duplicateFields)).toEqual({ phone: 7, website: 116 });
+    expect(first.counts).toEqual({ added: 708, duplicate: 0, error: 0 });
+    expect(first.duplicates).toEqual([]);
+    expect(first.related).toBe(49);
+    expect(Object.fromEntries(first.relatedFieldsCount)).toEqual({ phone: 7, website: 46 });
     expect(second.counts).toEqual({ added: 0, duplicate: 708, error: 0 });
-    expect([...first.reasons.entries()]).toEqual([]);
+    expect(second.placeIdDuplicates).toBe(708);
+    expect(Object.fromEntries(second.duplicateFields)).toEqual({ phone: 659, website: 10, placeId: 39 });
   });
 });

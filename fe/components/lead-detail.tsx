@@ -120,6 +120,8 @@ export function LeadDetail({ id }: { id: string }) {
             <Fact label="Loại hình" value={lead.type} />
             {lead.customerType && <Fact label="Nhóm khách" value={customerTypeLabel(lead.customerType)} />}
             {lead.domain && <Fact label="Domain" value={lead.domain} />}
+            {lead.chainDomain && <Fact label="Chuỗi" value={lead.chainDomain} />}
+            {!!lead.relatedLeadIds?.length && <Fact label="Cơ sở liên quan" value={String(lead.relatedLeadIds.length)} />}
             <Fact label="Địa chỉ đường" value={lead.street} />
             <Fact label="Địa chỉ" value={lead.address} />
             <Fact label="Thành phố" value={lead.city} />

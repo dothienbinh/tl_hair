@@ -1,6 +1,7 @@
-import { normalizeEmail, normalizeInstagram, normalizePhone, normalizeWebsite } from './normalize';
+import { normalizeEmail, normalizeInstagram, normalizePhone } from './normalize';
+import { describeWebsite } from './website';
 
-export const DEDUPE_FIELDS = ['phone', 'instagram', 'website', 'placeId'] as const;
+export const DEDUPE_FIELDS = ['phone', 'instagram', 'facebook', 'website', 'placeId'] as const;
 export type DedupeField = (typeof DEDUPE_FIELDS)[number];
 
 export type IdentityInput = {
@@ -24,7 +25,13 @@ export type LeadIdentity = {
   whatsappE164?: string;
   phoneKeys: string[];
   instagramHandle?: string;
+  /** Host, or host+path for a store locator. Absent for social and directory sites. */
   websiteDomain?: string;
+  /** Display host. Absent when the URL is a shared social, link, booking, or directory site. */
+  domain?: string;
+  /** Host used to group branches that were not merged. */
+  chainHost?: string;
+  facebookPath?: string;
   email?: string;
   placeId?: string;
   dedupeKeys: string[];
@@ -36,6 +43,8 @@ export type MatchableLead = {
   phoneKeys?: string[] | null;
   instagramHandle?: string | null;
   websiteDomain?: string | null;
+  domain?: string | null;
+  facebookPath?: string | null;
   placeId?: string | null;
 };
 
@@ -83,8 +92,8 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
 
   const phoneE164 = phoneRaw ? normalizePhone(phoneRaw, input.countryCode) : undefined;
   const whatsappE164 = whatsappRaw ? normalizePhone(whatsappRaw, input.countryCode) : undefined;
-  const instagramHandle = instagramRaw ? normalizeInstagram(instagramRaw) : undefined;
-  const websiteDomain = websiteRaw ? normalizeWebsite(websiteRaw) : undefined;
+  const site = describeWebsite(websiteRaw);
+  const instagramHandle = (instagramRaw ? normalizeInstagram(instagramRaw) : undefined) ?? site.instagramHandle;
   const email = emailRaw ? normalizeEmail(emailRaw) : undefined;
   const explicitPlaceId = placeRaw ? normalizePlaceId(placeRaw) : undefined;
   const placeId = explicitPlaceId ?? placeIdFromMapsUrl(input.mapsUrl) ?? placeIdFromMapsUrl(input.googleMapsUrl);
@@ -92,7 +101,7 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   if (phoneRaw && !phoneE164) errors.push({ field: 'phone', message: PHONE_ERROR });
   if (whatsappRaw && !whatsappE164) errors.push({ field: 'whatsapp', message: WHATSAPP_ERROR });
   if (instagramRaw && !instagramHandle) errors.push({ field: 'instagram', message: INSTAGRAM_ERROR });
-  if (websiteRaw && !websiteDomain) errors.push({ field: 'website', message: WEBSITE_ERROR });
+  if (websiteRaw && !site.host) errors.push({ field: 'website', message: WEBSITE_ERROR });
   if (emailRaw && !email) errors.push({ field: 'email', message: EMAIL_ERROR });
   if (placeRaw && !explicitPlaceId) errors.push({ field: 'placeId', message: PLACE_ERROR });
 
@@ -100,7 +109,8 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   const dedupeKeys = [
     ...phoneKeys.map((value) => `phone:${value}`),
     instagramHandle ? `instagram:${instagramHandle}` : undefined,
-    websiteDomain ? `website:${websiteDomain}` : undefined,
+    site.facebookPath ? `facebook:${site.facebookPath}` : undefined,
+    site.websiteDomain ? `website:${site.websiteDomain}` : undefined,
     placeId ? `place:${placeId}` : undefined,
   ].filter((value): value is string => Boolean(value));
 
@@ -109,7 +119,10 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
     whatsappE164,
     phoneKeys,
     instagramHandle,
-    websiteDomain,
+    websiteDomain: site.websiteDomain,
+    domain: site.domain,
+    chainHost: site.chainHost,
+    facebookPath: site.facebookPath,
     email,
     placeId,
     dedupeKeys,
@@ -117,21 +130,42 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   };
 }
 
+/** Two Google places are different businesses even when they share a chain domain or HQ phone. */
+export function placesDiverge(left?: string | null, right?: string | null) {
+  return Boolean(left && right && left !== right);
+}
+
 export function matchedFields(lead: MatchableLead, identity: LeadIdentity): DedupeField[] {
   const matched: DedupeField[] = [];
+  const diverge = placesDiverge(lead.placeId, identity.placeId);
   const phones = new Set(lead.phoneKeys ?? []);
-  if (identity.phoneKeys.some((phone) => phones.has(phone))) matched.push('phone');
+  if (!diverge && identity.phoneKeys.some((phone) => phones.has(phone))) matched.push('phone');
   if (identity.instagramHandle && lead.instagramHandle === identity.instagramHandle) matched.push('instagram');
-  if (identity.websiteDomain && lead.websiteDomain === identity.websiteDomain) matched.push('website');
+  if (identity.facebookPath && lead.facebookPath === identity.facebookPath) matched.push('facebook');
+  if (!diverge && identity.websiteDomain && lead.websiteDomain === identity.websiteDomain) matched.push('website');
   if (identity.placeId && lead.placeId === identity.placeId) matched.push('placeId');
   return matched;
+}
+
+/** Same chain or HQ number, but different place ids, so the import must not merge them. */
+export function relatedFields(lead: MatchableLead, identity: LeadIdentity): Array<'phone' | 'website'> {
+  if (!placesDiverge(lead.placeId, identity.placeId)) return [];
+  const related: Array<'phone' | 'website'> = [];
+  const phones = new Set(lead.phoneKeys ?? []);
+  if (identity.phoneKeys.some((phone) => phones.has(phone))) related.push('phone');
+  const host = identity.chainHost ?? identity.domain;
+  if (host && lead.domain === host) related.push('website');
+  else if (identity.websiteDomain && lead.websiteDomain === identity.websiteDomain) related.push('website');
+  return related;
 }
 
 export function matchFilter(identity: LeadIdentity): Record<string, unknown>[] {
   const clauses: Record<string, unknown>[] = [];
   if (identity.phoneKeys.length) clauses.push({ phoneKeys: { $in: identity.phoneKeys } });
   if (identity.instagramHandle) clauses.push({ instagramHandle: identity.instagramHandle });
+  if (identity.facebookPath) clauses.push({ facebookPath: identity.facebookPath });
   if (identity.websiteDomain) clauses.push({ websiteDomain: identity.websiteDomain });
+  if (identity.domain) clauses.push({ domain: identity.domain });
   if (identity.placeId) clauses.push({ placeId: identity.placeId });
   return clauses;
 }

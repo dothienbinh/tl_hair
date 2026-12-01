@@ -127,6 +127,18 @@ export class Lead {
   @Prop()
   domain?: string;
 
+  @Prop()
+  facebook?: string;
+
+  @Prop()
+  facebookPath?: string;
+
+  @Prop({ index: true })
+  chainDomain?: string;
+
+  @Prop({ type: [String] })
+  relatedLeadIds?: string[];
+
   @Prop({ default: false })
   dedupeConflict?: boolean;
 
@@ -179,15 +191,27 @@ LeadSchema.index(
 );
 LeadSchema.index(
   { phoneKeys: 1 },
-  { unique: true, partialFilterExpression: { 'phoneKeys.0': { $exists: true } }, name: 'uniq_phone_keys' },
+  {
+    unique: true,
+    partialFilterExpression: { 'phoneKeys.0': { $exists: true }, placeId: { $exists: false } },
+    name: 'uniq_phone_keys',
+  },
 );
 LeadSchema.index(
   { instagramHandle: 1 },
   { unique: true, partialFilterExpression: { instagramHandle: { $type: 'string' } }, name: 'uniq_instagram_handle' },
 );
 LeadSchema.index(
+  { facebookPath: 1 },
+  { unique: true, partialFilterExpression: { facebookPath: { $type: 'string' } }, name: 'uniq_facebook_path' },
+);
+LeadSchema.index(
   { websiteDomain: 1 },
-  { unique: true, partialFilterExpression: { websiteDomain: { $type: 'string' } }, name: 'uniq_website_domain' },
+  {
+    unique: true,
+    partialFilterExpression: { websiteDomain: { $type: 'string' }, placeId: { $exists: false } },
+    name: 'uniq_website_domain',
+  },
 );
 LeadSchema.index(
   { placeId: 1 },

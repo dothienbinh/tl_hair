@@ -19,6 +19,7 @@ const INSTAGRAM_RESERVED = new Set([
   'about',
   'direct',
   'tv',
+  'invites',
 ]);
 
 /**

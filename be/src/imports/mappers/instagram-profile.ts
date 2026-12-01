@@ -1,5 +1,5 @@
 import { inferCustomerType } from '../../identity/customer-type';
-import { normalizeWebsite } from '../../identity/normalize';
+import { describeWebsite } from '../../identity/website';
 import type { MappedLead, MappedRow } from '../mapped-lead';
 import { businessAddress, contactsFromText, text } from './contacts';
 
@@ -31,7 +31,7 @@ export function mapInstagramProfile(raw: unknown[]): MappedRow[] {
       businessName: text(row.fullName) ?? username,
       type: categoryName,
       customerType: inferCustomerType(categoryName),
-      domain: normalizeWebsite(externalUrl),
+      domain: describeWebsite(externalUrl).domain,
       country: text(about?.country),
       address: businessAddress(row.businessAddress),
       instagram: username,

@@ -62,6 +62,9 @@ export type Lead = {
   instagramHandle?: string;
   websiteDomain?: string;
   domain?: string;
+  facebook?: string;
+  chainDomain?: string;
+  relatedLeadIds?: string[];
   createdAt?: string;
   updatedAt?: string;
 };

@@ -11,11 +11,12 @@ export type SeenKeys = {
   phones: Map<string, string>;
   instagram: Map<string, string>;
   websites: Map<string, string>;
+  facebook: Map<string, string>;
   placeIds: Map<string, string>;
 };
 
 export function emptySeen(): SeenKeys {
-  return { phones: new Map(), instagram: new Map(), websites: new Map(), placeIds: new Map() };
+  return { phones: new Map(), instagram: new Map(), websites: new Map(), facebook: new Map(), placeIds: new Map() };
 }
 
 export type LeadMigrationPlan = {
@@ -33,6 +34,13 @@ function claim(value: string | undefined, seen: Map<string, string>, id: string)
   const owner = seen.get(value);
   if (owner && owner !== id) return { conflict: true };
   seen.set(value, id);
+  return { value, conflict: false };
+}
+
+/** A lead that keeps its own place id may share a phone or domain with another place. */
+function hold(value: string | undefined, seen: Map<string, string>, id: string): Claim {
+  if (!value) return { conflict: false };
+  if (!seen.has(value)) seen.set(value, id);
   return { value, conflict: false };
 }
 
@@ -58,16 +66,19 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
     googleMapsUrl: doc.googleMapsUrl,
     countryCode: typeof doc.countryCode === 'string' ? doc.countryCode : undefined,
   });
-  const phone = claim(identity.phoneE164, seen.phones, id);
-  const whatsapp = claim(identity.whatsappE164, seen.phones, id);
-  const instagram = claim(identity.instagramHandle, seen.instagram, id);
-  const website = claim(identity.websiteDomain, seen.websites, id);
   const place = claim(identity.placeId, seen.placeIds, id);
+  const keepsPlace = Boolean(place.value);
+  const phone = keepsPlace ? hold(identity.phoneE164, seen.phones, id) : claim(identity.phoneE164, seen.phones, id);
+  const whatsapp = keepsPlace ? hold(identity.whatsappE164, seen.phones, id) : claim(identity.whatsappE164, seen.phones, id);
+  const instagram = claim(identity.instagramHandle, seen.instagram, id);
+  const facebook = claim(identity.facebookPath, seen.facebook, id);
+  const website = keepsPlace ? hold(identity.websiteDomain, seen.websites, id) : claim(identity.websiteDomain, seen.websites, id);
   const phoneKeys = [...new Set([phone.value, whatsapp.value].filter((value): value is string => Boolean(value)))];
-  const conflict = phone.conflict || whatsapp.conflict || instagram.conflict || website.conflict || place.conflict;
+  const conflict = phone.conflict || whatsapp.conflict || instagram.conflict || facebook.conflict || website.conflict || place.conflict;
   const dedupeKeys = [
     ...phoneKeys.map((value) => `phone:${value}`),
     instagram.value ? `instagram:${instagram.value}` : undefined,
+    facebook.value ? `facebook:${facebook.value}` : undefined,
     website.value ? `website:${website.value}` : undefined,
     place.value ? `place:${place.value}` : undefined,
   ].filter((value): value is string => Boolean(value));
@@ -87,7 +98,8 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
   put('whatsappE164', whatsapp.value);
   put('instagramHandle', instagram.value);
   put('websiteDomain', website.value);
-  put('domain', website.value);
+  put('domain', website.value ? identity.domain : undefined);
+  put('facebookPath', facebook.value);
   put('placeId', place.value);
   if (phoneKeys.length) {
     if (!sameList(doc.phoneKeys, phoneKeys)) set.phoneKeys = phoneKeys;

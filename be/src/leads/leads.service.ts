@@ -9,7 +9,7 @@ import { AuthService } from '../auth/auth.service';
 import type { Actor } from '../auth/roles';
 import { canEnrichLead, canTransition, LEAD_STATUSES } from '../common/constants';
 import { zonedDateKey, zonedDayRange } from '../common/zoned-day';
-import { inspectIdentity, matchFilter, matchedFields, normalizePlaceId, type LeadIdentity } from '../identity/dedupe';
+import { inspectIdentity, matchFilter, matchedFields, normalizePlaceId, relatedFields, type LeadIdentity } from '../identity/dedupe';
 import { maskLead } from '../identity/privacy';
 import type { MappedLead } from '../imports/mapped-lead';
 import { canonicalDirection, commercialTotal } from './commerce';
@@ -108,8 +108,10 @@ export class LeadsService {
     if (!name) return { outcome: 'error', reason: 'name is required' };
     const identity = inspectIdentity(input);
     if (identity.errors.length) return { outcome: 'error', reason: identity.errors[0].message };
-    const matches = await this.findMatches(identity);
-    if (matches.length) return this.duplicateResult(matches, identity);
+    const hits = await this.findMatches(identity);
+    const duplicates = hits.filter((lead) => matchedFields(lead, identity).length > 0);
+    if (duplicates.length) return this.duplicateResult(duplicates, identity);
+    const related = hits.filter((lead) => relatedFields(lead, identity).length > 0);
     const categoryLabel = this.blank(input.type);
     const customerType = this.blank(input.customerType) ?? categoryLabel;
     try {
@@ -120,7 +122,8 @@ export class LeadsService {
         state: this.blank(input.state),
         type: categoryLabel ?? customerType,
         customerType,
-        instagramUrl: this.blank(input.instagramUrl) ?? this.blank(input.instagram),
+        instagramUrl: this.blank(input.instagramUrl) ?? this.blank(input.instagram) ?? (identity.instagramHandle ? `https://www.instagram.com/${identity.instagramHandle}/` : undefined),
+        facebook: this.blank(input.facebook),
         whatsapp: this.blank(input.whatsapp),
         phone: this.blank(input.phone),
         address: this.blank(input.address),
@@ -140,11 +143,12 @@ export class LeadsService {
         sourceRunId: this.blank(input.sourceRunId),
         ...this.identityFields(identity),
       });
+      await this.linkRelated(created, related, identity);
       await this.rememberStatus(created._id.toString(), undefined, 'new', actor);
       return { outcome: 'added', leadId: created._id.toString(), lead: created };
     } catch (error) {
       if (!this.isDuplicateKey(error)) throw error;
-      const again = await this.findMatches(identity);
+      const again = (await this.findMatches(identity)).filter((lead) => matchedFields(lead, identity).length > 0);
       if (!again.length) throw error;
       return this.duplicateResult(again, identity);
     }
@@ -160,7 +164,7 @@ export class LeadsService {
     }
     const identity = inspectIdentity({ phone, instagram, website, placeId });
     if (identity.errors.length) throw new BadRequestException(identity.errors[0].message);
-    const matches = await this.findMatches(identity);
+    const matches = (await this.findMatches(identity)).filter((lead) => matchedFields(lead, identity).length > 0);
     return {
       normalized: {
         phone: identity.phoneE164 ?? null,
@@ -440,8 +444,10 @@ export class LeadsService {
       countryCode: lead.countryCode,
     });
     if (identity.errors.length) throw new BadRequestException(identity.errors[0].message);
-    const matches = await this.findMatches(identity, id);
+    const hits = await this.findMatches(identity, id);
+    const matches = hits.filter((item) => matchedFields(item, identity).length > 0);
     if (matches.length) throw this.conflict(matches, identity, 'enrich');
+    const related = hits.filter((item) => relatedFields(item, identity).length > 0);
 
     const update = this.identityUpdate(identity);
     this.putRaw(update, 'phone', contact.phone);
@@ -454,8 +460,11 @@ export class LeadsService {
       await this.leadModel.updateOne({ _id: lead._id }, this.compactUpdate(update)).exec();
     } catch (error) {
       if (!this.isDuplicateKey(error)) throw error;
-      throw this.conflict(await this.findMatches(identity, id), identity, 'enrich');
+      const raced = (await this.findMatches(identity, id)).filter((item) => matchedFields(item, identity).length > 0);
+      if (!raced.length) throw error;
+      throw this.conflict(raced, identity, 'enrich');
     }
+    await this.linkRelated(lead, related, identity);
     return this.view(id, actor);
   }
 
@@ -790,7 +799,9 @@ export class LeadsService {
       ...(identity.phoneE164 ? { phoneE164: identity.phoneE164 } : {}),
       ...(identity.whatsappE164 ? { whatsappE164: identity.whatsappE164 } : {}),
       ...(identity.instagramHandle ? { instagramHandle: identity.instagramHandle } : {}),
-      ...(identity.websiteDomain ? { websiteDomain: identity.websiteDomain, domain: identity.websiteDomain } : {}),
+      ...(identity.websiteDomain ? { websiteDomain: identity.websiteDomain } : {}),
+      ...(identity.domain ? { domain: identity.domain } : {}),
+      ...(identity.facebookPath ? { facebookPath: identity.facebookPath } : {}),
       ...(identity.email ? { email: identity.email } : {}),
       ...(identity.placeId ? { placeId: identity.placeId } : {}),
       ...(identity.phoneKeys.length ? { phoneKeys: identity.phoneKeys } : {}),
@@ -810,7 +821,8 @@ export class LeadsService {
     put('whatsappE164', identity.whatsappE164);
     put('instagramHandle', identity.instagramHandle);
     put('websiteDomain', identity.websiteDomain);
-    put('domain', identity.websiteDomain);
+    put('domain', identity.domain);
+    put('facebookPath', identity.facebookPath);
     put('email', identity.email);
     put('placeId', identity.placeId);
     if (identity.phoneKeys.length) $set.phoneKeys = identity.phoneKeys;
@@ -830,6 +842,31 @@ export class LeadsService {
     if (Object.keys(update.$set).length) payload.$set = update.$set;
     if (Object.keys(update.$unset).length) payload.$unset = update.$unset;
     return payload;
+  }
+
+  private async linkRelated(lead: LeadDocument, related: LeadDocument[], identity: LeadIdentity) {
+    if (!related.length) return;
+    const id = lead._id.toString();
+    const chain = identity.chainHost ?? identity.domain;
+    const website = related.filter((item) => relatedFields(item, identity).includes('website'));
+    const phoneOnly = related.filter((item) => !relatedFields(item, identity).includes('website'));
+    const ids = related.map((item) => item._id.toString());
+    await this.leadModel.updateOne(
+      { _id: lead._id },
+      { $addToSet: { relatedLeadIds: { $each: ids } }, ...(website.length && chain ? { $set: { chainDomain: chain } } : {}) },
+    ).exec();
+    if (website.length && chain) {
+      await this.leadModel.updateMany(
+        { _id: { $in: website.map((item) => item._id) } },
+        { $addToSet: { relatedLeadIds: id }, $set: { chainDomain: chain } },
+      ).exec();
+    }
+    if (phoneOnly.length) {
+      await this.leadModel.updateMany(
+        { _id: { $in: phoneOnly.map((item) => item._id) } },
+        { $addToSet: { relatedLeadIds: id } },
+      ).exec();
+    }
   }
 
   private async findMatches(identity: LeadIdentity, exceptId?: string) {

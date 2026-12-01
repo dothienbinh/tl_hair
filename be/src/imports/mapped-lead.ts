@@ -21,6 +21,7 @@ export type MappedLead = {
   instagram?: string;
   email?: string;
   website?: string;
+  facebook?: string;
   mapsUrl?: string;
   profileUrl?: string;
   placeId?: string;
