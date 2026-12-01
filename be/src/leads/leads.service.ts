@@ -528,10 +528,25 @@ export class LeadsService {
 
   async logMessage(id: string, input: LogMessageDto, actor: Actor) {
     const lead = await this.findOne(id);
-    const direction = canonicalDirection(input.direction);
-    if (!direction) throw new BadRequestException('direction must be outbound or inbound');
     const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
     if (Number.isNaN(occurredAt.getTime())) throw new BadRequestException('occurredAt is not a valid date');
+    if (input.direction === 'note') {
+      const text = input.body?.trim() || input.text?.trim() || input.summary?.trim();
+      if (!text) throw new BadRequestException('Note text is required');
+      const message = await this.messageModel.create({
+        leadId: lead._id.toString(),
+        direction: 'note',
+        channel: 'other',
+        body: text,
+        occurredAt,
+        actorType: actor.kind,
+        actorId: actor.id,
+        actorLabel: actor.label,
+      });
+      return { message: this.presentMessage(message.toObject() as unknown as Record<string, unknown>), lead: this.present(lead, actor), firstContact: false, limit: null };
+    }
+    const direction = canonicalDirection(input.direction);
+    if (!direction) throw new BadRequestException('direction must be outbound or inbound');
     if (direction === 'outbound' && lead.doNotContact) {
       throw new ForbiddenException('Lead is marked do not contact');
     }

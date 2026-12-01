@@ -35,13 +35,14 @@ const roleLabels: Record<string, string> = {
   reporter: 'Báo cáo',
 };
 
-export function AppShell({ title, actions, children }: {
+export function AppShell({ title, actions, children, heading }: {
   title: string;
   description?: string;
   children: ReactNode;
   backHref?: string;
   actions?: ReactNode;
   eyebrow?: string;
+  heading?: ReactNode;
 }) {
   const pathname = usePathname();
   const session = useSession();
@@ -118,11 +119,15 @@ export function AppShell({ title, actions, children }: {
         </div>
       </aside>
       <main className="main">
-        <header className="page-header">
-          <h1 className="page-title">{title}</h1>
-          {pathname === '/' && <span className="page-subtitle">{todayLabel}</span>}
-          <span className="spacer" />
-          {actions}
+        <header className="page-header" style={heading ? { flexDirection: 'column', alignItems: 'stretch', gap: 4 } : undefined}>
+          {heading ?? (
+            <>
+              <h1 className="page-title">{title}</h1>
+              {pathname === '/' && <span className="page-subtitle">{todayLabel}</span>}
+              <span className="spacer" />
+              {actions}
+            </>
+          )}
         </header>
         {children}
       </main>

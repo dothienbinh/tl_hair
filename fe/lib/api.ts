@@ -425,8 +425,8 @@ export function getLeadMessages(id: string) {
   return request<LeadMessage[]>(`/leads/${encodeURIComponent(id)}/messages`);
 }
 
-export function logLeadMessage(id: string, body: { direction: string; channel: string; text?: string; summary?: string }) {
-  return request(`/leads/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify(body) });
+export function logLeadMessage(id: string, body: { direction: string; channel?: string; text?: string; summary?: string }) {
+  return request<{ lead: Lead }>(`/leads/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 export function getQuotes(id: string) {
