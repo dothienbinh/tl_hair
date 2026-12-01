@@ -1,7 +1,19 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { CurrentActor } from '../auth/current-actor.decorator';
+import { RequiresAutomation, Roles, Scopes } from '../auth/decorators';
+import type { Actor } from '../auth/roles';
+import { CheckLeadQueryDto } from './dto/check-lead-query.dto';
+import { CreateLeadDto } from './dto/create-lead.dto';
 import { ImportLeadsDto } from './dto/import-leads.dto';
-import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
+import { CreateCommercialDto } from './dto/create-commercial.dto';
+import { DoNotContactDto } from './dto/do-not-contact.dto';
+import { LogMessageDto } from './dto/log-message.dto';
+import { ScheduleFollowUpDto } from './dto/schedule-follow-up.dto';
 import { UpdateCrawlSettingsDto } from './dto/update-crawl-settings.dto';
+import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
+import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { LeadsService } from './leads.service';
 
 @Controller('leads')
@@ -9,52 +21,217 @@ export class LeadsController {
   constructor(private readonly leads: LeadsService) {}
 
   @Post()
-  create(@Body() body: ImportLeadsDto) {
-    return this.leads.importLeads(body.leads);
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:create')
+  async create(@Body() body: Record<string, unknown>, @CurrentActor() actor: Actor) {
+    if (body && Array.isArray(body.leads)) {
+      const dto = plainToInstance(ImportLeadsDto, body);
+      await this.assertValid(dto);
+      return this.leads.importLeads(dto.leads, actor);
+    }
+    const dto = plainToInstance(CreateLeadDto, body);
+    await this.assertValid(dto);
+    return this.leads.createOne(dto, actor);
   }
 
   @Post('crawl')
+  @Roles('admin')
+  @RequiresAutomation()
   crawl(@Body() body: { searchStringsArray?: string[]; maxCrawledPlacesPerSearch?: number }) {
     return this.leads.crawlFromApify(body);
   }
 
   @Get('crawl-settings')
+  @Roles('admin', 'sales_lead')
+  @Scopes('leads:read')
   getCrawlSettings() {
     return this.leads.getCrawlSettings();
   }
 
   @Get('crawl-history')
+  @Roles('admin', 'sales_lead', 'viewer')
+  @Scopes('leads:read')
   getCrawlHistory(@Query('limit') limit?: string) {
     return this.leads.getCrawlHistory(limit === undefined ? 50 : Number(limit));
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.leads.findOne(id);
+  @Get('check')
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:check')
+  check(@Query() query: CheckLeadQueryDto) {
+    return this.leads.check(query);
   }
 
-  @Patch(':id/contact')
-  updateContact(@Param('id') id: string, @Body() body: UpdateLeadContactDto) {
-    return this.leads.updateContact(id, body);
+  @Get('follow-ups/today')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  followUpsToday(@CurrentActor() actor: Actor) {
+    return this.leads.followUpsToday(actor);
+  }
+
+  @Get('follow-ups/due')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  followUpsDue(@CurrentActor() actor: Actor) {
+    return this.leads.followUpsDue(actor);
+  }
+
+  @Get('missing-contact')
+  @Roles('admin', 'sales_lead', 'lead_finder')
+  @Scopes('leads:read')
+  missingContact(@Query('missing') missing: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.missingContact(actor, missing ?? 'any');
+  }
+
+  @Get('first-contact-limits')
+  @Roles('admin', 'sales_lead')
+  @Scopes('messages:log')
+  firstContactLimits() {
+    return this.leads.firstContactLimits();
+  }
+
+  @Get('export')
+  @Roles('admin', 'sales_lead')
+  @Scopes('export:leads')
+  exportLeads(@CurrentActor() actor: Actor) {
+    return this.leads.exportLeads(actor);
   }
 
   @Patch('crawl-settings')
+  @Roles('admin')
+  @RequiresAutomation()
   updateCrawlSettings(@Body() body: UpdateCrawlSettingsDto) {
     return this.leads.updateCrawlSettings(body.searchStringsArray);
   }
 
   @Post('score')
+  @Roles('admin')
+  @RequiresAutomation()
   score(@Body() body: { limit?: number; leadIds?: string[] }) {
     return this.leads.scoreNewLeads(body.limit ?? 50, body.leadIds);
   }
 
+  @Get(':id/messages')
+  @Roles('admin', 'sales_lead', 'lead_finder')
+  @Scopes('leads:read')
+  listMessages(@Param('id') id: string) {
+    return this.leads.listMessages(id);
+  }
+
+  @Patch(':id/do-not-contact')
+  @Roles('admin', 'sales_lead')
+  @Scopes('leads:do_not_contact')
+  doNotContact(@Param('id') id: string, @Body() body: DoNotContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.setDoNotContact(id, body, actor);
+  }
+
+  @Get(':id/quotes')
+  @Roles('admin', 'sales_lead', 'viewer')
+  @Scopes('leads:read')
+  listQuotes(@Param('id') id: string) {
+    return this.leads.listCommercial(id, 'quote');
+  }
+
+  @Post(':id/quotes')
+  @Roles('admin', 'sales_lead')
+  @Scopes('quotes:write')
+  addQuote(@Param('id') id: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) {
+    return this.leads.addCommercial(id, 'quote', body, actor);
+  }
+
+  @Get(':id/orders')
+  @Roles('admin', 'sales_lead', 'viewer')
+  @Scopes('leads:read')
+  listOrders(@Param('id') id: string) {
+    return this.leads.listCommercial(id, 'order');
+  }
+
+  @Post(':id/orders')
+  @Roles('admin', 'sales_lead')
+  @Scopes('orders:write')
+  addOrder(@Param('id') id: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) {
+    return this.leads.addCommercial(id, 'order', body, actor);
+  }
+
+  @Get(':id/status-history')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  statusHistory(@Param('id') id: string) {
+    return this.leads.statusHistory(id);
+  }
+
+  @Get(':id/media-sent')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  mediaSent(@Param('id') id: string) {
+    return this.leads.mediaSent(id);
+  }
+
+  @Post(':id/messages')
+  @Roles('admin', 'sales_lead')
+  @Scopes('messages:log')
+  logMessage(@Param('id') id: string, @Body() body: LogMessageDto, @CurrentActor() actor: Actor) {
+    return this.leads.logMessage(id, body, actor);
+  }
+
+  @Patch(':id/status')
+  @Roles('admin', 'sales_lead')
+  @Scopes('leads:update_status')
+  updateStatus(@Param('id') id: string, @Body() body: UpdateLeadStatusDto, @CurrentActor() actor: Actor) {
+    return this.leads.updateStatus(id, body, actor);
+  }
+
+  @Patch(':id/follow-up')
+  @Roles('admin', 'sales_lead')
+  @Scopes('followups:schedule')
+  scheduleFollowUp(@Param('id') id: string, @Body() body: ScheduleFollowUpDto, @CurrentActor() actor: Actor) {
+    return this.leads.scheduleFollowUp(id, body.nextFollowUpAt, actor);
+  }
+
+  @Patch('by-place/:placeId')
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:enrich')
+  enrichByPlace(@Param('placeId') placeId: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.enrichByPlaceId(placeId, body, actor);
+  }
+
+  @Patch(':id/contact')
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:enrich')
+  updateContact(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.enrich(id, body, actor);
+  }
+
+  @Patch(':id/enrich')
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:enrich')
+  enrich(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.enrich(id, body, actor);
+  }
+
   @Post(':id/send-to-outreach')
+  @Roles('admin')
+  @RequiresAutomation()
   sendToOutreach(@Param('id') id: string) {
     return this.leads.sendToOutreachManually(id);
   }
 
+  @Get(':id')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  findOne(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.view(id, actor);
+  }
+
   @Get()
-  findAll(@Query('status') status?: string, @Query('limit') limit?: string) {
-    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit) });
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit) }, actor);
+  }
+
+  private async assertValid(dto: object) {
+    const errors = await validate(dto, { whitelist: true });
+    if (errors.length) throw new BadRequestException(errors);
   }
 }

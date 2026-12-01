@@ -2,6 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { getLead, updateLeadContact, type Lead } from '../lib/api';
+import { LeadOperations } from './lead-operations';
+import { formatDate as formatDateTime } from '../lib/presentation';
+import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { EmptyState, StatusBadge, Toast } from './ui';
 
@@ -35,6 +38,8 @@ function formatDate(value?: string) {
 }
 
 export function LeadDetail({ id }: { id: string }) {
+  const session = useSession();
+  const canEnrich = session?.role === 'admin' || session?.role === 'lead_finder';
   const [lead, setLead] = useState<Lead | null>(null);
   const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
@@ -113,19 +118,30 @@ export function LeadDetail({ id }: { id: string }) {
           <div className="lead-facts">
             <Fact label="Tên doanh nghiệp" value={lead.businessName} />
             <Fact label="Loại hình" value={lead.type} />
+            {lead.customerType && <Fact label="Nhóm khách" value={customerTypeLabel(lead.customerType)} />}
+            {lead.domain && <Fact label="Domain" value={lead.domain} />}
+            {lead.chainDomain && <Fact label="Chuỗi" value={lead.chainDomain} />}
+            {!!lead.relatedLeadIds?.length && <Fact label="Cơ sở liên quan" value={String(lead.relatedLeadIds.length)} />}
             <Fact label="Địa chỉ đường" value={lead.street} />
             <Fact label="Địa chỉ" value={lead.address} />
             <Fact label="Thành phố" value={lead.city} />
             <Fact label="Quốc gia" value={lead.countryCode && lead.countryCode !== lead.country ? `${lead.country || '—'} (${lead.countryCode})` : lead.country || lead.countryCode} />
             <Fact label="Nguồn dữ liệu" value={lead.source === 'apify_google_maps' ? 'Google Maps · Apify' : lead.source || 'Nhập thủ công'} />
+            <Fact label="Người phụ trách" value={lead.assignedToLabel} />
+            <Fact label="Follow-up" value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : undefined} />
             <Fact label="Ngày thêm" value={formatDate(lead.createdAt)} />
+            {lead.placeId && <Fact label="Place ID" value={lead.placeId} />}
+            {!!lead.categories?.length && <Fact label="Danh mục" value={lead.categories.join(', ')} />}
+            {lead.searchString && <Fact label="Từ khóa tìm" value={lead.searchString} />}
+            {lead.scrapedAt && <Fact label="Ngày cào" value={formatDate(lead.scrapedAt)} />}
+            {!!lead.openingHours?.length && <Fact label="Giờ mở cửa" value={lead.openingHours.map((row) => `${row.day}: ${row.hours}`).join(' · ')} />}
           </div>
         </article>
 
         <article className="panel lead-detail-card">
           <div className="lead-detail-title">
             <SectionHeading title="Thông tin liên hệ" />
-            {!editingContact && <button className="outline-button" type="button" onClick={startEditingContact}>Chỉnh sửa</button>}
+            {canEnrich && !editingContact && <button className="outline-button" type="button" onClick={startEditingContact}>Chỉnh sửa</button>}
           </div>
           {editingContact ? <form className="contact-edit-form" onSubmit={saveContact}>
             <label><span>Số điện thoại</span><input type="tel" value={phoneInput} onChange={(event) => setPhoneInput(event.target.value)} placeholder="Ví dụ: +84 912 345 678" /></label>
@@ -151,6 +167,7 @@ export function LeadDetail({ id }: { id: string }) {
           {website ? <><div className="website-preview"><span>↗</span><div><strong>{lead.website}</strong><p>Mở website doanh nghiệp trong tab mới.</p></div></div><a className="primary-button" href={website} target="_blank" rel="noreferrer">Truy cập website</a></> : <p className="muted">File dữ liệu chưa có website cho khách hàng này.</p>}
         </article>
 
+        <LeadOperations lead={lead} onLead={setLead} />
         {(lead.outreachAngle || lead.note || lead.messageDraft) && <article className="panel lead-detail-card lead-ai-card">
           <SectionHeading title="Thông tin chăm sóc" />
           {lead.outreachAngle && <Fact label="Hướng tiếp cận AI" value={lead.outreachAngle} />}
@@ -160,6 +177,16 @@ export function LeadDetail({ id }: { id: string }) {
       </section>
     </div>
   </AppShell>;
+}
+
+function customerTypeLabel(value: string) {
+  const labels: Record<string, string> = {
+    vendor: 'Nhà cung cấp',
+    beauty_supply: 'Beauty supply',
+    salon: 'Salon',
+    other: 'Khác',
+  };
+  return labels[value] ?? value;
 }
 
 function SectionHeading({ title }: { title: string }) {

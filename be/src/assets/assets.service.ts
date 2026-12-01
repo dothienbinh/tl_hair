@@ -1,9 +1,12 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Actor } from '../auth/roles';
 import { PostItem } from '../posts/schemas/post-item.schema';
 import { ReelRender } from '../reels/schemas/reel-render.schema';
+import { MediaDelivery } from './schemas/media-delivery.schema';
+import { MediaFlag } from './schemas/media-flag.schema';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 
@@ -24,6 +27,8 @@ export class AssetsService {
     private readonly config: ConfigService,
     @InjectModel(PostItem.name) private readonly postModel: Model<PostItem>,
     @InjectModel(ReelRender.name) private readonly reelModel: Model<ReelRender>,
+    @InjectModel(MediaFlag.name) private readonly flagModel: Model<MediaFlag>,
+    @InjectModel(MediaDelivery.name) private readonly deliveryModel: Model<MediaDelivery>,
   ) {
     this.storageRoot = resolve(process.cwd(), this.config.get<string>('UPLOAD_DIR', 'uploads'));
   }
@@ -91,6 +96,32 @@ export class AssetsService {
       asset.isUsed = Boolean(usedIn?.size);
       asset.usedIn = [...(usedIn ?? [])];
     }
+    const flags = assets.length
+      ? await this.flagModel.find({
+        $or: assets.map((asset) => ({ folder: asset.folder, filename: asset.filename })),
+      }).lean().exec()
+      : [];
+    const posted = new Map(flags.map((flag) => [`${flag.folder}/${flag.filename}`, flag]));
+    const deliveries = assets.length
+      ? await this.deliveryModel.find({
+        $or: assets.map((asset) => ({ folder: asset.folder, filename: asset.filename })),
+      }).select('folder filename leadId').lean().exec()
+      : [];
+    const sentTo = new Map<string, string[]>();
+    for (const delivery of deliveries) {
+      const key = `${delivery.folder}/${delivery.filename}`;
+      const leads = sentTo.get(key) ?? [];
+      leads.push(delivery.leadId);
+      sentTo.set(key, leads);
+    }
+    for (const asset of assets) {
+      const flag = posted.get(`${asset.folder}/${asset.filename}`);
+      asset.posted = flag?.posted === true;
+      asset.postedAt = flag?.postedAt ?? null;
+      asset.postUrl = flag?.postUrl ?? null;
+      asset.channel = flag?.channel ?? null;
+      asset.sentToLeadIds = sentTo.get(`${asset.folder}/${asset.filename}`) ?? [];
+    }
     assets.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     return { folders, assets };
   }
@@ -102,15 +133,11 @@ export class AssetsService {
   }
 
   async deleteAsset(folder: string, filename: string) {
-    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(folder ?? '') || !filename || basename(filename) !== filename) {
-      throw new BadRequestException('Đường dẫn tài nguyên không hợp lệ.');
-    }
+    this.assertAssetPath(folder, filename);
     const target = resolve(this.storageRoot, folder, filename);
-    if (!target.startsWith(`${this.storageRoot}${sep}`)) {
-      throw new BadRequestException('Đường dẫn tài nguyên không hợp lệ.');
-    }
     try {
       await unlink(target);
+      await this.flagModel.deleteOne({ folder, filename }).exec();
       return { deleted: true, folder, filename };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -154,7 +181,94 @@ export class AssetsService {
       extension: extname(file.filename).toLowerCase(),
       isUsed: false,
       usedIn: [] as string[],
+      posted: false,
     };
+  }
+
+  async markPosted(
+    folder: string,
+    filename: string,
+    posted: boolean,
+    actor: Actor,
+    details?: { postUrl?: string; postedAt?: string; channel?: string },
+  ) {
+    this.assertAssetPath(folder, filename);
+    const target = resolve(this.storageRoot, folder, filename);
+    const fileStat = await stat(target).catch(() => null);
+    if (!fileStat?.isFile()) throw new NotFoundException('Không tìm thấy file trong Khu lưu trữ.');
+    const postedAt = details?.postedAt ? new Date(details.postedAt) : new Date();
+    if (posted && Number.isNaN(postedAt.getTime())) throw new BadRequestException('postedAt is not a valid date');
+    const flag = await this.flagModel.findOneAndUpdate(
+      { folder, filename },
+      posted
+        ? {
+          $set: {
+            posted: true,
+            postedAt,
+            postUrl: details?.postUrl?.trim() || undefined,
+            channel: details?.channel,
+            actorType: actor.kind,
+            actorId: actor.id,
+          },
+        }
+        : { $set: { posted: false, actorType: actor.kind, actorId: actor.id }, $unset: { postedAt: 1, postUrl: 1, channel: 1 } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    ).exec();
+    return {
+      folder,
+      filename,
+      posted: flag.posted,
+      postedAt: flag.postedAt ?? null,
+      postUrl: flag.postUrl ?? null,
+      channel: flag.channel ?? null,
+    };
+  }
+
+  async assertCanSend(folder: string, filename: string, leadId: string) {
+    this.assertAssetPath(folder, filename);
+    const target = resolve(this.storageRoot, folder, filename);
+    const fileStat = await stat(target).catch(() => null);
+    if (!fileStat?.isFile()) throw new NotFoundException('Không tìm thấy file trong Khu lưu trữ.');
+    const existing = await this.deliveryModel.findOne({ folder, filename, leadId }).lean().exec();
+    if (existing) {
+      throw new ConflictException({
+        message: 'This media item was already sent to the lead',
+        folder,
+        filename,
+        leadId,
+        sentAt: existing.sentAt,
+      });
+    }
+  }
+
+  async recordDelivery(input: { folder: string; filename: string; leadId: string; channel: string; sentAt: Date }, actor: Actor) {
+    await this.assertCanSend(input.folder, input.filename, input.leadId);
+    try {
+      return await this.deliveryModel.create({
+        ...input,
+        actorType: actor.kind,
+        actorId: actor.id,
+      });
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000) {
+        throw new ConflictException('This media item was already sent to the lead');
+      }
+      throw error;
+    }
+  }
+
+  async deliveriesForLead(leadId: string) {
+    return this.deliveryModel.find({ leadId }).sort({ sentAt: -1 }).lean().exec();
+  }
+
+  private assertAssetPath(folder: string, filename: string) {
+    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(folder ?? '') || !filename || basename(filename) !== filename) {
+      throw new BadRequestException('Đường dẫn tài nguyên không hợp lệ.');
+    }
+    const target = resolve(this.storageRoot, folder, filename);
+    if (!target.startsWith(`${this.storageRoot}${sep}`)) {
+      throw new BadRequestException('Đường dẫn tài nguyên không hợp lệ.');
+    }
   }
 
   private mimeType(filename: string) {

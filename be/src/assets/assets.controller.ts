@@ -1,8 +1,10 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -13,7 +15,11 @@ import { diskStorage } from 'multer';
 import { mkdir } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { CurrentActor } from '../auth/current-actor.decorator';
+import { Roles, Scopes } from '../auth/decorators';
+import type { Actor } from '../auth/roles';
 import { AssetsService } from './assets.service';
+import { MarkPostedDto } from './dto/mark-posted.dto';
 
 const MAX_FILE_SIZE = 512 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
@@ -25,6 +31,8 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 @Controller('assets')
+@Roles('admin', 'sales_lead', 'viewer')
+@Scopes('media:read')
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
 
@@ -33,7 +41,20 @@ export class AssetsController {
     return this.assets.list({ year, month, day });
   }
 
+  @Patch('posted')
+  @Roles('admin', 'sales_lead')
+  @Scopes('media:mark_posted')
+  markPosted(@Body() body: MarkPostedDto, @CurrentActor() actor: Actor) {
+    return this.assets.markPosted(body.folder, body.filename, body.posted, actor, {
+      postUrl: body.postUrl,
+      postedAt: body.postedAt,
+      channel: body.channel,
+    });
+  }
+
   @Post('upload')
+  @Roles('admin', 'sales_lead')
+  @Scopes('media:upload')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
@@ -94,6 +115,8 @@ export class AssetsController {
   }
 
   @Delete()
+  @Roles('admin', 'sales_lead')
+  @Scopes('media:delete')
   delete(@Query('folder') folder: string, @Query('filename') filename: string) {
     return this.assets.deleteAsset(folder, filename);
   }

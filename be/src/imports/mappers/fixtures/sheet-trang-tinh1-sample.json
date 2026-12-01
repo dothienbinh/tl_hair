@@ -1,0 +1,69 @@
+{
+  "tab": "Trang tính1",
+  "columns": [
+    "img",
+    "Title",
+    "Category Name",
+    "Street",
+    "address",
+    "Phone",
+    "callingCode",
+    "Country Code",
+    "Categories",
+    "Website",
+    "Search String",
+    "url map",
+    "img Url",
+    "ScrapedAt"
+  ],
+  "rows": [
+    {
+      "img": null,
+      "Title": "Hair By Ester",
+      "Category Name": "Hair extension technician",
+      "Street": "123-08 Metropolitan Ave",
+      "address": "Kew Gardens, New York, US",
+      "Phone": null,
+      "callingCode": 1,
+      "Country Code": "US",
+      "Categories": null,
+      "Website": "http://hairbyester.com/",
+      "Search String": null,
+      "url map": "https://www.google.com/maps/search/?api=1&query=Hair%20By%20Ester&query_place_id=ChIJ38H5PXMOEggRuLIqklO-ySw",
+      "img Url": "https://lh3.googleusercontent.com/gps-cs-s/AC9h4npFC4Q7hdigBnfmn1ds3vSRxTyI13FV3Uo2eVJ9A-wC08RS5y5HcilTuGyJlWOdMImm34TKe9vcPS6ajEV8GTXtkjMUp74b3uc5xGZ0G5CKdNNzKOKebhCIHnyk6vcg83jOw_dX=w408-h544-k-no",
+      "ScrapedAt": "2025-09-03T00:00:00"
+    },
+    {
+      "img": null,
+      "Title": "Pure Glam",
+      "Category Name": "Hair extension technician",
+      "Street": "126-26 Merrick Blvd",
+      "address": "Jamaica, New York, US",
+      "Phone": null,
+      "callingCode": 1,
+      "Country Code": "US",
+      "Categories": null,
+      "Website": null,
+      "Search String": null,
+      "url map": "https://www.google.com/maps/search/?api=1&query=Pure%20Glam&query_place_id=ChIJ_Sn7erRmwokRmXNOzDgBbSo",
+      "img Url": "https://lh3.googleusercontent.com/gps-cs-s/AC9h4nreLe1scdWzxkb_B52pgLcijBUOujSQzwxewsFY5jTEMG0yimaCdE1PRJYUSrUByEhDISL6XxZuPhGrs0jcM4O3GfPQer-remaVX_2uVjImk-t5HtUNpCkG9Dfl47tqwSiAEas=w408-h544-k-no",
+      "ScrapedAt": "2025-09-03T00:00:00"
+    },
+    {
+      "img": null,
+      "Title": "PuRity Hair Extensions",
+      "Category Name": "Hair extension technician",
+      "Street": "30-63 31st St 2nd floor",
+      "address": "Long Island City, New York, US",
+      "Phone": "(347) 858-6891",
+      "callingCode": 1,
+      "Country Code": "US",
+      "Categories": null,
+      "Website": "http://prhairextension.com/",
+      "Search String": null,
+      "url map": "https://www.google.com/maps/search/?api=1&query=PuRity%20Hair%20Extensions&query_place_id=ChIJW656ggdfwokRdhPWdU6_oDc",
+      "img Url": "https://lh3.googleusercontent.com/p/AF1QipMYTh21HV0isIvfyEwGYh5KHi-Wo-f8-vqhzHxg=w408-h408-k-no",
+      "ScrapedAt": "2025-09-03T00:00:00"
+    }
+  ]
+}

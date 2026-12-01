@@ -15,6 +15,9 @@ export class Lead {
   city: string;
 
   @Prop()
+  state?: string;
+
+  @Prop()
   type: string;
 
   @Prop({ index: true })
@@ -47,6 +50,98 @@ export class Lead {
   @Prop({ index: true })
   website: string;
 
+  @Prop()
+  email?: string;
+
+  @Prop()
+  customerType?: string;
+
+  @Prop()
+  profileUrl?: string;
+
+  @Prop()
+  placeId?: string;
+
+  @Prop()
+  rating?: number;
+
+  @Prop()
+  reviewCount?: number;
+
+  @Prop({ type: [String] })
+  categories?: string[];
+
+  @Prop({ type: { lat: { type: Number }, lng: { type: Number } }, _id: false })
+  location?: { lat: number; lng: number };
+
+  @Prop({ type: [{ day: { type: String }, hours: { type: String }, _id: false }] })
+  openingHours?: { day: string; hours: string }[];
+
+  @Prop()
+  searchString?: string;
+
+  @Prop()
+  scrapedAt?: Date;
+
+  @Prop()
+  sourceActor?: string;
+
+  @Prop()
+  sourceRunId?: string;
+
+  @Prop({ default: false, index: true })
+  doNotContact?: boolean;
+
+  @Prop()
+  doNotContactReason?: string;
+
+  @Prop()
+  doNotContactAt?: Date;
+
+  @Prop()
+  lostReason?: string;
+
+  @Prop()
+  orderValue?: number;
+
+  @Prop()
+  orderCurrency?: string;
+
+  // Canonical identifiers used for duplicate checks. Empty values are omitted so
+  // the partial unique indexes do not collide on missing contact data.
+  @Prop({ type: [String] })
+  phoneKeys?: string[];
+
+  @Prop()
+  phoneE164?: string;
+
+  @Prop()
+  whatsappE164?: string;
+
+  @Prop()
+  instagramHandle?: string;
+
+  @Prop()
+  websiteDomain?: string;
+
+  @Prop()
+  domain?: string;
+
+  @Prop()
+  facebook?: string;
+
+  @Prop()
+  facebookPath?: string;
+
+  @Prop({ index: true })
+  chainDomain?: string;
+
+  @Prop({ type: [String] })
+  relatedLeadIds?: string[];
+
+  @Prop({ default: false })
+  dedupeConflict?: boolean;
+
   // Canonical identifiers derived from contact and location fields. They make
   // repeated imports resilient to formatting changes from external sources.
   @Prop({ type: [String], default: [], index: true })
@@ -78,10 +173,47 @@ export class Lead {
 
   @Prop()
   lastContactedAt: Date;
+
+  @Prop({ index: true })
+  assignedTo?: string;
+
+  @Prop()
+  assignedToLabel?: string;
+
+  @Prop({ index: true })
+  nextFollowUpAt?: Date;
 }
 
 export const LeadSchema = SchemaFactory.createForClass(Lead);
 LeadSchema.index(
   { website: 1, instagramUrl: 1, whatsapp: 1 },
   { unique: false, sparse: true },
+);
+LeadSchema.index(
+  { phoneKeys: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { 'phoneKeys.0': { $exists: true }, placeId: { $exists: false } },
+    name: 'uniq_phone_keys',
+  },
+);
+LeadSchema.index(
+  { instagramHandle: 1 },
+  { unique: true, partialFilterExpression: { instagramHandle: { $type: 'string' } }, name: 'uniq_instagram_handle' },
+);
+LeadSchema.index(
+  { facebookPath: 1 },
+  { unique: true, partialFilterExpression: { facebookPath: { $type: 'string' } }, name: 'uniq_facebook_path' },
+);
+LeadSchema.index(
+  { websiteDomain: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { websiteDomain: { $type: 'string' }, placeId: { $exists: false } },
+    name: 'uniq_website_domain',
+  },
+);
+LeadSchema.index(
+  { placeId: 1 },
+  { unique: true, partialFilterExpression: { placeId: { $type: 'string' } }, name: 'uniq_place_id' },
 );

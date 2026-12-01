@@ -1,40 +1,15 @@
-# TL Hair Outreach MVP
+# TL Hair — system of record
 
-Ứng dụng gồm NestJS API + MongoDB ở `be/` và sales console Next.js ở `fe/`. Tài liệu này mô tả luồng đang có trong source. Bản thiết kế ban đầu nằm ở [tl_hair_outreach_mvp_full_architecture_guide.md](./tl_hair_outreach_mvp_full_architecture_guide.md); những phần chưa triển khai được ghi rõ là roadmap.
+Ứng dụng nội bộ ghi nhận lead, follow-up và thư viện media của TL Hair. Người xem và điều khiển qua web UI. Bot bên ngoài làm việc tìm lead, nhắn tin và đăng bài, rồi ghi kết quả vào API. Ứng dụng **không** tự gọi Apify và **không** tự đăng Instagram hay WhatsApp.
 
-## Luồng hiện tại
-
-### Khách hàng và hồ sơ liên hệ
-
-1. Lead được crawl từ Apify Google Maps hoặc import qua `POST /leads`. Khi crawl, hệ thống chuẩn hóa Google Maps URL, domain website, Instagram và số điện thoại/WhatsApp để chỉ thêm lead chưa có; mỗi lần crawl lưu tổng kết quả, số lead mới và số lead đã có.
-2. AI chấm điểm lead mới và lưu phân loại, điểm, hướng tiếp cận cùng ghi chú.
-3. Trong danh sách khách hàng, mở **Chi tiết** để xem hồ sơ.
-4. Mục **Thông tin liên hệ** cho phép thêm hoặc cập nhật số điện thoại và Instagram. Có thể nhập số điện thoại có mã quốc gia và tên tài khoản hoặc URL Instagram.
-
-### Outreach: soạn và gửi thủ công
-
-1. Chuyển lead sang hàng đợi outreach.
-2. Soạn tin bằng AI hoặc nhập nội dung, sau đó lưu và duyệt.
-3. Nhân viên gửi tin thủ công qua Instagram/WhatsApp.
-4. Sau khi gửi bên ngoài ứng dụng, chọn **Đánh dấu đã gửi** để cập nhật trạng thái `contacted` và bộ đếm tối đa 50 tin/ngày.
-
-Ứng dụng **không tự gửi DM/tin WhatsApp**. Endpoint `mark-sent` chỉ ghi nhận trạng thái, không gửi tin. Gửi tự động cần tích hợp API nhắn tin chính thức và cấu hình quyền/tài khoản phù hợp.
-
-### Nội dung Instagram và Khu lưu trữ
-
-Màn **Nội dung & Reels** (`/content`) mặc định hiển thị Post và Reel được tạo trong ngày hiện tại; có thể chuyển bộ lọc sang ngày cụ thể hoặc cả tháng. Cho phép tạo bản nháp từ ảnh/video đã tải lên, duyệt nội dung, publish các mục đã duyệt và xóa bản nháp. Xóa cần xác nhận; chỉ các trạng thái nháp, chờ duyệt hoặc lỗi (Reel còn cho phép `rendered`) mới được xóa. Việc xóa nội dung không xóa tài nguyên trong Khu lưu trữ.
-
-Nút chọn media mở thư viện dạng lưới, có thể lọc theo loại ảnh/video. Tài nguyên đã được tham chiếu trong Post/Reel được đánh dấu **Đã dùng** cả trong thư viện chọn và trang **Khu lưu trữ** (`/assets`). Trên thẻ Post/Reel, bấm thumbnail để xem ảnh lớn hoặc mở video với điều khiển phát; đóng bằng nút ×, Escape hoặc bấm ra ngoài.
-
-Post có hai chế độ. **Thủ công** giữ luồng chọn một media, chọn lịch và tạo bản chờ duyệt. **Tự động** lấy các ảnh/video chưa được dùng trong bất kỳ Post hoặc Reel nào từ Khu lưu trữ, tạo caption, tự duyệt và phân bổ lịch đều nhất có thể vào các giờ còn lại trong ngày. Chế độ tự động chạy mỗi ngày theo `POST_AUTOMATION_CRON` (mặc định `15 3 * * *`, tức 03:15 theo `APP_TIMEZONE`); bật chế độ chỉ kích hoạt cấu hình, lượt quét tiếp theo chạy theo lịch. Post tự động có cờ `createdByAutomation` và nhãn **Tự động** trên thẻ nội dung. Tắt chế độ chỉ dừng tạo Post tự động mới; các Post đã xếp lịch vẫn được publish. Reel tiếp tục hoạt động thủ công.
-
-Nội dung đã duyệt được đăng tự động tại `scheduledAt`; nếu không chọn giờ, lịch mặc định là 19:00 kế tiếp theo `APP_TIMEZONE`. Cron kiểm tra hàng chờ mỗi giờ. Video từ Khu lưu trữ được upload binary từ backend lên Meta; Post ảnh vẫn cần URL ảnh công khai. Khi Meta credentials thiếu hoặc API từ chối đăng, trạng thái chuyển thành `failed` và có thể đưa lại vào hàng chờ từ giao diện.
+Mã crawl, chấm điểm AI và publish Meta vẫn còn trong `src/`, nhưng cron và các route đó không chạy khi `AUTOMATION_ENABLED` khác `true` (mặc định `false`). Bật lại chỉ khi chủ động cần luồng cũ; lúc đó mới cần `APIFY_TOKEN`, `OPENAI_API_KEY`, `META_ACCESS_TOKEN`.
 
 ## Chạy local
 
 ```bash
 cd be
 cp .env.example .env
+# điền ADMIN_EMAIL và ADMIN_PASSWORD trước khi chạy lần đầu
 npm install
 docker compose up -d
 npm run start:dev
@@ -42,73 +17,270 @@ npm run start:dev
 
 API mặc định: `http://localhost:3000`.
 
-Chạy frontend trong terminal khác:
-
 ```bash
 cd fe
 npm install
 npm run dev
 ```
 
-Sales console mặc định: `http://localhost:3001`. Frontend gọi `http://localhost:3000`; có thể đổi bằng `NEXT_PUBLIC_API_URL` trong `fe/.env.local`. Backend bật CORS theo `FRONTEND_ORIGIN`.
+Sales console: `http://localhost:3001`. Trình duyệt gọi API cùng origin qua rewrite `/backend` (cookie `httpOnly` `tl_session`). Có thể đổi API upstream bằng `NEXT_PUBLIC_API_URL`.
 
-## Lịch tự động hiện có
+Migration chạy khi API khởi động: map trạng thái cũ, điền khóa chuẩn hóa, rồi tạo unique index. Có thể chạy riêng:
 
-Múi giờ lấy từ `APP_TIMEZONE` (mặc định `Asia/Ho_Chi_Minh`).
+```bash
+cd be
+npm run migrate
+```
 
-| Giờ | Công việc |
+## Biến môi trường mới
+
+| Biến | Ý nghĩa |
 | --- | --- |
-| 01:00 | Crawl lead từ Apify |
-| 03:00 | Chấm điểm tối đa 50 lead mới |
-| 04:00 | Soạn bản nháp outreach cho tối đa 50 lead đủ điều kiện |
-| 09:00 | Tạo Reel draft |
-| 10:00 | Tạo Instagram post draft nếu đang ở chế độ thủ công |
-| Mỗi ngày, mặc định 03:15 | Ở chế độ tự động: tạo và tự duyệt Post từ media chưa dùng; lịch có thể đổi bằng `POST_AUTOMATION_CRON` |
-| Mỗi giờ đúng giờ tròn | Publish nội dung đã duyệt có lịch đến hạn |
+| `ADMIN_EMAIL` | Email admin được tạo nếu chưa có user đó |
+| `ADMIN_PASSWORD` | Mật khẩu admin lúc seed. Không commit mật khẩu thật |
+| `ADMIN_NAME` | Tên hiển thị, mặc định `Admin` |
+| `SESSION_TTL_HOURS` | Tuổi session, mặc định `168` |
+| `SESSION_COOKIE_SECURE` | `true` khi site chạy HTTPS |
+| `SESSION_COOKIE_SAMESITE` | `lax` khi UI proxy cùng site; `none` chỉ khi cookie phải cross-site |
+| `AUTOMATION_ENABLED` | `false` tắt Apify, AI nội bộ và đăng Meta |
+| `IMPORT_RAW_MAX_BYTES` | Trần payload raw của `POST /imports`, mặc định 32MB. File lớn hơn bị từ chối; phần dưới trần được cắt chunk |
+| `FIRST_CONTACT_DAILY_LIMIT` | Trần liên hệ lần đầu mỗi ngày khi không đặt riêng theo kênh. Mặc định `20`. `0` là chặn hết |
+| `FIRST_CONTACT_DAILY_LIMIT_WHATSAPP` | Ghi đè trần WhatsApp. Bỏ trống thì dùng `FIRST_CONTACT_DAILY_LIMIT` |
+| `FIRST_CONTACT_DAILY_LIMIT_INSTAGRAM` | Ghi đè trần Instagram |
 
-Không có cron tự gửi outreach. Danh sách outreach có thể được xem và thao tác trong sales console.
+Các biến cũ (`MONGO_URI`, `FRONTEND_ORIGIN`, `APP_TIMEZONE`, `UPLOAD_DIR`, `PUBLIC_API_URL`, Redis, và khóa Apify/OpenAI/Meta) giữ nguyên. Khóa bên thứ ba để trống là đủ cho system of record.
 
-## API chính
+## Người dùng và vai trò
 
-### Leads
+Mật khẩu hash bằng argon2id. Đăng nhập `POST /auth/login` đặt cookie `tl_session` (`httpOnly`). `POST /auth/logout` xóa session. `GET /auth/me` trả hồ sơ hiện tại.
 
-| Method | Endpoint | Chức năng |
-| --- | --- | --- |
-| `POST` | `/leads` | Import danh sách lead |
-| `GET` | `/leads` | Danh sách lead |
-| `GET` | `/leads/:id` | Hồ sơ lead |
-| `PATCH` | `/leads/:id/contact` | Cập nhật `phone` và `instagramUrl` |
-| `POST` | `/leads/crawl` | Crawl Apify |
-| `GET` | `/leads/crawl-history` | Lịch sử crawl, số lead mới và lead đã có |
-| `POST` | `/leads/score` | Chấm điểm lead mới |
-| `GET/PATCH` | `/leads/crawl-settings` | Đọc/cập nhật từ khóa crawl |
+Mọi route khác từ chối nếu không đăng nhập và không khai báo vai trò (`401` / `403`). Admin đi được mọi route đã khai báo vai trò, nhưng API key của bot vẫn phải có đúng scope.
 
-### Outreach
+| Vai trò | Việc được làm |
+| --- | --- |
+| `admin` | Toàn bộ, gồm quản lý user và API key |
+| `sales_lead` | Đọc lead, đổi trạng thái, ghi tin đã gửi/phản hồi, đặt follow-up, quản lý media và đánh dấu đã đăng |
+| `lead_finder` | Tạo lead, kiểm tra trùng, gửi raw Apify vào `/imports`, bổ sung liên hệ khi status là `new` hoặc `qualified`. Không xóa |
+| `viewer` | Chỉ đọc. `phone`, `whatsapp`, `email` và số E.164 bị che trong response |
+| `reporter` | Chỉ `GET /reports`. Không thấy liên hệ, chỉ số tổng hợp |
 
-| Method | Endpoint | Chức năng |
-| --- | --- | --- |
-| `GET` | `/outreach/daily-send-count` | Số tin đã ghi nhận trong ngày và giới hạn |
-| `POST` | `/outreach/generate-daily-list` | Tạo danh sách outreach từ lead đủ điều kiện |
-| `POST` | `/outreach/generate-message/:leadId` | Tạo bản nháp bằng AI |
-| `PATCH` | `/outreach/:id/message-draft` | Lưu/sửa bản nháp |
-| `PATCH` | `/outreach/:id/approve` | Duyệt lead/message |
-| `PATCH` | `/outreach/:id/mark-sent` | Ghi nhận đã gửi thủ công |
+Không có API xóa lead. Kết thúc hồ sơ bằng `lost` hoặc `archived`.
 
-### Content
+```bash
+curl -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"change-me"}' \
+  http://localhost:3000/auth/login
+```
 
-Posts và Reels có endpoint tạo draft, duyệt, xóa bản nháp, xem nội dung theo ngày/tháng, retry đăng thất bại và publish các mục đã duyệt có lịch đến hạn. `GET /posts` và `GET /reels` nhận `date=YYYY-MM-DD` hoặc `month=YYYY-MM`; nếu không truyền tham số, API trả nội dung hôm nay theo `APP_TIMEZONE`. `POST /posts/generate-daily` nhận `imageUrl` hoặc `videoUrl` cùng `scheduledAt` tùy chọn; Reel nhận `inputVideoUrl` và `scheduledAt`. `GET /posts/automation` đọc chế độ Post; `PATCH /posts/automation` với `{ "enabled": true|false }` bật/tắt; `POST /posts/automation/run` chạy ngay nếu chế độ đang bật. Giờ đăng phải tròn giờ; bỏ trống sẽ mặc định 19:00 kế tiếp. `PATCH /posts/:id/retry` và `PATCH /reels/:id/retry` đưa nội dung lỗi về trạng thái đã duyệt và hẹn lần thử kế tiếp ở giờ tròn gần nhất. Chỉ nội dung `approved` mới được xử lý đăng. Xem controller trong `src/posts/` và `src/reels/` để biết contract chi tiết.
+## Bot API
 
-### Khu lưu trữ ảnh và video
+Mỗi bot có một API key, hash SHA-256 trong Mongo (secret đủ entropy nên không dùng argon2, để tra theo hash). Giá trị `tlh_...` chỉ trả về một lần lúc `POST /api-keys`. Thu hồi bằng `POST /api-keys/:id/revoke`. Key gắn một role và danh sách scope; scope phải nằm trong quyền của role đó.
 
-Frontend có trang `/assets` để tải nhiều ảnh/video lên backend, xem và xóa file bằng modal xác nhận. File được lưu trên filesystem tại `be/uploads/YYYY/MM/DD/` theo `APP_TIMEZONE`, không lưu nội dung nhị phân trong MongoDB. Màn hình liệt kê trực tiếp các thư mục trên đĩa; bản nháp Post/Reel chỉ lưu URL tham chiếu đến media. Danh sách trả về cờ `isUsed`/`usedIn`, được tính từ các URL đã lưu trong Post và Reel. File được phục vụ qua `/uploads/...` và có thể lọc thư mục theo năm/tháng/ngày. API:
+Scope: `leads:create`, `leads:check`, `leads:read`, `leads:update_status`, `leads:enrich`, `leads:do_not_contact`, `messages:log`, `followups:schedule`, `quotes:write`, `orders:write`, `imports:create`, `imports:read`, `reports:read`, `media:read`, `media:upload`, `media:mark_posted`, `media:delete`, `users:manage`, `keys:manage`, `export:leads`.
 
-- `POST /assets/upload` — multipart field `file`; hỗ trợ JPG, PNG, WebP, MP4, MOV; tối đa 512 MB/tệp.
-- `GET /assets?year=YYYY&month=MM&day=DD` — danh sách tài nguyên và cây thư mục.
-- `DELETE /assets?folder=YYYY%2FMM%2FDD&filename=...` — xóa file khỏi filesystem backend.
+Gửi key bằng `Authorization: Bearer tlh_...` hoặc `X-Api-Key`. Có header key thì cookie session không được dùng làm fallback.
 
-Đặt `PUBLIC_API_URL` thành URL backend có thể truy cập từ Internet để đăng Post ảnh qua Instagram API. Video được upload trực tiếp từ ổ đĩa backend lên Meta, không cần URL media công khai. `META_GRAPH_API_VERSION` mặc định `v27.0`; credentials cần có quyền publish Instagram và tương thích với resumable upload. Có thể đổi thư mục lưu bằng `UPLOAD_DIR` (mặc định `uploads`). Sao lưu thư mục uploads cùng dữ liệu MongoDB.
+### Cloudflare Access
 
-## Tài liệu liên quan
+Cloudflare Access đứng trước origin. Ứng dụng không kiểm tra và không thay thế Cloudflare. Bot không đăng nhập tương tác được, nên mỗi request phải có **cả** service token của Cloudflare **và** API key của ứng dụng:
 
-- [Hướng dẫn frontend và API contract](../fe/FRONTEND_EXTRACTION_GUIDE.md)
-- [Kiến trúc/roadmap ban đầu](./tl_hair_outreach_mvp_full_architecture_guide.md)
+- `CF-Access-Client-Id`
+- `CF-Access-Client-Secret`
+- `Authorization: Bearer tlh_...`
+
+Người dùng trên trình duyệt vẫn qua Cloudflare Access (cookie Cloudflare) và thêm session của ứng dụng. Không mở origin ra internet công cộng mà không qua Access.
+
+Ví dụ, sau khi admin tạo key cho bot `lead_finder` với scope `leads:create`, `leads:check`, `leads:enrich`:
+
+```bash
+API=https://tl-hair.example
+CF_ID=your-cloudflare-access-client-id
+CF_SECRET=your-cloudflare-access-client-secret
+KEY=tlh_replace_with_the_secret_shown_once
+
+# Kiểm tra trùng theo số, handle hoặc domain
+curl -sS "$API/leads/check?phone=0901234567&instagram=@salon.name&website=https://www.example.com/path" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY"
+
+# Tạo lead. 409 nếu số E.164, handle hoặc domain đã có
+curl -sS "$API/leads" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"businessName":"Salon Example","phone":"0901234567","instagramUrl":"https://instagram.com/salon.name/","website":"https://www.example.com","source":"bot_maps"}'
+
+# Bổ sung liên hệ khi lead còn new hoặc qualified
+curl -sS -X PATCH "$API/leads/LEAD_ID/enrich" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"whatsapp":"+84901234567","email":"owner@example.com"}'
+```
+
+Bot `sales_lead` (scope `leads:update_status`, `messages:log`, `followups:schedule`, `media:mark_posted`):
+
+```bash
+curl -sS -X PATCH "$API/leads/LEAD_ID/status" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"status":"assigned","assignedTo":"sales@example.com"}'
+
+curl -sS -X PATCH "$API/leads/LEAD_ID/follow-up" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"nextFollowUpAt":"2026-12-02T02:00:00.000Z"}'
+
+curl -sS -X POST "$API/leads/LEAD_ID/messages" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"direction":"sent","channel":"whatsapp","body":"Sent outside the app","occurredAt":"2026-12-01T03:00:00.000Z"}'
+
+curl -sS -X PATCH "$API/assets/posted" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"folder":"2026/12/01","filename":"look-1.jpg","posted":true,"postUrl":"https://instagram.com/p/example","channel":"instagram","postedAt":"2026-12-01T03:00:00.000Z"}'
+
+# Liên hệ lần đầu. 429 khi hết hạn mức ngày của kênh. Lead doNotContact bị 403.
+curl -sS "$API/leads/first-contact-limits" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY"
+
+curl -sS -X POST "$API/leads/LEAD_ID/orders" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"currency":"USD","lines":[{"product":"weft","quantity":2,"unitPrice":80}]}'
+```
+
+Bot `lead_finder` gửi **raw Apify**, không gửi lead đã chuẩn hóa. Ứng dụng không gọi Apify. `actor` là chuỗi tự do; ba mapper hiện có:
+
+- `compass/crawler-google-places`
+- `apify/instagram-hashtag-scraper`
+- `apify/instagram-profile-scraper`
+
+Actor lạ vẫn được lưu raw và trả `422` với `No mapper for actor ...`. Admin chạy lại `POST /imports/:id/reprocess` sau khi mapper đổi.
+
+```bash
+curl -sS -X POST "$API/imports" \
+  -H "CF-Access-Client-Id: $CF_ID" \
+  -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"actor":"compass/crawler-google-places","runId":"RUN_ID","cost":1.2,"raw":[{"title":"Salon Example","phoneUnformatted":"+84901234567","placeId":"ChIJexampleplace","city":"Hanoi","countryCode":"VN","categoryName":"Hair salon","website":"https://example.com","url":"https://maps.google.com/?query_place_id=ChIJexampleplace","totalScore":4.6,"reviewsCount":12}]}'
+```
+
+Mỗi dòng trong `results` là `added` (kèm `leadId`), `duplicate` (kèm `leadId`, `matchedOn`, `field`) hoặc `error` (kèm `reason`). Post hashtag cùng một `ownerUsername` gộp một lead; lead đó trùng handle với profile scraper.
+
+Bot `reporter` (scope `reports:read`) chỉ gọi `GET /reports?from=2026-12-01&to=2026-12-02`. Response không có số điện thoại hay email.
+
+Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
+
+### Endpoint chính
+
+| Method | Endpoint | Role | Scope (bắt buộc với bot) |
+| --- | --- | --- | --- |
+| `POST` | `/auth/login` | public | — |
+| `POST` | `/auth/logout` | public | — |
+| `GET` | `/auth/me` | đã đăng nhập | — |
+| `GET` | `/leads/check` | admin, lead_finder | `leads:check` |
+| `POST` | `/leads` | admin, lead_finder | `leads:create` |
+| `GET` | `/leads`, `/leads/:id` | admin, sales_lead, lead_finder, viewer | `leads:read` |
+| `GET` | `/leads/follow-ups/today`, `/leads/follow-ups/due` | mọi role trừ reporter | `leads:read` |
+| `GET` | `/leads/missing-contact` | admin, sales_lead, lead_finder | `leads:read` |
+| `GET` | `/leads/first-contact-limits` | admin, sales_lead | `messages:log` |
+| `POST` | `/imports` | admin, lead_finder | `imports:create` |
+| `GET` | `/imports`, `/imports/:id`, `/imports/:id/raw` | admin | `imports:read` |
+| `POST` | `/imports/:id/reprocess` | admin | `imports:create` |
+| `GET` | `/reports` | admin, reporter | `reports:read` |
+| `GET` | `/leads/export` | admin, sales_lead | `export:leads` |
+| `PATCH` | `/leads/:id/enrich` hoặc `/contact` | admin, lead_finder | `leads:enrich` |
+| `PATCH` | `/leads/:id/status` | admin, sales_lead | `leads:update_status` |
+| `PATCH` | `/leads/:id/follow-up` | admin, sales_lead | `followups:schedule` |
+| `POST` | `/leads/:id/messages` | admin, sales_lead | `messages:log` |
+| `GET` | `/assets` | admin, sales_lead, viewer | `media:read` |
+| `POST` | `/assets/upload` | admin, sales_lead | `media:upload` |
+| `PATCH` | `/assets/posted` | admin, sales_lead | `media:mark_posted` |
+| `DELETE` | `/assets` | admin, sales_lead | `media:delete` |
+| `GET/POST/PATCH` | `/users`, `/api-keys` | admin | `users:manage` hoặc `keys:manage` |
+
+`POST /leads` nhận một lead hoặc `{ "leads": [ ... ] }` đã là hồ sơ lead, không phải JSON Apify. Lô trả `created`, `duplicate`, `invalid`. Một lead bị trùng trả `409` với `matches[].matchedOn` (`phone`, `instagram`, `website`, `placeId`).
+
+`POST /imports` nhận `{ actor, runId?, raw, cost? }`. `raw` là mảng JSON đúng như Apify trả, hoặc file export cũ. `leads` nếu có thì bị bỏ qua. `runId` bỏ trống khi import file tay; server dùng id của bản import. Server map theo actor, rồi chuẩn hóa và chống trùng bằng cùng module với `POST /leads` và `GET /leads/check`.
+
+Google Maps nhận cả output camelCase của `compass/crawler-google-places` và file đổi tên cột (`Title`, `Phone Unformatted`, `url map`). `phone` và `website` có thể `null`. Lead chỉ có `placeId` vẫn được thêm và được coi là trùng khi gặp lại đúng place id. Số không có `+` được parse theo `countryCode` của dòng đó. `categories`, `location`, `openingHours`, `searchString`, `scrapedAt` lưu trên lead; toàn bộ item vẫn nằm trong raw đã lưu.
+
+Sheet đã làm sạch (cột `Title`, `Phone`, `callingCode`, `url map`, ...) dùng actor `sheet:<tên tab>`, ví dụ `sheet:Trang tính1`. `raw` là mảng dòng, hoặc một phần tử bọc `{ rows: [...] }`. `placeId` lấy từ `query_place_id`. Ô `Phone` chỉ có `'` được bỏ; số còn lại ghép với `callingCode` (`1` hoặc `52`) rồi đưa vào cùng bộ chuẩn hóa. `address` dạng `City, State, Country` được tách city/state/country. Street dạng `1830.0` thành `"1830"`. Lead có `domain` (từ website) và `customerType` (`vendor`, `beauty_supply`, `salon`, `other`, suy từ tên danh mục).
+
+Domain của mạng xã hội, link-in-bio, đặt lịch, hoặc danh bạ (instagram, facebook, linktr.ee, booksy, wixsite, ...) không dùng làm khóa trùng. `instagram.com/<handle>` thành Instagram handle. Trang Facebook chỉ trùng khi cùng path. Hai lead đều có `placeId` khác nhau là hai cơ sở, kể cả khi trùng domain chuỗi hoặc số điện thoại trụ sở; import vẫn thêm và ghi `chainDomain` cùng `relatedLeadIds`. Danh sách host nằm ở `be/src/identity/shared-hosts.ts`.
+
+`PATCH /leads/:id/enrich` và `PATCH /leads/by-place/:placeId` (role `lead_finder`, scope `leads:enrich`) thêm Instagram, WhatsApp, email, phone, website. Cùng module chuẩn hóa và chống trùng. Giá trị thuộc lead khác trả `409`. `lead_finder` chỉ sửa khi status là `new` hoặc `qualified`.
+
+`assignedTo` là id hoặc email của user đang hoạt động. `source` nên do bot gửi; nếu bỏ trống thì bot được ghi `bot`, người dùng được ghi `manual`.
+
+Ghi `direction: sent` khi status là `assigned` chuyển lead sang `contacted`. Ghi `direction: reply` khi status là `contacted` chuyển sang `replied`. Các bước khác dùng `PATCH /status`.
+
+Luồng trạng thái: `new → qualified → assigned → contacted → replied → interested → quoted → sample → won`. `lost` cần `lostReason`. `archived` đi được từ mọi trạng thái đang mở. Admin có thể sửa lệch luồng; role khác bị `400` nếu nhảy bước. Lead không hard-delete.
+
+`direction` của tin nhắn là `outbound` hoặc `inbound` (`sent` / `reply` vẫn được nhận). Outbound lần đầu trên WhatsApp hoặc Instagram tính vào hạn mức ngày và bị `429` khi hết slot. Lead `doNotContact` từ chối mọi outbound.
+
+Báo giá: `POST /leads/:id/quotes`. Đơn: `POST /leads/:id/orders` với `lines[].product`, `quantity`, `unitPrice`, `currency`. Tổng do server tính. `orderValue` trên lead là tổng các đơn. Doanh thu trên `/reports` chỉ tính đơn của lead đang `won`.
+
+## Dedupe
+
+Chuẩn hóa trước khi so và trước khi ghi:
+
+- Số điện thoại / WhatsApp: E.164 qua `libphonenumber`. Chỉ khi chuỗi **không** bắt đầu bằng `+` hoặc `00` thì mặc định region `VN`.
+- Instagram: chữ thường, bỏ `@`, nếu là URL thì chỉ lấy handle profile (bỏ `/p/`, `/reel/`, …).
+- Website: chỉ domain, bỏ `www`.
+- `placeId`: đúng chuỗi Google place id. URL Maps cũ có `query_place_id` hoặc `place_id` cũng được nhận khi migration.
+
+Unique index một phần trên `phoneKeys`, `instagramHandle`, `websiteDomain`, `placeId`. Lead chỉ có Instagram (không phone, không placeId) vẫn hợp lệ. Index được tạo sau bước migration.
+
+Nếu dữ liệu cũ trùng khóa, bản ghi sớm hơn giữ khóa chuẩn. Bản sau giữ nguyên số/URL gốc, bỏ khóa unique và gắn `dedupeConflict: true`. Không xóa lead.
+
+Trạng thái cũ được map khi boot: `drafted` và `approved` → `qualified`, `converted` → `won`.
+
+## Audit
+
+Collection `auditlogs` ghi:
+
+- `lead.status_change` (người và bot; `actorType` phân biệt). Mọi lần đổi trạng thái cũng vào `status_events` để tính thời gian chốt
+- `api_key.create`, `api_key.revoke`
+- `export` khi `GET /leads/export`
+- `import.create`, `import.reprocess`
+- `lead.do_not_contact`
+
+Metadata của key chỉ có tên và prefix, không có secret.
+
+## Giao diện
+
+Tối giản, để designer chỉnh sau:
+
+- `/login`
+- `/` tổng quan
+- `/leads` danh sách, trạng thái, người phụ trách, follow-up
+- `/follow-ups` việc hôm nay và quá hạn theo `APP_TIMEZONE`
+- `/missing-contacts` lead `new`/`qualified` thiếu WhatsApp hoặc Instagram
+- `/imports` lịch sử import (admin): actor, run, ngày, số thêm/trùng/lỗi; bấm vào xem raw và từng dòng trùng khớp field nào
+- `/reports` số liệu tổng hợp
+- `/assets` thư viện, cờ đã đăng (URL, ngày, kênh) và lead đã nhận file
+- `/admin` user và API key
+- Hồ sơ lead: hội thoại, báo giá/đơn, lịch sử trạng thái
+
+## Automation cũ
+
+`SchedulesService` và các route crawl, score, soạn tin, publish Post/Reel trả `403` với thông báo automation đang tắt, trừ khi `AUTOMATION_ENABLED=true`. Không cần xóa các service Apify, OpenAI hay Meta để giữ khả năng bật lại.

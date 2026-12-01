@@ -1,0 +1,31 @@
+[
+  {
+    "id": "1001",
+    "type": "Image",
+    "shortCode": "AAA111",
+    "caption": "Install day. WhatsApp https://wa.me/84901234567 #hairextensions",
+    "url": "https://www.instagram.com/p/AAA111/",
+    "ownerUsername": "salon.example",
+    "ownerFullName": "Salon Example",
+    "ownerId": "111"
+  },
+  {
+    "id": "1002",
+    "type": "Image",
+    "shortCode": "BBB222",
+    "caption": "Second post from the same salon. Email owner@salon.example",
+    "url": "https://www.instagram.com/p/BBB222/",
+    "ownerUsername": "salon.example",
+    "ownerFullName": "Salon Example",
+    "ownerId": "111"
+  },
+  {
+    "id": "1003",
+    "type": "Image",
+    "shortCode": "CCC333",
+    "caption": "Another stylist",
+    "url": "https://www.instagram.com/p/CCC333/",
+    "ownerUsername": "other.stylist",
+    "ownerId": "222"
+  }
+]
