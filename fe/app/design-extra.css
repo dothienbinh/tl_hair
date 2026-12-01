@@ -17,6 +17,14 @@
 .badge--scope { height: 20px; padding: 0 6px; background: var(--brand-teal-soft); color: var(--brand-teal); }
 .badge--scope::before { display: none; }
 .page-header .page-subtitle { margin-left: var(--sp-2); }
+.page-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.page-heading .page-subtitle { margin-left: 0; font-size: 13px; }
+.skeleton { position: relative; overflow: hidden; min-height: 92px; background: var(--surface-muted); }
+.skeleton--line { min-height: 14px; border-radius: 6px; }
+.skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); animation: skeleton-shimmer 1.2s infinite; }
+@keyframes skeleton-shimmer { to { transform: translateX(100%); } }
+.tech-details { color: var(--text-muted); font-size: var(--fs-sm); }
+.tech-details summary { cursor: pointer; }
 @media (max-width: 860px) {
   .sidebar { width: 64px !important; }
 }

@@ -59,6 +59,8 @@ export type Lead = {
   searchString?: string;
   scrapedAt?: string;
   phoneE164?: string;
+  phoneKeys?: string[];
+  whatsappE164?: string;
   instagramHandle?: string;
   websiteDomain?: string;
   domain?: string;
@@ -66,8 +68,16 @@ export type Lead = {
   chainDomain?: string;
   relatedLeadIds?: string[];
   createdAt?: string;
+  importedAt?: string;
+  firstSeenAt?: string;
   updatedAt?: string;
 };
+
+export function mediaSrc(url: string) {
+  const marker = url.indexOf('/uploads/');
+  if (marker >= 0) return `/backend${url.slice(marker)}`;
+  return url;
+}
 
 export type CrawlHistory = {
   _id: string;
@@ -360,6 +370,7 @@ export type ImportSummary = {
   counts: { total: number; added: number; duplicate: number; error: number };
   rawBytes: number;
   mapperError: string | null;
+  rawUnavailable?: boolean;
   submittedBy: string | null;
   createdAt: string | null;
 };

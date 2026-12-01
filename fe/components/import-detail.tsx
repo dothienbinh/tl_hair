@@ -69,8 +69,13 @@ export function ImportDetail({ id }: { id: string }) {
             <h1 className="page-title">{title}</h1>
             {item?.createdAt && <span className="muted">{formatDay(item.createdAt)}</span>}
             <span className="spacer" />
-            <button className="btn btn--secondary btn--sm" type="button" onClick={() => void downloadRaw()}>Tải dữ liệu gốc</button>
-            <button className="btn btn--primary btn--sm" type="button" disabled={busy} onClick={() => void reprocess()}>{busy ? 'Đang chạy…' : 'Chạy lại'}</button>
+            {item?.rawUnavailable && <span className="muted text-sm">Không còn dữ liệu gốc.</span>}
+            {item && !item.rawUnavailable && (
+              <>
+                <button className="btn btn--secondary btn--sm" type="button" onClick={() => void downloadRaw()}>Tải dữ liệu gốc</button>
+                <button className="btn btn--primary btn--sm" type="button" disabled={busy} onClick={() => void reprocess()}>{busy ? 'Đang chạy…' : 'Chạy lại'}</button>
+              </>
+            )}
           </div>
         </>
       )}

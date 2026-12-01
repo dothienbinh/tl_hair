@@ -12,7 +12,8 @@
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "migrate": "ts-node -r tsconfig-paths/register src/migrations/migrate.ts",
-    "reset-admin-password": "node dist/scripts/reset-admin-password.js"
+    "reset-admin-password": "node dist/scripts/reset-admin-password.js",
+    "backfill-import-history": "node dist/scripts/backfill-import-history.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.3",

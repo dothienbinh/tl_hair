@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import { AdminPanel } from '../../components/admin-panel';
 import { AppShell } from '../../components/app-shell';
 import { useSession } from '../../components/auth-gate';
@@ -14,7 +14,13 @@ export default function SettingsPage() {
 function SettingsScreen() {
   const session = useSession();
   const params = useSearchParams();
-  const tab = params.get('tab') === 'notes' ? 'notes' : 'users';
+  const [tab, setTab] = useState<'users' | 'notes'>(params.get('tab') === 'notes' ? 'notes' : 'users');
+
+  function choose(next: 'users' | 'notes') {
+    setTab(next);
+    const url = next === 'notes' ? '/settings?tab=notes' : '/settings';
+    window.history.replaceState(null, '', url);
+  }
 
   if (session && session.role !== 'admin') {
     return <AppShell title="Cài đặt"><p className="page-body">Bạn không có quyền xem trang này.</p></AppShell>;
@@ -24,8 +30,8 @@ function SettingsScreen() {
     <AppShell title="Cài đặt" description="Người dùng, khóa truy cập và ghi chú vận hành.">
       <div className="page-body">
         <div className="tabs">
-          <Link className={`tab ${tab === 'users' ? 'is-active' : ''}`} href="/settings?tab=users">Người dùng</Link>
-          <Link className={`tab ${tab === 'notes' ? 'is-active' : ''}`} href="/settings?tab=notes">Ghi chú hệ thống</Link>
+          <button className={`tabs__item ${tab === 'users' ? 'is-active' : ''}`} type="button" onClick={() => choose('users')}>Người dùng</button>
+          <button className={`tabs__item ${tab === 'notes' ? 'is-active' : ''}`} type="button" onClick={() => choose('notes')}>Ghi chú hệ thống</button>
         </div>
         {tab === 'notes' ? (
           <div className="card card__body">

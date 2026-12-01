@@ -20,6 +20,7 @@ import { DoNotContactDto } from './dto/do-not-contact.dto';
 import { LogMessageDto } from './dto/log-message.dto';
 import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
+import { hasUsableChannel } from './contact-presence';
 import { firstContactLimit, isFirstContactChannel } from './first-contact';
 import { CommercialDocumentRecord } from './schemas/commercial.schema';
 import { CrawlHistory } from './schemas/crawl-history.schema';
@@ -387,20 +388,18 @@ export class LeadsService {
   }
 
   async missingContact(actor: Actor, missing = 'any') {
-    const wantWhatsapp = missing === 'any' || missing === 'whatsapp';
-    const wantInstagram = missing === 'any' || missing === 'instagram';
-    if (!wantWhatsapp && !wantInstagram) throw new BadRequestException('missing must be any, whatsapp, or instagram');
-    const gaps: Record<string, unknown>[] = [];
-    if (wantWhatsapp) gaps.push({ whatsappE164: { $exists: false } }, { whatsappE164: null }, { whatsappE164: '' });
-    if (wantInstagram) gaps.push({ instagramHandle: { $exists: false } }, { instagramHandle: null }, { instagramHandle: '' });
-    const leads = await this.leadModel.find({
-      status: { $in: ['new', 'qualified'] },
-      $or: gaps,
-    }).sort({ createdAt: -1 }).limit(500).exec();
-    return leads.map((lead) => ({
+    if (!['any', 'whatsapp', 'instagram'].includes(missing)) {
+      throw new BadRequestException('missing must be any, whatsapp, or instagram');
+    }
+    const leads = await this.leadModel.find().sort({ businessName: 1 }).exec();
+    return leads.filter((lead) => {
+      if (missing === 'whatsapp') return !lead.whatsapp?.trim() && !lead.whatsappE164?.trim();
+      if (missing === 'instagram') return !lead.instagramUrl?.trim() && !lead.instagramHandle?.trim();
+      return !hasUsableChannel(lead);
+    }).map((lead) => ({
       ...this.present(lead, actor),
-      missingWhatsapp: !lead.whatsappE164,
-      missingInstagram: !lead.instagramHandle,
+      missingWhatsapp: !lead.whatsapp?.trim() && !lead.whatsappE164?.trim(),
+      missingInstagram: !lead.instagramUrl?.trim() && !lead.instagramHandle?.trim(),
     }));
   }
 

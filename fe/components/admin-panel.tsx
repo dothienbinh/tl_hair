@@ -6,6 +6,7 @@ import { ApiError, createApiKey, createUser, getApiKeys, getUsers, resetUserPass
 import { scopeLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
+import { LoadingPanel } from './ui';
 
 const ROLES = [
   { id: 'admin', label: 'Quản trị' },
@@ -40,6 +41,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [role, setRole] = useState('lead_finder');
   const [scopes, setScopes] = useState<string[]>(ROLE_SCOPES.lead_finder);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     const [nextUsers, nextKeys] = await Promise.all([getUsers(), getApiKeys()]);
@@ -48,7 +50,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
   }, []);
 
   useEffect(() => {
-    void load().catch(() => setNotice('Không tải được cài đặt.'));
+    void load().catch(() => setNotice('Không tải được cài đặt.')).finally(() => setLoading(false));
   }, [load]);
 
   useEffect(() => {
@@ -130,6 +132,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
           <code style={{ wordBreak: 'break-all' }}>{freshKey}</code>
         </div>
       )}
+      {loading ? <LoadingPanel /> : <>
       <section className="card">
         <div className="card__header">
           <h2 className="card__title">Người dùng</h2>
@@ -184,6 +187,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
           </table>
         </div>
       </section>
+      </>}
       {inviteOpen && (
         <div className="overlay" style={{ display: 'grid', placeItems: 'center', padding: 24 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setInviteOpen(false); }}>
           <form className="card dialog" onSubmit={(event) => void invite(event)}>

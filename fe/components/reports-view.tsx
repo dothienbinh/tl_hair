@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, getReport, type Report } from '../lib/api';
 import { dayKey, formatNumber, formatPercent, LEAD_STATUSES, shiftDayKey, sourceLabel, statusLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
+import { LoadingPanel } from './ui';
 
 type Range = '7' | '30' | 'month';
 
@@ -50,6 +51,7 @@ export function ReportsView() {
     >
       <div className="page-body">
         {error && <p className="text-danger">{error}</p>}
+        {!report && !error ? <LoadingPanel /> : report && <>
         <section className="grid-4">
           <article className="card stat">
             <div className="stat__label"><span className="stat__icon"><Users size={16} /></span>Tổng khách</div>
@@ -102,6 +104,7 @@ export function ReportsView() {
             </div>
           </section>
         </div>
+        </>}
       </div>
     </AppShell>
   );

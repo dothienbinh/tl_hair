@@ -138,7 +138,123 @@ export function formatClock(value?: string) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: APP_TZ }).format(date);
+  const parts = zonedParts(date);
+  return `${parts.day}/${parts.month}, ${parts.hour}:${parts.minute}`;
+}
+
+const regionNames = new Intl.DisplayNames(['vi'], { type: 'region' });
+
+export function countryName(value?: string) {
+  const raw = value?.trim();
+  if (!raw) return '';
+  if (!/^[A-Za-z]{2}$/.test(raw)) return raw;
+  if (raw.toUpperCase() === 'US') return 'Mỹ';
+  try {
+    return regionNames.of(raw.toUpperCase()) || raw;
+  } catch {
+    return raw;
+  }
+}
+
+const categoryLabels: Record<string, string> = {
+  'hair extension technician': 'Thợ nối tóc',
+  'hair extensions technician': 'Thợ nối tóc',
+  'hair extension service': 'Dịch vụ nối tóc',
+  'hair extensions': 'Nối tóc',
+  'hair salon': 'Salon tóc',
+  hairdresser: 'Thợ làm tóc',
+  'hair stylist': 'Nhà tạo mẫu tóc',
+  'barber shop': 'Tiệm cắt tóc',
+  barber: 'Thợ cắt tóc',
+  'beauty salon': 'Salon làm đẹp',
+  'nail salon': 'Tiệm nail',
+  'wig shop': 'Cửa hàng tóc giả',
+  'beauty supply store': 'Cửa hàng phụ kiện làm đẹp',
+  'cosmetics store': 'Cửa hàng mỹ phẩm',
+  'makeup artist': 'Chuyên viên trang điểm',
+  spa: 'Spa',
+  'massage therapist': 'Kỹ thuật viên massage',
+  vendor: 'Nhà cung cấp',
+  beauty_supply: 'Cửa hàng phụ kiện',
+  salon: 'Salon',
+  other: 'Khác',
+};
+
+export function categoryLabel(value?: string) {
+  const raw = value?.trim();
+  if (!raw) return '';
+  return categoryLabels[raw.toLowerCase()] ?? raw;
+}
+
+export function leadSubtitle(lead: { type?: string; customerType?: string; city?: string; country?: string; countryCode?: string }) {
+  const kind = lead.type?.trim() ? categoryLabel(lead.type) : categoryLabel(lead.customerType);
+  const place = [lead.city?.trim(), countryName(lead.countryCode || lead.country)].filter(Boolean).join(', ');
+  return [kind, place].filter(Boolean).join(' · ');
+}
+
+export function displayAddress(lead: { street?: string; address?: string; city?: string; state?: string; country?: string; countryCode?: string }) {
+  const address = lead.address?.trim();
+  const street = lead.street?.trim();
+  if (address) {
+    if (street && !address.toLowerCase().includes(street.toLowerCase())) return `${street}, ${address}`;
+    return address;
+  }
+  return [street, lead.city, lead.state, countryName(lead.countryCode || lead.country)].filter((part) => part?.trim()).join(', ');
+}
+
+/** Known English import notes, translated for display. The stored note is left as-is. */
+export function displayNote(value?: string) {
+  const text = value?.trim() ?? '';
+  if (!text) return '';
+  const imported = /^Imported from ([^,;]+?),\s*Excel row (\d+)\s*;\s*previous outreach before tool\.?$/i.exec(text);
+  if (imported) return `Nhập từ ${imported[1].trim()}, dòng ${imported[2]} trong Excel; đã liên hệ trước khi dùng công cụ.`;
+  const fileOnly = /^Imported from ([^,;]+?)\.?$/i.exec(text);
+  if (fileOnly) return `Nhập từ ${fileOnly[1].trim()}.`;
+  return text;
+}
+
+export function leadSeenAt(lead: { createdAt?: string; importedAt?: string; firstSeenAt?: string; _id?: string }) {
+  if (lead.createdAt) return lead.createdAt;
+  if (lead.importedAt) return lead.importedAt;
+  if (lead.firstSeenAt) return lead.firstSeenAt;
+  if (lead._id && /^[a-f0-9]{24}$/i.test(lead._id)) {
+    return new Date(parseInt(lead._id.slice(0, 8), 16) * 1000).toISOString();
+  }
+  return undefined;
+}
+
+export function maskDmy(raw: string) {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+export function isoToDmy(isoDay: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+}
+
+export function dmyToIso(value: string) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+  if (!match) return '';
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+function zonedParts(date: Date) {
+  return Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: APP_TZ,
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date).map(({ type, value }) => [type, value])) as { day: string; month: string; hour: string; minute: string };
 }
 
 export function formatDay(value?: string) {

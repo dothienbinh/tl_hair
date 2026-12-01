@@ -9,6 +9,7 @@ import { Lead } from '../leads/schemas/lead.schema';
 import { MessageLog } from '../leads/schemas/message-log.schema';
 import { StatusEvent } from '../leads/schemas/status-event.schema';
 import { buildReport } from './report';
+import { leadSeenAtExpression } from './seen-at';
 
 @Injectable()
 export class ReportsService {
@@ -28,10 +29,11 @@ export class ReportsService {
     const today = zonedDayRange();
     const [leadsByDay, statusCounts, messagesSent, replies, overdueFollowUps, mediaPosted, importsByDay, revenue, close] = await Promise.all([
       this.leads.aggregate([
-        { $match: { createdAt: { $gte: range.start, $lt: range.end } } },
+        { $addFields: { seenAt: leadSeenAtExpression() } },
+        { $match: { seenAt: { $gte: range.start, $lt: range.end } } },
         { $group: {
           _id: {
-            date: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone } },
+            date: { $dateToString: { format: '%Y-%m-%d', date: '$seenAt', timezone } },
             source: { $ifNull: ['$source', 'manual'] },
             country: { $ifNull: ['$country', 'unknown'] },
           },

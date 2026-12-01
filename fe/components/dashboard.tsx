@@ -4,8 +4,9 @@ import { ArrowRight, Bell, ChevronRight, MessageSquareReply, Trophy, UserPlus } 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { getFollowUpsDue, getLeads, type Lead } from '../lib/api';
-import { formatNumber, initials, isThisWeek, LEAD_STATUSES, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
+import { countryName, formatNumber, initials, isThisWeek, leadSeenAt, LEAD_STATUSES, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
+import { LoadingPanel } from './ui';
 
 const funnelStatuses = LEAD_STATUSES.filter((status) => status !== 'archived');
 
@@ -14,6 +15,7 @@ export function Dashboard() {
   const [overdue, setOverdue] = useState<Lead[]>([]);
   const [today, setToday] = useState<Lead[]>([]);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([getLeads(), getFollowUpsDue()])
@@ -22,21 +24,25 @@ export function Dashboard() {
         setOverdue(due.overdue);
         setToday(due.today);
       })
-      .catch(() => setError('Không tải được số liệu.'));
+      .catch(() => setError('Không tải được số liệu.'))
+      .finally(() => setLoading(false));
   }, []);
 
   const counts = useMemo(() => Object.fromEntries(funnelStatuses.map((status) => [status, leads.filter((lead) => lead.status === status).length])), [leads]);
-  const weekLeads = leads.filter((lead) => isThisWeek(lead.createdAt));
+  const weekLeads = leads.filter((lead) => isThisWeek(leadSeenAt(lead)));
   const present = funnelStatuses.filter((status) => (counts[status] ?? 0) > 0);
   const missing = funnelStatuses.filter((status) => (counts[status] ?? 0) === 0);
   const total = funnelStatuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
   const tasks = [...overdue, ...today];
   const weekSource = topSource(weekLeads);
+  const replyBase = ['contacted', 'replied', 'interested', 'quoted', 'sample', 'won'].reduce((sum, status) => sum + (counts[status] ?? 0), 0);
+  const replyPct = replyBase ? Math.round(((counts.replied ?? 0) / replyBase) * 100) : 0;
 
   return (
     <AppShell title="Tổng quan">
       <div className="page-body">
         {error && <p className="text-danger" style={{ marginBottom: 12 }}>{error}</p>}
+        {loading ? <LoadingPanel /> : <>
         <section className="grid-4">
           <article className="card stat">
             <div className="stat__label"><span className="stat__icon"><UserPlus size={16} /></span>Khách mới tuần này</div>
@@ -51,7 +57,7 @@ export function Dashboard() {
           <article className="card stat">
             <div className="stat__label"><span className="stat__icon"><MessageSquareReply size={16} /></span>Đã phản hồi</div>
             <div className="stat__value">{formatNumber(counts.replied ?? 0)}</div>
-            {(counts.contacted ?? 0) > 0 && <div className="stat__hint">Trên {formatNumber(counts.contacted ?? 0)} khách đã liên hệ</div>}
+            {replyBase > 0 && <div className={`stat__hint ${replyPct === 0 ? 'stat__hint--zero' : ''}`}>{replyPct}% trong {formatNumber(replyBase)} khách đã liên hệ</div>}
           </article>
           <article className="card stat">
             <div className="stat__label"><span className="stat__icon"><Trophy size={16} /></span>Thành công</div>
@@ -95,7 +101,7 @@ export function Dashboard() {
             <ul className="list">
               {tasks.map((lead) => {
                 const due = relativeFollowUp(lead.nextFollowUpAt);
-                const place = [lead.city, lead.country].filter(Boolean).join(', ');
+                const place = [lead.city, countryName(lead.countryCode || lead.country)].filter(Boolean).join(', ');
                 return (
                   <li key={lead._id}>
                     <Link className="list__item" href={`/leads/${lead._id}`}>
@@ -114,6 +120,7 @@ export function Dashboard() {
             </ul>
           ) : <p className="card__body muted">Không có việc cần làm hôm nay.</p>}
         </section>
+      </>}
       </div>
     </AppShell>
   );

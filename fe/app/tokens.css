@@ -18,6 +18,7 @@
   --text-muted: #5F6368;        /* 6.0:1 on white */
   --text-subtle: #80858B;       /* 3.9:1 – chỉ dùng cho chữ ≥ 12px phụ, icon */
   --primary: var(--brand-teal);
+  --accent: var(--brand-teal);
   --primary-contrast: #FFFFFF;
   --focus: #2E6B6B;
 

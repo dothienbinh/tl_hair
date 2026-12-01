@@ -2,7 +2,7 @@
 
 import { CheckCircle2, Download, Film, Link2, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { deleteAsset, getAssets, markAssetPosted, type AssetFolderYear, type StoredAsset, uploadAsset } from '../lib/api';
+import { deleteAsset, getAssets, markAssetPosted, mediaSrc, type AssetFolderYear, type StoredAsset, uploadAsset } from '../lib/api';
 import { formatDay } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
@@ -106,7 +106,8 @@ export function AssetLibrary() {
   async function copyUrl(asset: StoredAsset) {
     setMenuKey(null);
     try {
-      await navigator.clipboard.writeText(asset.url);
+      const path = mediaSrc(asset.url);
+      await navigator.clipboard.writeText(path.startsWith('/') ? `${window.location.origin}${path}` : path);
       setNotice('Đã sao chép liên kết.');
     } catch {
       setNotice('Không sao chép được liên kết.');
@@ -116,7 +117,7 @@ export function AssetLibrary() {
   function download(asset: StoredAsset) {
     setMenuKey(null);
     const link = document.createElement('a');
-    link.href = asset.url;
+    link.href = mediaSrc(asset.url);
     link.download = asset.originalName || asset.filename;
     link.target = '_blank';
     link.rel = 'noreferrer';
@@ -182,9 +183,7 @@ export function AssetLibrary() {
               return (
                 <article className="card media-card" key={key} style={{ position: 'relative' }}>
                   <div className="media-card__thumb" style={asset.kind === 'image' ? undefined : { background: '#D5E0DD' }}>
-                    {asset.kind === 'image'
-                      ? <img src={asset.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      : <span className="media-card__ph"><Film size={36} /></span>}
+                    <MediaThumb asset={asset} />
                     <span className={asset.posted ? 'badge badge--won' : 'badge badge--plain badge--plain-white'}>{asset.posted ? 'Đã đăng' : 'Chưa đăng'}</span>
                     <button className="btn btn--icon btn--sm btn--secondary" type="button" title="Thao tác" aria-label="Thao tác" onClick={() => setMenuKey(menuKey === key ? null : key)}><MoreHorizontal size={16} /></button>
                   </div>
@@ -226,6 +225,12 @@ export function AssetLibrary() {
       )}
     </AppShell>
   );
+}
+
+function MediaThumb({ asset }: { asset: StoredAsset }) {
+  const [failed, setFailed] = useState(false);
+  if (asset.kind !== 'image' || failed) return <span className="media-card__ph"><Film size={36} /></span>;
+  return <img src={mediaSrc(asset.url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setFailed(true)} />;
 }
 
 function formatSize(size: number) {

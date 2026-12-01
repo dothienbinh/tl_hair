@@ -1,11 +1,12 @@
 'use client';
 
-import { Globe, Map, MapPin, Maximize2, MessageCircle, PenLine, Phone, RefreshCw, Send, Table2, X } from 'lucide-react';
+import { Globe, Mail, Map, MapPin, Maximize2, MessageCircle, PenLine, Phone, RefreshCw, Send, Table2, X } from 'lucide-react';
 import { IgIcon } from './ig-icon';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { getLead, getLeadMessages, getStatusHistory, updateLeadStatus, type Lead, type LeadMessage, type StatusEvent } from '../lib/api';
-import { formatClock, formatDay, initials, relativeFollowUp, sourceLabel, statusChoices, statusLabel } from '../lib/presentation';
+import { channelLinks, type ChannelLink } from '../lib/channels';
+import { displayAddress, displayNote, formatClock, formatDay, initials, leadSubtitle, relativeFollowUp, sourceLabel, statusChoices, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 
 export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: () => void; onUpdated: (lead: Lead) => void }) {
@@ -64,8 +65,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
   }
 
   const when = relativeFollowUp(lead?.nextFollowUpAt);
-  const place = [lead?.city, lead?.countryCode || lead?.country].filter(Boolean).join(', ');
-  const address = [lead?.street, lead?.address, lead?.city, lead?.country].filter(Boolean).join(', ');
+  const address = lead ? displayAddress(lead) : '';
   const mapHref = lead?.googleMapsUrl || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : '');
 
   return (
@@ -75,7 +75,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
         <div className="drawer__header">
           <div style={{ flex: 1, minWidth: 0 }}>
             <h2 className="drawer__title">{lead?.businessName ?? 'Đang tải…'}</h2>
-            <div className="muted text-sm">{[lead?.type, place].filter(Boolean).join(' · ')}</div>
+            <div className="muted text-sm">{lead ? leadSubtitle(lead) : ''}</div>
           </div>
           <Link className="btn btn--ghost btn--icon btn--sm" href={`/leads/${encodeURIComponent(id)}`} title="Mở trang đầy đủ"><Maximize2 size={16} /></Link>
           <button className="btn btn--ghost btn--icon btn--sm" type="button" title="Đóng" onClick={onClose}><X size={16} /></button>
@@ -117,7 +117,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
                         <span className={`tl-icon ${event.message.direction === 'inbound' || event.message.direction === 'reply' ? 'tl-icon--in' : 'tl-icon--out'}`}><Send size={14} /></span>
                         <div className="tl-body">
                           <div className="tl-head"><b>{event.message.actorLabel || 'Nhân viên'}</b> {event.message.direction === 'inbound' || event.message.direction === 'reply' ? 'nhận tin' : 'đã nhắn'} qua {channelLabel(event.message.channel)}<span className="tl-time">{formatClock(event.message.occurredAt)}</span></div>
-                          {(event.message.summary || event.message.body) && <div className={`bubble ${event.message.direction === 'inbound' || event.message.direction === 'reply' ? 'bubble--in' : ''}`}>{event.message.summary || event.message.body}</div>}
+                          {(event.message.summary || event.message.body) && <div className={`bubble ${event.message.direction === 'inbound' || event.message.direction === 'reply' ? 'bubble--in' : ''}`}>{displayNote(event.message.summary || event.message.body)}</div>}
                         </div>
                       </li>
                     ) : event.status ? (
@@ -150,23 +150,22 @@ function ContactBlock({ lead }: { lead: Lead }) {
     <div>
       <h3 className="section-title">Liên hệ</h3>
       <div className="contact-actions">
-        {links.map((item) => <a className="contact-btn" href={item.href} key={item.label} target={item.href.startsWith('tel:') ? undefined : '_blank'} rel="noreferrer">{item.icon}{item.label}</a>)}
+        {links.map((item) => <a className="contact-btn" href={item.href} key={item.key} target={item.href.startsWith('http') ? '_blank' : undefined} rel="noreferrer">{item.icon}{item.label}</a>)}
       </div>
     </div>
   );
 }
 
+function channelIcon(key: ChannelLink['key']) {
+  if (key === 'whatsapp') return <MessageCircle size={16} />;
+  if (key === 'instagram') return <IgIcon size={16} />;
+  if (key === 'phone') return <Phone size={16} />;
+  if (key === 'email') return <Mail size={16} />;
+  return <Globe size={16} />;
+}
+
 export function contactLinks(lead: Lead) {
-  const links: { label: string; href: string; icon: ReactNode }[] = [];
-  const whatsapp = whatsappHref(lead);
-  const instagram = instagramHref(lead);
-  const phone = phoneHref(lead);
-  const website = withProtocol(lead.website);
-  if (whatsapp) links.push({ label: 'WhatsApp', href: whatsapp, icon: <MessageCircle size={16} /> });
-  if (instagram) links.push({ label: 'Instagram', href: instagram, icon: <IgIcon size={16} /> });
-  if (phone) links.push({ label: 'Gọi', href: phone, icon: <Phone size={16} /> });
-  if (website) links.push({ label: 'Website', href: website, icon: <Globe size={16} /> });
-  return links;
+  return channelLinks(lead).map((item) => ({ ...item, icon: channelIcon(item.key) }));
 }
 
 export function SourceText({ source }: { source?: string }) {
@@ -183,35 +182,3 @@ function channelLabel(channel?: string) {
   return 'WhatsApp';
 }
 
-function withProtocol(value?: string) {
-  if (!value?.trim()) return '';
-  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
-}
-
-function digits(value: string) {
-  return value.replace(/\D/g, '');
-}
-
-function phoneHref(lead: Lead) {
-  if (!lead.phone?.trim()) return '';
-  const callingCode = digits(lead.callingCode ?? '');
-  const phoneNumber = digits(lead.phone);
-  const full = callingCode && phoneNumber.startsWith(callingCode) ? phoneNumber : `${callingCode}${phoneNumber.replace(/^0+/, '')}`;
-  const international = lead.phone.trim().startsWith('+') ? `+${phoneNumber}` : `+${full}`;
-  return `tel:${international}`;
-}
-
-function whatsappHref(lead: Lead) {
-  if (lead.whatsapp?.trim()) {
-    if (/^(https?:\/\/|wa\.me\/)/i.test(lead.whatsapp)) return withProtocol(lead.whatsapp);
-    return `https://wa.me/${digits(`${lead.callingCode ?? ''}${lead.whatsapp}`)}`;
-  }
-  return '';
-}
-
-function instagramHref(lead: Lead) {
-  const value = (lead.instagramUrl || lead.instagramHandle || '').trim();
-  if (!value) return '';
-  if (/^https?:\/\//i.test(value) || value.includes('instagram.com')) return withProtocol(value);
-  return `https://instagram.com/${value.replace(/^@/, '')}`;
-}

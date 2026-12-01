@@ -1,16 +1,17 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Globe, MessageCircle, Phone, Plus, RefreshCw, Search, Upload, UserRoundPlus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Globe, Mail, MessageCircle, Phone, Plus, RefreshCw, Search, Upload, UserRoundPlus } from 'lucide-react';
 import { IgIcon } from './ig-icon';
 import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ApiError, createLead, getAssignees, getLeads, getMissingContacts, updateLeadStatus, type Assignee, type Lead } from '../lib/api';
-import { LEAD_STATUSES, isOpenLead, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
+import { ApiError, createLead, getAssignees, getLeads, updateLeadStatus, type Assignee, type Lead } from '../lib/api';
+import { lacksUsableContact } from '../lib/channels';
+import { LEAD_STATUSES, countryName, isOpenLead, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { ImportHistory } from './import-history';
 import { LeadDrawer, SourceText, contactLinks } from './lead-drawer';
-import { Toast } from './ui';
+import { LoadingPanel, Toast } from './ui';
 
 type Chip = 'all' | 'unassigned' | 'due' | 'missing' | 'mine';
 
@@ -29,7 +30,7 @@ export function LeadsBoard() {
   const canCreate = session?.role === 'admin' || session?.role === 'lead_finder';
   const isAdmin = session?.role === 'admin';
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [missingIds, setMissingIds] = useState<Set<string> | null>(null);
+  const [loading, setLoading] = useState(true);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState(readStatus(params.get('status')));
@@ -54,16 +55,15 @@ export function LeadsBoard() {
       setError('');
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Không tải được danh sách khách.');
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
-    if (session && session.role !== 'viewer' && session.role !== 'reporter') {
-      void getMissingContacts().then((rows) => setMissingIds(new Set(rows.map((row) => row._id)))).catch(() => setMissingIds(null));
-    }
     if (canUpdate) void getAssignees().then(setAssignees).catch(() => setAssignees([]));
-  }, [load, canUpdate, session]);
+  }, [load, canUpdate]);
 
   useEffect(() => {
     if (params.get('tab') === 'imports' && isAdmin) setTab('imports');
@@ -86,17 +86,17 @@ export function LeadsBoard() {
     all: narrowed.length,
     unassigned: narrowed.filter((lead) => !lead.assignedTo).length,
     due: narrowed.filter((lead) => needsAttention(lead)).length,
-    missing: narrowed.filter((lead) => (missingIds ? missingIds.has(lead._id) : lacksContact(lead))).length,
+    missing: narrowed.filter((lead) => lacksUsableContact(lead)).length,
     mine: narrowed.filter((lead) => lead.assignedTo === session?.id).length,
-  }), [narrowed, missingIds, session?.id]);
+  }), [narrowed, session?.id]);
 
   const filtered = useMemo(() => narrowed.filter((lead) => {
     if (chip === 'unassigned') return !lead.assignedTo;
     if (chip === 'mine') return lead.assignedTo === session?.id;
     if (chip === 'due') return needsAttention(lead);
-    if (chip === 'missing') return missingIds ? missingIds.has(lead._id) : lacksContact(lead);
+    if (chip === 'missing') return lacksUsableContact(lead);
     return true;
-  }), [narrowed, chip, session?.id, missingIds]);
+  }), [narrowed, chip, session?.id]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -188,7 +188,7 @@ export function LeadsBoard() {
         <Toast message={notice} onClose={() => setNotice('')} />
         {isAdmin && (
           <div className="tabs">
-            <button className={`tab ${tab === 'customers' ? 'is-active' : ''}`} type="button" onClick={() => { setTab('customers'); remember(chip, 'customers'); }}>Danh sách <span className="tab__count">{leads.length}</span></button>
+            <button className={`tab ${tab === 'customers' ? 'is-active' : ''}`} type="button" onClick={() => { setTab('customers'); remember(chip, 'customers'); }}>Danh sách {!loading && <span className="tab__count">{leads.length}</span>}</button>
             <button className={`tab ${tab === 'imports' ? 'is-active' : ''}`} type="button" onClick={() => { setTab('imports'); remember(chip, 'imports'); }}>Lịch sử nhập</button>
           </div>
         )}
@@ -207,14 +207,14 @@ export function LeadsBoard() {
               </select>
               <select className="select select--auto" aria-label="Thị trường" value={country} onChange={(event) => { setCountry(event.target.value); setPage(1); }}>
                 <option value="all">Thị trường</option>
-                {countries.map((item) => <option value={item} key={item}>{item}</option>)}
+                {countries.map((item) => <option value={item} key={item}>{countryName(item)}</option>)}
               </select>
             </div>
             <div className="toolbar toolbar--chips">
               <div className="chips">
                 {chips.map((item) => (
                   <button className={`chip ${chip === item.id ? 'is-active' : ''}`} type="button" key={item.id} onClick={() => { setChip(item.id); setPage(1); setSelected([]); remember(item.id, tab); }}>
-                    {item.label} <span className="chip__count">{counts[item.id]}</span>
+                    {item.label} {!loading && <span className="chip__count">{counts[item.id]}</span>}
                   </button>
                 ))}
               </div>
@@ -234,7 +234,7 @@ export function LeadsBoard() {
                 <button className="btn btn--ghost btn--sm" type="button" onClick={() => setSelected([])}>Bỏ chọn</button>
               </div>
             )}
-            {error ? <p className="empty">{error}</p> : pageLeads.length ? (
+            {loading ? <LoadingPanel /> : error ? <p className="empty">{error}</p> : pageLeads.length ? (
               <div className="table-wrap">
                 <table className="table">
                   <thead>
@@ -252,7 +252,7 @@ export function LeadsBoard() {
                   <tbody>
                     {pageLeads.map((lead) => {
                       const when = relativeFollowUp(lead.nextFollowUpAt);
-                      const place = [lead.city, lead.countryCode || lead.country].filter(Boolean).join(', ');
+                      const place = [lead.city, countryName(lead.countryCode || lead.country)].filter(Boolean).join(', ');
                       return (
                         <tr key={lead._id} className={`${selected.includes(lead._id) ? 'is-selected' : ''} ${openId === lead._id ? 'is-open' : ''}`} onClick={() => setOpenId(lead._id)}>
                           <td onClick={(event) => event.stopPropagation()}>
@@ -310,6 +310,7 @@ function ContactDots({ lead }: { lead: Lead }) {
   if (present.has('WhatsApp')) items.push({ key: 'wa', title: 'WhatsApp', icon: <MessageCircle size={14} /> });
   if (present.has('Instagram')) items.push({ key: 'ig', title: 'Instagram', icon: <IgIcon size={14} /> });
   if (present.has('Gọi')) items.push({ key: 'tel', title: 'Điện thoại', icon: <Phone size={14} /> });
+  if (present.has('Email')) items.push({ key: 'mail', title: 'Email', icon: <Mail size={14} /> });
   if (present.has('Website')) items.push({ key: 'web', title: 'Website', icon: <Globe size={14} /> });
   if (!items.length) return null;
   return <span className="contacts">{items.map((item) => <span className="contact-dot" title={item.title} key={item.key}>{item.icon}</span>)}</span>;
@@ -334,6 +335,3 @@ function needsAttention(lead: Lead) {
   return when.tone === 'overdue' || when.tone === 'today';
 }
 
-function lacksContact(lead: Lead) {
-  return (lead.status === 'new' || lead.status === 'qualified') && (!lead.whatsapp?.trim() || !(lead.instagramUrl?.trim() || lead.instagramHandle?.trim()));
-}

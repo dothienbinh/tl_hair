@@ -23,10 +23,18 @@ import {
   type StatusEvent,
 } from '../lib/api';
 import {
+  categoryLabel,
   dayKey,
+  countryName,
+  displayAddress,
+  displayNote,
+  dmyToIso,
   formatClock,
   formatMoney,
   fromLocalInput,
+  isoToDmy,
+  leadSubtitle,
+  maskDmy,
   relativeFollowUp,
   sourceLabel,
   statusChoices,
@@ -35,13 +43,6 @@ import {
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { contactLinks } from './lead-drawer';
-
-const typeLabels: Record<string, string> = {
-  vendor: 'Nhà cung cấp',
-  beauty_supply: 'Cửa hàng phụ kiện',
-  salon: 'Salon',
-  other: 'Khác',
-};
 
 type Tab = 'activity' | 'commercial' | 'info';
 type NoteKind = 'outbound' | 'inbound' | 'note';
@@ -102,11 +103,10 @@ export function LeadDetail({ id }: { id: string }) {
     );
   }
 
-  const place = [lead.city, lead.country].filter(Boolean).join(', ');
-  const kindLabel = customerKind(lead);
-  const meta = [kindLabel, place].filter(Boolean).join(' · ');
+  const meta = leadSubtitle(lead);
   const follow = relativeFollowUp(lead.nextFollowUpAt);
-  const address = addressLine(lead);
+  const address = displayAddress(lead);
+  const followUpDay = lead.nextFollowUpAt ? isoToDmy(dayKey(new Date(lead.nextFollowUpAt))) : '';
   const mapHref = lead.googleMapsUrl || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : '');
   const links = contactLinks(lead);
 
@@ -198,9 +198,9 @@ export function LeadDetail({ id }: { id: string }) {
       heading={(
         <>
           <nav className="breadcrumb"><Link href="/leads">Khách hàng</Link><ChevronRight size={14} /><span>{lead.businessName}</span></nav>
-          <div className="row" style={{ width: '100%' }}>
+          <div className="page-heading">
             <h1 className="page-title">{lead.businessName}</h1>
-            {meta && <span className="muted">{meta}</span>}
+            {meta && <p className="page-subtitle">{meta}</p>}
           </div>
         </>
       )}
@@ -230,21 +230,19 @@ export function LeadDetail({ id }: { id: string }) {
               <div className="field">
                 <span className="field__label">Ngày nhắc lại</span>
                 {canSell ? (
-                  <input
-                    className="input"
-                    type="date"
-                    value={lead.nextFollowUpAt ? dayKey(new Date(lead.nextFollowUpAt)) : ''}
-                    style={follow.tone === 'overdue' ? { borderColor: 'var(--danger)' } : follow.tone === 'today' ? { borderColor: 'var(--warning)' } : undefined}
-                    onChange={(event) => void saveFollowUp(event.target.value)}
+                  <FollowUpDate
+                    value={followUpDay}
+                    tone={follow.tone}
+                    onCommit={(isoDay) => void saveFollowUp(isoDay)}
                   />
-                ) : <span>{lead.nextFollowUpAt ? dayKey(new Date(lead.nextFollowUpAt)).split('-').reverse().join('/') : '—'}</span>}
+                ) : <span>{followUpDay || '—'}</span>}
                 {follow.tone !== 'none' && <span className={`text-xs ${follow.tone === 'overdue' ? 'text-danger' : 'muted'}`} style={follow.tone === 'today' ? { color: 'var(--warning)' } : undefined}>{follow.label}</span>}
               </div>
               {links.length > 0 && (
                 <div>
                   <h3 className="section-title">Liên hệ</h3>
                   <div className="contact-actions">
-                    {links.map((item) => <a className="contact-btn" href={item.href} key={item.label} target={item.href.startsWith('tel:') ? undefined : '_blank'} rel="noreferrer">{item.icon}{item.label}</a>)}
+                    {links.map((item) => <a className="contact-btn" href={item.href} key={item.key} target={item.href.startsWith('http') ? '_blank' : undefined} rel="noreferrer">{item.icon}{item.label}</a>)}
                   </div>
                 </div>
               )}
@@ -259,9 +257,9 @@ export function LeadDetail({ id }: { id: string }) {
           </aside>
           <section className="card">
             <div className="tabs" style={{ padding: '0 24px' }}>
-              <button className={`tab ${tab === 'activity' ? 'is-active' : ''}`} type="button" onClick={() => setTab('activity')}>Hoạt động</button>
-              <button className={`tab ${tab === 'commercial' ? 'is-active' : ''}`} type="button" onClick={() => setTab('commercial')}>Báo giá & đơn</button>
-              <button className={`tab ${tab === 'info' ? 'is-active' : ''}`} type="button" onClick={() => setTab('info')}>Thông tin</button>
+              <button className={`tabs__item ${tab === 'activity' ? 'is-active' : ''}`} type="button" onClick={() => setTab('activity')}>Hoạt động</button>
+              <button className={`tabs__item ${tab === 'commercial' ? 'is-active' : ''}`} type="button" onClick={() => setTab('commercial')}>Báo giá & đơn</button>
+              <button className={`tabs__item ${tab === 'info' ? 'is-active' : ''}`} type="button" onClick={() => setTab('info')}>Thông tin</button>
             </div>
             <div className="card__body" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               {tab === 'activity' && (
@@ -391,8 +389,8 @@ function DocList({ title, rows }: { title: string; rows: CommercialDoc[] }) {
 
 function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; isAdmin: boolean; canSell: boolean; onLead: (lead: Lead) => void; onError: (message: string) => void }) {
   const facts = [
-    ['Loại khách', customerKind(lead)],
-    ['Quốc gia', lead.country],
+    ['Loại khách', lead.type?.trim() ? categoryLabel(lead.type) : categoryLabel(lead.customerType)],
+    ['Quốc gia', countryName(lead.countryCode || lead.country)],
     ['Thành phố', lead.city],
     ['Điểm đánh giá', lead.rating != null ? String(lead.rating) : ''],
     ['Số đánh giá', lead.reviewCount != null ? String(lead.reviewCount) : ''],
@@ -403,7 +401,6 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
     ['Lý do không thành', lead.lostReason],
     ['Nguồn', lead.source ? sourceLabel(lead.source) : ''],
   ].filter(([, value]) => value);
-  if (isAdmin && lead.placeId) facts.push(['Mã Google', lead.placeId]);
 
   async function toggleDnc() {
     const next = !lead.doNotContact;
@@ -424,6 +421,12 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
           <span>{value}</span>
         </div>
       ))}
+      {isAdmin && lead.placeId && (
+        <details className="tech-details">
+          <summary>Chi tiết kỹ thuật</summary>
+          <div className="row" style={{ marginTop: 8 }}><span style={{ width: 140 }}>Mã Google</span><span>{lead.placeId}</span></div>
+        </details>
+      )}
       {lead.doNotContact && <p>Không liên hệ{lead.doNotContactReason ? `: ${lead.doNotContactReason}` : ''}.</p>}
       {canSell && <button className="btn btn--secondary btn--sm" type="button" onClick={() => void toggleDnc()}>{lead.doNotContact ? 'Bỏ đánh dấu không liên hệ' : 'Đánh dấu không liên hệ'}</button>}
       {lead.website && <a className="link text-sm" href={withProtocol(lead.website)} target="_blank" rel="noreferrer"><Globe size={14} />Mở website</a>}
@@ -443,7 +446,7 @@ function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent
       body: (
         <>
           <div className="tl-head"><b>{message.actorLabel || 'Nhân viên'}</b> {note ? 'ghi chú' : inbound ? 'nhận tin' : 'đã nhắn'}{!note && <> qua <b>{channelName(message.channel)}</b></>}<span className="tl-time">{formatClock(message.occurredAt)}</span></div>
-          {(message.body || message.summary) && <div className={`bubble ${note ? 'bubble--note' : inbound ? 'bubble--in' : ''}`}>{message.body || message.summary}</div>}
+          {(message.body || message.summary) && <div className={`bubble ${note ? 'bubble--note' : inbound ? 'bubble--in' : ''}`}>{displayNote(message.body || message.summary)}</div>}
         </>
       ),
     });
@@ -456,7 +459,7 @@ function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent
       body: (
         <>
           <div className="tl-head"><b>{lead.assignedToLabel || 'Nhân viên'}</b> ghi chú<span className="tl-time">{formatClock(lead.updatedAt || lead.createdAt)}</span></div>
-          <div className="bubble bubble--note">{savedNote}</div>
+          <div className="bubble bubble--note">{displayNote(savedNote)}</div>
         </>
       ),
     });
@@ -493,22 +496,32 @@ function ownerOptions(assignees: Assignee[], lead: Lead) {
   return assignees;
 }
 
-function customerKind(lead: Lead) {
-  const raw = lead.type?.trim();
-  if (raw && !typeLabels[raw]) return raw;
-  if (lead.customerType && typeLabels[lead.customerType]) return typeLabels[lead.customerType];
-  return raw ? typeLabels[raw] ?? raw : '';
-}
-
-function addressLine(lead: Lead) {
-  const parts = [lead.street, lead.address, lead.city, lead.state, lead.country].filter((part): part is string => Boolean(part?.trim()));
-  const unique: string[] = [];
-  for (const part of parts) {
-    const folded = part.toLowerCase();
-    if (unique.some((item) => item.toLowerCase().includes(folded) || folded.includes(item.toLowerCase()))) continue;
-    unique.push(part);
-  }
-  return unique.join(', ');
+function FollowUpDate({ value, tone, onCommit }: { value: string; tone: string; onCommit: (isoDay: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <input
+      className="input"
+      inputMode="numeric"
+      placeholder="dd/mm/yyyy"
+      aria-label="Ngày nhắc lại"
+      value={text}
+      style={tone === 'overdue' ? { borderColor: 'var(--danger)' } : tone === 'today' ? { borderColor: 'var(--warning)' } : undefined}
+      onChange={(event) => setText(maskDmy(event.target.value))}
+      onBlur={() => {
+        if (!text.trim()) {
+          if (value) onCommit('');
+          return;
+        }
+        const iso = dmyToIso(text);
+        if (!iso) {
+          setText(value);
+          return;
+        }
+        if (isoToDmy(iso) !== value) onCommit(iso);
+      }}
+    />
+  );
 }
 
 function channelName(channel?: string) {

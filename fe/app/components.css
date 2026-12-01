@@ -122,6 +122,7 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex-shrink: 0; }
 .stat__value { font-size: var(--fs-2xl); line-height: var(--lh-2xl); font-weight: var(--fw-semibold); }
 .stat__hint { font-size: var(--fs-sm); color: var(--text-muted); }
 .stat__hint--danger { color: var(--danger); }
+.stat__hint--zero { color: var(--text-subtle); }
 
 /* ---------- Funnel ---------- */
 .funnel { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-3); }
@@ -148,9 +149,9 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex-shrink: 0; }
 
 /* ---------- Tabs ---------- */
 .tabs { display: flex; gap: var(--sp-6); border-bottom: 1px solid var(--border); }
-.tab { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--text-muted); font-weight: var(--fw-medium); cursor: pointer; }
-.tab:hover { color: var(--text); }
-.tab.is-active { color: var(--text); border-bottom-color: var(--brand-teal); }
+.tab, .tabs__item { display: inline-flex; align-items: center; gap: var(--sp-2); margin-bottom: -1px; background: none; border: 0; border-bottom: 2px solid transparent; padding: 12px 4px; font: inherit; color: var(--text-muted); font-weight: var(--fw-medium); cursor: pointer; }
+.tab:hover, .tabs__item:hover { color: var(--text); }
+.tab.is-active, .tabs__item.is-active { color: var(--text); border-bottom-color: var(--accent); }
 .tab__count { font-size: var(--fs-xs); color: var(--text-subtle); }
 
 /* ---------- Toolbar ---------- */

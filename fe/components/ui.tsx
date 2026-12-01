@@ -39,6 +39,17 @@ export function Toast({ message, variant, onClose, duration = 5000 }: { message:
   </div>;
 }
 
+export function LoadingPanel() {
+  return (
+    <div aria-busy="true" aria-label="Đang tải" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="grid-4">{Array.from({ length: 4 }, (_, index) => <div className="skeleton card" key={index} />)}</div>
+      <div className="card card__body" style={{ display: 'grid', gap: 12 }}>
+        {Array.from({ length: 6 }, (_, index) => <div className="skeleton skeleton--line" key={index} />)}
+      </div>
+    </div>
+  );
+}
+
 export function StatusBadge({ status }: { status?: string }) {
   return <span className={`status status-${status ?? 'unknown'}`}>{statusLabel(status)}</span>;
 }
