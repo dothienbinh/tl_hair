@@ -55,10 +55,54 @@ describe('system-of-record migration', () => {
     }, seen);
     expect(first.set.placeId).toBe('ChIJoldestplace');
     expect(first.set.phoneE164).toBe('+84901234567');
+    expect(first.set.hasPlaceId).toBe(true);
     expect(first.conflict).toBe(false);
     expect(second.conflict).toBe(true);
     expect(second.set.placeId).toBeUndefined();
     expect(second.set.phoneE164).toBeUndefined();
+    expect(second.set.hasPlaceId).toBe(false);
+  });
+
+  it('lets two different place ids keep a shared phone and records hasPlaceId', () => {
+    const seen = emptySeen();
+    const first = planLeadMigration({
+      _id: 'branch-a',
+      status: 'new',
+      placeId: 'ChIJbranchA',
+      phone: '+15125058525',
+      website: 'https://deeprootsatxsalon.com',
+      source: 'manual',
+    }, seen);
+    const second = planLeadMigration({
+      _id: 'branch-b',
+      status: 'new',
+      placeId: 'ChIJbranchB',
+      phone: '+15125058525',
+      website: 'https://deeprootsatxsalon.com',
+      source: 'manual',
+    }, seen);
+    expect(first.conflict).toBe(false);
+    expect(second.conflict).toBe(false);
+    expect(first.set.hasPlaceId).toBe(true);
+    expect(second.set.hasPlaceId).toBe(true);
+    expect(second.set.phoneE164).toBe('+15125058525');
+    expect(second.unset.phoneE164).toBeUndefined();
+  });
+
+  it('backfills hasPlaceId on a lead the previous migration already normalized', () => {
+    const plan = planLeadMigration({
+      _id: 'partial',
+      status: 'qualified',
+      phone: '0901234567',
+      phoneE164: '+84901234567',
+      phoneKeys: ['+84901234567'],
+      dedupeKeys: ['phone:+84901234567'],
+      dedupeConflict: false,
+      source: 'manual',
+    }, emptySeen());
+    expect(plan.set.hasPlaceId).toBe(false);
+    expect(plan.changed).toBe(true);
+    expect(plan.set.phoneE164).toBeUndefined();
   });
 
   it('is idempotent when the same oldest lead is planned again on a fresh index', () => {
@@ -75,6 +119,7 @@ describe('system-of-record migration', () => {
       domain: 'example.com',
       dedupeKeys: ['phone:+84901234567', 'instagram:salon.name', 'website:example.com'],
       dedupeConflict: false,
+      hasPlaceId: false,
       source: 'manual',
     };
     const plan = planLeadMigration(original, emptySeen());

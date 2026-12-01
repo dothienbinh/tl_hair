@@ -101,6 +101,8 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
   put('domain', website.value ? identity.domain : undefined);
   put('facebookPath', facebook.value);
   put('placeId', place.value);
+  const hasPlaceId = Boolean(place.value);
+  if (doc.hasPlaceId !== hasPlaceId) set.hasPlaceId = hasPlaceId;
   if (phoneKeys.length) {
     if (!sameList(doc.phoneKeys, phoneKeys)) set.phoneKeys = phoneKeys;
   } else if (Array.isArray(doc.phoneKeys) && doc.phoneKeys.length) {
