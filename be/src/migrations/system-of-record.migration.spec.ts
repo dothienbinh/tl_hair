@@ -72,6 +72,7 @@ describe('system-of-record migration', () => {
       instagramHandle: 'salon.name',
       website: 'example.com',
       websiteDomain: 'example.com',
+      domain: 'example.com',
       dedupeKeys: ['phone:+84901234567', 'instagram:salon.name', 'website:example.com'],
       dedupeConflict: false,
       source: 'manual',

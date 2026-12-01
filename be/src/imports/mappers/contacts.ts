@@ -52,6 +52,23 @@ export function integerValue(value: unknown) {
   return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
 }
 
+export function stringList(value: unknown): string[] | undefined {
+  if (Array.isArray(value)) {
+    const items = value.map((item) => text(item)).filter((item): item is string => Boolean(item));
+    return items.length ? items : undefined;
+  }
+  const raw = text(value);
+  if (!raw) return undefined;
+  if (raw.startsWith('[')) {
+    try {
+      return stringList(JSON.parse(raw) as unknown);
+    } catch {
+      return [raw];
+    }
+  }
+  return [raw];
+}
+
 function first(value: string, pattern: RegExp) {
   pattern.lastIndex = 0;
   return pattern.exec(value)?.[0];

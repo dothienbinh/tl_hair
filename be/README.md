@@ -223,6 +223,10 @@ Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 
 Google Maps nhận cả output camelCase của `compass/crawler-google-places` và file đổi tên cột (`Title`, `Phone Unformatted`, `url map`). `phone` và `website` có thể `null`. Lead chỉ có `placeId` vẫn được thêm và được coi là trùng khi gặp lại đúng place id. Số không có `+` được parse theo `countryCode` của dòng đó. `categories`, `location`, `openingHours`, `searchString`, `scrapedAt` lưu trên lead; toàn bộ item vẫn nằm trong raw đã lưu.
 
+Sheet đã làm sạch (cột `Title`, `Phone`, `callingCode`, `url map`, ...) dùng actor `sheet:<tên tab>`, ví dụ `sheet:Trang tính1`. `raw` là mảng dòng, hoặc một phần tử bọc `{ rows: [...] }`. `placeId` lấy từ `query_place_id`. Ô `Phone` chỉ có `'` được bỏ; số còn lại ghép với `callingCode` (`1` hoặc `52`) rồi đưa vào cùng bộ chuẩn hóa. `address` dạng `City, State, Country` được tách city/state/country. Street dạng `1830.0` thành `"1830"`. Lead có `domain` (từ website) và `customerType` (`vendor`, `beauty_supply`, `salon`, `other`, suy từ tên danh mục).
+
+`PATCH /leads/:id/enrich` và `PATCH /leads/by-place/:placeId` (role `lead_finder`, scope `leads:enrich`) thêm Instagram, WhatsApp, email, phone, website. Cùng module chuẩn hóa và chống trùng. Giá trị thuộc lead khác trả `409`. `lead_finder` chỉ sửa khi status là `new` hoặc `qualified`.
+
 `assignedTo` là id hoặc email của user đang hoạt động. `source` nên do bot gửi; nếu bỏ trống thì bot được ghi `bot`, người dùng được ghi `manual`.
 
 Ghi `direction: sent` khi status là `assigned` chuyển lead sang `contacted`. Ghi `direction: reply` khi status là `contacted` chuyển sang `replied`. Các bước khác dùng `PATCH /status`.

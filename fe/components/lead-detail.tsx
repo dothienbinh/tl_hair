@@ -118,6 +118,8 @@ export function LeadDetail({ id }: { id: string }) {
           <div className="lead-facts">
             <Fact label="Tên doanh nghiệp" value={lead.businessName} />
             <Fact label="Loại hình" value={lead.type} />
+            {lead.customerType && <Fact label="Nhóm khách" value={customerTypeLabel(lead.customerType)} />}
+            {lead.domain && <Fact label="Domain" value={lead.domain} />}
             <Fact label="Địa chỉ đường" value={lead.street} />
             <Fact label="Địa chỉ" value={lead.address} />
             <Fact label="Thành phố" value={lead.city} />
@@ -173,6 +175,16 @@ export function LeadDetail({ id }: { id: string }) {
       </section>
     </div>
   </AppShell>;
+}
+
+function customerTypeLabel(value: string) {
+  const labels: Record<string, string> = {
+    vendor: 'Nhà cung cấp',
+    beauty_supply: 'Beauty supply',
+    salon: 'Salon',
+    other: 'Khác',
+  };
+  return labels[value] ?? value;
 }
 
 function SectionHeading({ title }: { title: string }) {

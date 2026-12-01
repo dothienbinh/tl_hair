@@ -87,6 +87,7 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
   put('whatsappE164', whatsapp.value);
   put('instagramHandle', instagram.value);
   put('websiteDomain', website.value);
+  put('domain', website.value);
   put('placeId', place.value);
   if (phoneKeys.length) {
     if (!sameList(doc.phoneKeys, phoneKeys)) set.phoneKeys = phoneKeys;

@@ -61,6 +61,7 @@ export type Lead = {
   phoneE164?: string;
   instagramHandle?: string;
   websiteDomain?: string;
+  domain?: string;
   createdAt?: string;
   updatedAt?: string;
 };

@@ -124,6 +124,9 @@ export class Lead {
   @Prop()
   websiteDomain?: string;
 
+  @Prop()
+  domain?: string;
+
   @Prop({ default: false })
   dedupeConflict?: boolean;
 

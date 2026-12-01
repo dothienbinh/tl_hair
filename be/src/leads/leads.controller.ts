@@ -188,6 +188,13 @@ export class LeadsController {
     return this.leads.scheduleFollowUp(id, body.nextFollowUpAt, actor);
   }
 
+  @Patch('by-place/:placeId')
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:enrich')
+  enrichByPlace(@Param('placeId') placeId: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.enrichByPlaceId(placeId, body, actor);
+  }
+
   @Patch(':id/contact')
   @Roles('admin', 'lead_finder')
   @Scopes('leads:enrich')

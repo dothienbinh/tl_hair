@@ -4,7 +4,12 @@ export type MapsHours = { day: string; hours: string };
 /** Lead shape produced by an actor mapper, before the shared dedupe module runs. */
 export type MappedLead = {
   businessName: string;
+  /** Original category label, such as "Hair salon". */
+  type?: string;
+  /** vendor | beauty_supply | salon | other */
   customerType?: string;
+  domain?: string;
+  callingCode?: string;
   country?: string;
   countryCode?: string;
   city?: string;

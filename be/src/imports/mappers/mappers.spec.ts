@@ -15,7 +15,9 @@ describe('actor mappers', () => {
     const [row] = mapGooglePlaces(fixture('google-places.json'));
     expect(row.lead).toMatchObject({
       businessName: "Kim's Island",
-      customerType: 'Chinese restaurant',
+      type: 'Chinese restaurant',
+      customerType: 'other',
+      domain: 'kimsislandsi.com',
       country: 'US',
       city: 'Staten Island',
       address: '175 Main St, Staten Island, NY 10307',
@@ -40,7 +42,9 @@ describe('actor mappers', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].lead).toMatchObject({
       businessName: 'PuRity Hair Extensions',
-      customerType: 'Hair extension technician',
+      type: 'Hair extension technician',
+      customerType: 'salon',
+      domain: 'prhairextension.com',
       countryCode: 'US',
       city: 'Long Island City',
       state: 'New York',
@@ -84,8 +88,11 @@ describe('actor mappers', () => {
     const rows = mapGooglePlaces(fixture('google-maps-export-renamed-columns.json'));
     expect(rows[0].lead).toMatchObject({
       businessName: 'Pure Glam',
-      customerType: 'Hair extension technician',
+      type: 'Hair extension technician',
+      customerType: 'salon',
       countryCode: 'US',
+      city: 'Jamaica',
+      state: 'New York',
       street: '126-26 Merrick Blvd',
       address: 'Jamaica, New York, US',
       placeId: 'ChIJ_Sn7erRmwokRmXNOzDgBbSo',
@@ -104,6 +111,7 @@ describe('actor mappers', () => {
 
     expect(rows[1].lead?.placeId).toBe('ChIJ38H5PXMOEggRuLIqklO-ySw');
     expect(rows[1].lead?.website).toBe('http://hairbyester.com/');
+    expect(rows[1].lead?.domain).toBe('hairbyester.com');
     expect(inspectIdentity(rows[1].lead ?? {}).websiteDomain).toBe('hairbyester.com');
   });
 
@@ -113,7 +121,9 @@ describe('actor mappers', () => {
       businessName: 'Salon Example',
       instagram: 'salon.example',
       country: 'Vietnam',
-      customerType: 'Beauty Salon',
+      type: 'Beauty Salon',
+      customerType: 'salon',
+      domain: 'salon.example',
       website: 'https://www.salon.example/book',
       email: 'owner@salon.example',
       whatsapp: '+84901234567',
@@ -155,5 +165,7 @@ describe('actor mappers', () => {
       error: 'No mapper for actor some-future/actor',
     });
     expect(mapActor('apify/instagram-profile-scraper', [])).toEqual({ rows: [] });
+    expect(mapActor('sheet:', [])).toEqual({ error: 'No mapper for actor sheet:' });
+    expect(mapActor('sheet:Trang tính1', [])).toEqual({ rows: [] });
   });
 });

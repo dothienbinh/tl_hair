@@ -9,7 +9,7 @@ import { AuthService } from '../auth/auth.service';
 import type { Actor } from '../auth/roles';
 import { canEnrichLead, canTransition, LEAD_STATUSES } from '../common/constants';
 import { zonedDateKey, zonedDayRange } from '../common/zoned-day';
-import { inspectIdentity, matchFilter, matchedFields, type LeadIdentity } from '../identity/dedupe';
+import { inspectIdentity, matchFilter, matchedFields, normalizePlaceId, type LeadIdentity } from '../identity/dedupe';
 import { maskLead } from '../identity/privacy';
 import type { MappedLead } from '../imports/mapped-lead';
 import { canonicalDirection, commercialTotal } from './commerce';
@@ -110,14 +110,15 @@ export class LeadsService {
     if (identity.errors.length) return { outcome: 'error', reason: identity.errors[0].message };
     const matches = await this.findMatches(identity);
     if (matches.length) return this.duplicateResult(matches, identity);
-    const customerType = this.blank(input.customerType) ?? this.blank(input.type);
+    const categoryLabel = this.blank(input.type);
+    const customerType = this.blank(input.customerType) ?? categoryLabel;
     try {
       const created = await this.leadModel.create({
         businessName: name,
         country: this.blank(input.country),
         city: this.blank(input.city),
         state: this.blank(input.state),
-        type: customerType,
+        type: categoryLabel ?? customerType,
         customerType,
         instagramUrl: this.blank(input.instagramUrl) ?? this.blank(input.instagram),
         whatsapp: this.blank(input.whatsapp),
@@ -415,6 +416,11 @@ export class LeadsService {
     return lead;
   }
 
+  async enrichByPlaceId(placeId: string, contact: UpdateLeadContactDto, actor: Actor) {
+    const lead = await this.findByPlaceId(placeId);
+    return this.enrich(lead._id.toString(), contact, actor);
+  }
+
   async enrich(id: string, contact: UpdateLeadContactDto, actor: Actor) {
     const lead = await this.findOne(id);
     if (!canEnrichLead(actor.role, lead.status)) {
@@ -431,10 +437,11 @@ export class LeadsService {
       placeId: contact.placeId !== undefined ? contact.placeId : lead.placeId,
       mapsUrl: clearingPlace ? undefined : contact.mapsUrl,
       googleMapsUrl: clearingPlace || contact.placeId !== undefined ? undefined : contact.mapsUrl ? undefined : lead.googleMapsUrl,
+      countryCode: lead.countryCode,
     });
     if (identity.errors.length) throw new BadRequestException(identity.errors[0].message);
     const matches = await this.findMatches(identity, id);
-    if (matches.length) throw this.conflict(matches, identity);
+    if (matches.length) throw this.conflict(matches, identity, 'enrich');
 
     const update = this.identityUpdate(identity);
     this.putRaw(update, 'phone', contact.phone);
@@ -447,9 +454,17 @@ export class LeadsService {
       await this.leadModel.updateOne({ _id: lead._id }, this.compactUpdate(update)).exec();
     } catch (error) {
       if (!this.isDuplicateKey(error)) throw error;
-      throw this.conflict(await this.findMatches(identity, id), identity);
+      throw this.conflict(await this.findMatches(identity, id), identity, 'enrich');
     }
     return this.view(id, actor);
+  }
+
+  private async findByPlaceId(placeId: string) {
+    const normalized = normalizePlaceId(placeId);
+    if (!normalized) throw new BadRequestException('placeId must be a Google place id (letters, numbers, _ or -)');
+    const lead = await this.leadModel.findOne({ placeId: normalized }).exec();
+    if (!lead) throw new NotFoundException('Lead not found');
+    return lead;
   }
 
   async updateStatus(id: string, input: UpdateLeadStatusDto, actor: Actor) {
@@ -775,7 +790,7 @@ export class LeadsService {
       ...(identity.phoneE164 ? { phoneE164: identity.phoneE164 } : {}),
       ...(identity.whatsappE164 ? { whatsappE164: identity.whatsappE164 } : {}),
       ...(identity.instagramHandle ? { instagramHandle: identity.instagramHandle } : {}),
-      ...(identity.websiteDomain ? { websiteDomain: identity.websiteDomain } : {}),
+      ...(identity.websiteDomain ? { websiteDomain: identity.websiteDomain, domain: identity.websiteDomain } : {}),
       ...(identity.email ? { email: identity.email } : {}),
       ...(identity.placeId ? { placeId: identity.placeId } : {}),
       ...(identity.phoneKeys.length ? { phoneKeys: identity.phoneKeys } : {}),
@@ -795,6 +810,7 @@ export class LeadsService {
     put('whatsappE164', identity.whatsappE164);
     put('instagramHandle', identity.instagramHandle);
     put('websiteDomain', identity.websiteDomain);
+    put('domain', identity.websiteDomain);
     put('email', identity.email);
     put('placeId', identity.placeId);
     if (identity.phoneKeys.length) $set.phoneKeys = identity.phoneKeys;
@@ -896,9 +912,12 @@ export class LeadsService {
     await lead.save();
   }
 
-  private conflict(matches: LeadDocument[], identity: LeadIdentity) {
+  private conflict(matches: LeadDocument[], identity: LeadIdentity, action: 'create' | 'enrich' = 'create') {
+    const fields = [...new Set(matches.flatMap((match) => matchedFields(match, identity)))];
     return new ConflictException({
-      message: 'Lead already exists',
+      message: action === 'enrich'
+        ? `This contact already belongs to another lead${fields.length ? ` (${fields.join(', ')})` : ''}`
+        : 'Lead already exists',
       matches: this.summaries(matches, identity),
     });
   }
