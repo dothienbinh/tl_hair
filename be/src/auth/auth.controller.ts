@@ -4,6 +4,7 @@ import { AuthService } from './auth.service';
 import { Authenticated, Public } from './decorators';
 import { CurrentActor } from './current-actor.decorator';
 import { LoginDto } from './dto/login.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { SESSION_COOKIE } from './cookies';
 import type { Actor } from './roles';
 
@@ -31,5 +32,11 @@ export class AuthController {
   @Get('me')
   me(@CurrentActor() actor: Actor) {
     return this.auth.profile(actor);
+  }
+
+  @Authenticated()
+  @Post('password')
+  changePassword(@Body() body: ChangePasswordDto, @CurrentActor() actor: Actor) {
+    return this.auth.changePassword(actor, body.currentPassword, body.newPassword);
   }
 }

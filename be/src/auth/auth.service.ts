@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -95,6 +96,26 @@ export class AuthService implements OnModuleInit {
     const user = await this.users.findById(actor.id).exec();
     if (!user || !user.active) throw new UnauthorizedException('Authentication required');
     return this.toProfile(user);
+  }
+
+  async changePassword(actor: Actor, currentPassword: string, newPassword: string) {
+    if (actor.kind !== 'user') throw new ForbiddenException('Only a signed-in user can change a password');
+    const user = await this.users.findById(actor.id).select('+passwordHash').exec();
+    if (!user?.active || !user.passwordHash || !(await argon2.verify(user.passwordHash, currentPassword))) {
+      throw new UnauthorizedException('Authentication required');
+    }
+    if (await argon2.verify(user.passwordHash, newPassword)) {
+      throw new BadRequestException('New password must be different');
+    }
+    user.passwordHash = await argon2.hash(newPassword);
+    await user.save();
+    await this.audit.record({
+      action: 'user.password',
+      actor,
+      targetType: 'user',
+      targetId: user._id.toString(),
+    });
+    return { ok: true };
   }
 
   async listUsers() {

@@ -39,7 +39,7 @@ export function CrawlHistoryBoard() {
     { runs: 0, total: 0, newLeads: 0, existing: 0 },
   ), [history]);
 
-  return <AppShell eyebrow="Nguồn dữ liệu" title="Lịch sử crawl khách hàng">
+  return <AppShell title="Lịch sử thu thập">
     <div className="page-content">
       <Toast message={error || (isDemo ? 'Đang hiển thị dữ liệu mẫu. Nest API chưa phản hồi.' : '')} onClose={() => { setError(''); setIsDemo(false); }} />
       <section className="metrics-grid crawl-metrics">

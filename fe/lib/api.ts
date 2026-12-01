@@ -204,6 +204,10 @@ export async function getLeads(): Promise<ApiResult<Lead[]>> {
   return { data: await request<Lead[]>('/leads?limit=0'), isDemo: false };
 }
 
+export function createLead(body: { businessName: string; city?: string; country?: string; phone?: string; website?: string }) {
+  return request<Lead>('/leads', { method: 'POST', body: JSON.stringify(body) });
+}
+
 export async function getLead(id: string): Promise<ApiResult<Lead>> {
   return { data: await request<Lead>(`/leads/${encodeURIComponent(id)}`), isDemo: false };
 }
@@ -445,6 +449,28 @@ export function setDoNotContact(id: string, doNotContact: boolean, reason?: stri
   return request<Lead>(`/leads/${encodeURIComponent(id)}/do-not-contact`, { method: 'PATCH', body: JSON.stringify({ doNotContact, reason }) });
 }
 
-export function getReport() {
-  return request<Record<string, unknown>>('/reports');
+export type Report = {
+  range: { from: string; to: string };
+  leadsByDay: { date: string; source: string; country: string; count: number }[];
+  statusCounts: { status: string; count: number }[];
+  messagesSent: number;
+  replies: number;
+  replyRate: number | null;
+  overdueFollowUps: number;
+  mediaPosted: number;
+  importsByDay: { date: string; runs: number; added: number; duplicate: number; error: number; cost: number }[];
+  revenue: { currency: string; total: number; orders: number }[];
+  averageTimeToCloseHours: number | null;
+};
+
+export function getReport(range?: { from?: string; to?: string }) {
+  const params = new URLSearchParams();
+  if (range?.from) params.set('from', range.from);
+  if (range?.to) params.set('to', range.to);
+  const query = params.size ? `?${params}` : '';
+  return request<Report>(`/reports${query}`);
+}
+
+export function changePassword(currentPassword: string, newPassword: string) {
+  return request<{ ok: boolean }>('/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
 }

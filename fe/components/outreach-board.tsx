@@ -64,7 +64,7 @@ export function OutreachBoard() {
   async function action(id: string, label: string, path: string, method = 'POST', body?: unknown) { setBusyId(id); try { await runAction(path, method, body); setNotice(label); await load(); } catch (error) { setNotice(error instanceof Error && error.message.includes('50') ? 'Đã đạt giới hạn 50 tin nhắn được ghi nhận trong hôm nay.' : 'Không thể thực hiện thao tác. Hãy kiểm tra API NestJS.'); } finally { setBusyId(null); } }
   async function saveMessage(lead: Lead, messageDraft: string) { setBusyId(lead._id); try { await runAction(`/outreach/${lead._id}/message-draft`, 'PATCH', { messageDraft }); setNotice(messageDraft.trim() ? 'Đã lưu nội dung tin nhắn.' : 'Đã xóa nội dung tin nhắn.'); await load(); } catch { setNotice('Không thể lưu tin nhắn. Hãy kiểm tra API NestJS.'); } finally { setBusyId(null); } }
   function prioritizeLeads() { setPrioritySort(true); setPage(1); setNotice('Đã ưu tiên lead theo điểm AI (70%) và độ đầy đủ thông tin (30%).'); }
-  return <AppShell eyebrow="Sales outreach" title="Hàng đợi liên hệ">
+  return <AppShell title="Hàng chờ liên hệ">
     <div className="page-content">
       <Toast message={notice || toast || (isDemo && !demoNoticeDismissed ? 'Đang hiển thị dữ liệu mẫu. Kết nối API để thao tác với lead thật.' : '')} onClose={() => { setNotice(''); setToast(''); setDemoNoticeDismissed(true); }} />
       <section className="outreach-hero"><div><p className="eyebrow">OUTREACH HÔM NAY</p><h2>{sortedQueue.length} lead trong danh sách</h2><p>Sắp xếp ưu tiên theo điểm AI và mức độ đầy đủ thông tin. Đã ghi nhận gửi hôm nay: {sentToday}/50 tin nhắn.</p></div><button className="primary-button" onClick={prioritizeLeads}>↗ Ưu tiên lead tiềm năng</button></section>

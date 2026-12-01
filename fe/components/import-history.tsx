@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { ApiError, getImports, type ImportSummary } from '../lib/api';
-import { formatDate } from '../lib/presentation';
+import { formatDate, sourceLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
 import { EmptyState } from './ui';
 
-export function ImportHistory() {
+export function ImportHistory({ embedded = false }: { embedded?: boolean }) {
   const [rows, setRows] = useState<ImportSummary[]>([]);
   const [error, setError] = useState('');
 
@@ -16,21 +16,19 @@ export function ImportHistory() {
     });
   }, []);
 
-  return (
-    <AppShell eyebrow="Dữ liệu thô" title="Lịch sử import">
-      <div className="page-content">
+  const body = (
         <section className="panel list-panel">
-          {error ? <EmptyState title="Không tải được import" body={error} /> : rows.length ? (
+          {error ? <EmptyState title="Không tải được lịch sử" body={error} /> : rows.length ? (
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>NGÀY</th><th>ACTOR</th><th>RUN</th><th>NGƯỜI GỬI</th><th>THÊM</th><th>TRÙNG</th><th>LỖI</th></tr>
+                  <tr><th>Ngày</th><th>Nguồn</th><th>Mã</th><th>Người gửi</th><th>Khách mới</th><th>Trùng</th><th>Lỗi</th></tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id}>
                       <td>{formatDate(row.createdAt ?? undefined)}</td>
-                      <td><a className="row-link" href={`/imports/${encodeURIComponent(row.id)}`}>{row.actor}</a>{row.mapperError ? <span className="table-subtext">{row.mapperError}</span> : null}</td>
+                      <td><a className="row-link" href={`/imports/${encodeURIComponent(row.id)}`}>{sourceLabel(row.actor)}</a>{row.mapperError ? <span className="table-subtext">Không đọc được dữ liệu</span> : null}</td>
                       <td>{row.runId}</td>
                       <td>{row.submittedBy || '—'}</td>
                       <td>{row.counts.added}</td>
@@ -41,9 +39,10 @@ export function ImportHistory() {
                 </tbody>
               </table>
             </div>
-          ) : <EmptyState title="Chưa có import" body="Bot lead finder gửi raw Apify vào POST /imports. Mỗi lần gửi là một dòng ở đây." />}
+          ) : <p className="crm-line">Chưa có lần nhập nào.</p>}
         </section>
-      </div>
-    </AppShell>
   );
+
+  if (embedded) return body;
+  return <AppShell title="Lịch sử nhập">{body}</AppShell>;
 }

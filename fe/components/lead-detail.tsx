@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { getLead, updateLeadContact, type Lead } from '../lib/api';
 import { LeadOperations } from './lead-operations';
-import { formatDate as formatDateTime } from '../lib/presentation';
+import { formatDate as formatDateTime, sourceLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { EmptyState, StatusBadge, Toast } from './ui';
@@ -109,7 +109,7 @@ export function LeadDetail({ id }: { id: string }) {
           {lead.imageUrl ? <img className="lead-profile-image" src={lead.imageUrl} alt={`Ảnh ${lead.businessName}`} /> : <span className="lead-profile-image lead-profile-fallback">{lead.businessName.slice(0, 1).toUpperCase()}</span>}
           <div><p className="eyebrow">{lead.type || 'Doanh nghiệp làm tóc'}</p><h2>{lead.businessName}</h2><p>{[lead.city, lead.country].filter(Boolean).join(', ') || 'Chưa có địa chỉ'}</p></div>
         </div>
-        <div className="lead-profile-status"><StatusBadge status={lead.status} /><span className="score">{lead.score ?? 0}</span><small>Điểm AI</small></div>
+        <div className="lead-profile-status"><StatusBadge status={lead.status} /></div>
       </section>
 
       <section className="lead-detail-grid">
@@ -119,18 +119,16 @@ export function LeadDetail({ id }: { id: string }) {
             <Fact label="Tên doanh nghiệp" value={lead.businessName} />
             <Fact label="Loại hình" value={lead.type} />
             {lead.customerType && <Fact label="Nhóm khách" value={customerTypeLabel(lead.customerType)} />}
-            {lead.domain && <Fact label="Domain" value={lead.domain} />}
             {lead.chainDomain && <Fact label="Chuỗi" value={lead.chainDomain} />}
             {!!lead.relatedLeadIds?.length && <Fact label="Cơ sở liên quan" value={String(lead.relatedLeadIds.length)} />}
             <Fact label="Địa chỉ đường" value={lead.street} />
             <Fact label="Địa chỉ" value={lead.address} />
             <Fact label="Thành phố" value={lead.city} />
             <Fact label="Quốc gia" value={lead.countryCode && lead.countryCode !== lead.country ? `${lead.country || '—'} (${lead.countryCode})` : lead.country || lead.countryCode} />
-            <Fact label="Nguồn dữ liệu" value={lead.source === 'apify_google_maps' ? 'Google Maps · Apify' : lead.source || 'Nhập thủ công'} />
+            <Fact label="Nguồn" value={sourceLabel(lead.source)} />
             <Fact label="Người phụ trách" value={lead.assignedToLabel} />
-            <Fact label="Follow-up" value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : undefined} />
+            <Fact label="Nhắc lại" value={lead.nextFollowUpAt ? formatDateTime(lead.nextFollowUpAt) : undefined} />
             <Fact label="Ngày thêm" value={formatDate(lead.createdAt)} />
-            {lead.placeId && <Fact label="Place ID" value={lead.placeId} />}
             {!!lead.categories?.length && <Fact label="Danh mục" value={lead.categories.join(', ')} />}
             {lead.searchString && <Fact label="Từ khóa tìm" value={lead.searchString} />}
             {lead.scrapedAt && <Fact label="Ngày cào" value={formatDate(lead.scrapedAt)} />}

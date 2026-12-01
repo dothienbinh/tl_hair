@@ -16,15 +16,15 @@ export function FollowUps() {
       setToday(result.today);
       setOverdue(result.overdue);
     }).catch((cause) => {
-      setError(cause instanceof ApiError ? cause.message : 'Không tải được lịch follow-up.');
+      setError(cause instanceof ApiError ? cause.message : 'Không tải được lịch nhắc lại.');
     });
   }, []);
 
   return (
-    <AppShell eyebrow="Lịch chăm sóc" title="Follow-up đến hạn">
+    <AppShell title="Nhắc lại">
       <div className="page-content lead-detail-page">
-        <FollowTable title="Hôm nay" leads={today} error={error} empty="Không có follow-up trong ngày." />
-        <FollowTable title="Quá hạn" leads={overdue} error={error} empty="Không có follow-up quá hạn." />
+        <FollowTable title="Hôm nay" leads={today} error={error} empty="Không có nhắc lại trong ngày." />
+        <FollowTable title="Quá hạn" leads={overdue} error={error} empty="Không có nhắc lại quá hạn." />
       </div>
     </AppShell>
   );
@@ -53,7 +53,7 @@ function FollowTable({ title, leads, error, empty }: { title: string; leads: Lea
             </tbody>
           </table>
         </div>
-      ) : <EmptyState title={empty} body="Lịch lấy theo nextFollowUpAt và APP_TIMEZONE." />}
+      ) : <p className="crm-line">{empty}</p>}
     </section>
   );
 }

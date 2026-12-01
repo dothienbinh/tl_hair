@@ -106,14 +106,12 @@ export function AssetLibrary() {
 
   const folderPath = [year, month, day].filter(Boolean).join(' / ') || 'Tất cả thư mục';
 
-  return <AppShell eyebrow="Thư viện media" title="Khu lưu trữ">
+  return <AppShell title="Media">
     <div className="page-content">
       <Toast message={notice} onClose={() => setNotice('')} />
       <section className="content-hero asset-hero">
         <div>
-          <p className="eyebrow">MEDIA LIBRARY</p>
-          <h2>Thư viện ảnh và video.</h2>
-          <p>Đánh dấu đã đăng khi nội dung đã được đưa lên bên ngoài hệ thống.</p>
+          <h2>Ảnh và video</h2>
         </div>
         {canManage && <div className="asset-upload-actions">
           <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden onChange={(event) => void handleUpload(event.target.files)} />

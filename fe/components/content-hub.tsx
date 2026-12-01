@@ -149,7 +149,7 @@ export function ContentHub() {
     setPickerType(null);
     setPickerTarget(null);
   }
-  return <AppShell eyebrow="Instagram studio" title="Nội dung & Reels">
+  return <AppShell title="Nội dung">
     <div className="page-content">
       <Toast message={notice || (isDemo && !demoNoticeDismissed ? 'Đang hiển thị dữ liệu mẫu. Nest API chưa phản hồi.' : '')} onClose={() => { setNotice(''); setDemoNoticeDismissed(true); }} />
       <section className="content-hero"><div><p className="eyebrow">CONTENT PIPELINE</p><h2>Tạo, duyệt và xuất bản nội dung mỗi ngày.</h2><p>Chọn media, đặt lịch riêng rồi gửi Post hoặc Reel vào hàng chờ duyệt.</p></div><a className="outline-button" href="/assets">▤ Mở Khu lưu trữ</a></section>

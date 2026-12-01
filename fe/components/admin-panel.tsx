@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { ApiError, createApiKey, createUser, getApiKeys, getUsers, revokeApiKey, updateUser, type ApiKeySummary } from '../lib/api';
+import { scopeLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
 import { SectionTitle, Toast } from './ui';
 
@@ -23,7 +24,7 @@ const ROLE_SCOPES: Record<string, string[]> = {
 
 type UserRow = { _id: string; email: string; name: string; role: string; active: boolean };
 
-export function AdminPanel() {
+export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [keys, setKeys] = useState<ApiKeySummary[]>([]);
   const [notice, setNotice] = useState('');
@@ -71,12 +72,11 @@ export function AdminPanel() {
     }
   }
 
-  return (
-    <AppShell eyebrow="Quản trị" title="Người dùng và API key">
-      <div className="page-content">
+  const body = (
+      <div className={embedded ? '' : 'crm-page'}>
         <Toast message={notice} onClose={() => setNotice('')} />
         <section className="panel list-panel">
-          <SectionTitle title="Người dùng" hint="Mật khẩu được lưu bằng argon2. Không có nút xóa tài khoản." />
+          <SectionTitle title="Người dùng" />
           <form className="admin-form" onSubmit={addUser}>
             <input name="name" placeholder="Tên" required />
             <input name="email" type="email" placeholder="Email" required />
@@ -102,7 +102,7 @@ export function AdminPanel() {
           </div>
         </section>
         <section className="panel list-panel">
-          <SectionTitle title="API key cho bot" hint="Mỗi key gắn với một vai trò và các scope. Giá trị đầy đủ chỉ hiện lúc tạo." />
+          <SectionTitle title="Khóa truy cập" hint="Giá trị đầy đủ chỉ hiện một lần, ngay sau khi tạo." />
           {freshKey && <p className="secret-banner"><strong>API key mới:</strong> <code>{freshKey}</code></p>}
           <form className="admin-form" onSubmit={addKey}>
             <input name="name" placeholder="Tên bot" required minLength={2} />
@@ -115,7 +115,7 @@ export function AdminPanel() {
             {(ROLE_SCOPES[role] ?? []).map((scope) => (
               <label key={scope}>
                 <input type="checkbox" checked={scopes.includes(scope)} onChange={(event) => setScopes((current) => event.target.checked ? [...current, scope] : current.filter((item) => item !== scope))} />
-                {scope}
+                {scopeLabel(scope)}
               </label>
             ))}
           </div>
@@ -128,7 +128,7 @@ export function AdminPanel() {
                     <td>{key.name}</td>
                     <td><code>{key.prefix}</code></td>
                     <td>{key.role}</td>
-                    <td>{key.scopes.join(', ')}</td>
+                    <td><span className="crm-badges">{key.scopes.map((scope) => <span className="crm-badge" key={scope}>{scopeLabel(scope)}</span>)}</span></td>
                     <td>{key.revokedAt ? 'Đã thu hồi' : 'Đang dùng'}</td>
                     <td>{!key.revokedAt && <button className="asset-delete-button" type="button" onClick={() => void revokeApiKey(key.id).then(load).catch((cause) => setNotice(cause instanceof ApiError ? cause.message : 'Không thu hồi được key.'))}>Thu hồi</button>}</td>
                   </tr>
@@ -138,6 +138,8 @@ export function AdminPanel() {
           </div>
         </section>
       </div>
-    </AppShell>
   );
+
+  if (embedded) return body;
+  return <AppShell title="Cài đặt">{body}</AppShell>;
 }

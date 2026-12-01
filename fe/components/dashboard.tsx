@@ -23,18 +23,18 @@ export function Dashboard() {
   const counts = useMemo(() => Object.fromEntries(pipeline.map((status) => [status, leads.filter((lead) => lead.status === status).length])), [leads]);
 
   return (
-    <AppShell eyebrow="Sổ ghi" title="TL Hair hôm nay">
+    <AppShell title="Tổng quan">
       <div className="page-content">
         {error && <p className="notice">{error}</p>}
         <section className="metrics-grid">
-          <Metric label="Tổng lead" value={formatNumber(leads.length)} hint="Không xóa cứng" tone="blue" />
-          <Metric label="Lead mới" value={formatNumber(counts.new ?? 0)} hint="Chờ đủ điều kiện" tone="purple" />
-          <Metric label="Follow-up hôm nay" value={formatNumber(followUps.length)} hint="Theo múi giờ ứng dụng" tone="orange" />
-          <Metric label="Thành công" value={formatNumber(counts.won ?? 0)} hint="Won" tone="green" />
+          <Metric label="Tổng khách" value={formatNumber(leads.length)} hint="" tone="blue" />
+          <Metric label="Khách mới" value={formatNumber(counts.new ?? 0)} hint="" tone="purple" />
+          <Metric label="Cần nhắc hôm nay" value={formatNumber(followUps.length)} hint="" tone="orange" />
+          <Metric label="Thành công" value={formatNumber(counts.won ?? 0)} hint="" tone="green" />
         </section>
         <section className="split-grid main-split">
           <div className="panel pipeline-panel">
-            <SectionTitle title="Trạng thái lead" hint="new → qualified → assigned → contacted → replied → interested → quoted → sample → won, hoặc lost" />
+            <SectionTitle title="Hành trình khách hàng" />
             <div className="pipeline-list">
               {pipeline.map((status, index) => {
                 const count = counts[status] ?? 0;
@@ -44,11 +44,11 @@ export function Dashboard() {
             </div>
           </div>
           <div className="panel action-panel">
-            <SectionTitle title="Việc của người dùng" hint="Bot ghi dữ liệu qua API. Ứng dụng không gọi Apify hay đăng Instagram." />
+            <SectionTitle title="Việc cần làm" />
             <div className="automation-list">
-              <a className="automation-item" href="/leads"><span className="automation-icon">◎</span><div><strong>Danh sách lead</strong><p>Xem trạng thái và người phụ trách.</p></div></a>
-              <a className="automation-item" href="/follow-ups"><span className="automation-icon">◷</span><div><strong>Follow-up hôm nay</strong><p>{followUps.length} lead đến hạn.</p></div></a>
-              <a className="automation-item" href="/assets"><span className="automation-icon">▤</span><div><strong>Thư viện media</strong><p>Tải lên và đánh dấu đã đăng.</p></div></a>
+              <a className="automation-item" href="/leads"><span className="automation-icon">◎</span><div><strong>Khách hàng</strong><p>Xem trạng thái và người phụ trách.</p></div></a>
+              <a className="automation-item" href="/follow-ups"><span className="automation-icon">◷</span><div><strong>Nhắc lại</strong><p>{followUps.length} khách đến hạn.</p></div></a>
+              <a className="automation-item" href="/assets"><span className="automation-icon">▤</span><div><strong>Media</strong><p>Tải lên và đánh dấu đã đăng.</p></div></a>
             </div>
           </div>
         </section>

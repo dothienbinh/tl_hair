@@ -8,6 +8,13 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: '/backend/:path*', destination: `${apiUrl}/:path*` }];
   },
+  async redirects() {
+    return [
+      { source: '/missing-contacts', destination: '/leads?chip=missing', permanent: false },
+      { source: '/imports', destination: '/leads?tab=imports', permanent: false },
+      { source: '/admin', destination: '/settings?tab=users', permanent: false },
+    ];
+  },
 };
 
 export default nextConfig;
