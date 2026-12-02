@@ -13,11 +13,15 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getFollowUpsDue, logout } from "../lib/api";
 import { APP_TZ, initials } from "../lib/presentation";
 import { readLastLeadsListUrl, subscribeToLastLeadsListUrl } from "../lib/leads-list-url";
-import { useSession } from "./auth-gate";
+import { useSession } from "./session-context";
+
+type PageHeader = { title: string; actions?: ReactNode; heading?: ReactNode; eyebrow?: string };
+type ShellContextValue = { setHeader: (header: PageHeader) => void };
+const ShellContext = createContext<ShellContextValue | null>(null);
 
 const nav = [
   {
@@ -73,6 +77,7 @@ export function AppShell({
   actions,
   children,
   heading,
+  eyebrow,
 }: {
   title: string;
   description?: string;
@@ -82,8 +87,42 @@ export function AppShell({
   eyebrow?: string;
   heading?: ReactNode;
 }) {
+  const shellContext = useContext(ShellContext);
+  if (shellContext) {
+    return <NestedAppShell context={shellContext} title={title} actions={actions} heading={heading} eyebrow={eyebrow}>{children}</NestedAppShell>;
+  }
+  return <ShellFrame title={title} actions={actions} heading={heading} eyebrow={eyebrow}>{children}</ShellFrame>;
+}
+
+function NestedAppShell({
+  context,
+  title,
+  actions,
+  heading,
+  eyebrow,
+  children,
+}: PageHeader & { context: ShellContextValue; children: ReactNode }) {
+  useLayoutEffect(() => {
+    context.setHeader({ title, actions, heading, eyebrow });
+  }, [context, title, actions, heading, eyebrow]);
+  return <>{children}</>;
+}
+
+function ShellFrame({
+  title: initialTitle,
+  actions: initialActions,
+  heading: initialHeading,
+  eyebrow: initialEyebrow,
+  children,
+}: PageHeader & { children: ReactNode }) {
   const pathname = usePathname();
   const session = useSession();
+  const [pageHeader, setPageHeader] = useState<PageHeader>({
+    title: initialTitle,
+    actions: initialActions,
+    heading: initialHeading,
+    eyebrow: initialEyebrow,
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [dueCount, setDueCount] = useState<number>();
@@ -92,6 +131,7 @@ export function AppShell({
   const links = nav.filter(
     (item) => !session || item.roles.includes(session.role),
   );
+  const shellContext = useMemo(() => ({ setHeader: setPageHeader }), []);
 
   useEffect(() => {
     if (pendingHref && (pathname === pendingHref || pathname.startsWith(`${pendingHref}/`))) {
@@ -223,23 +263,23 @@ export function AppShell({
         <header
           className="page-header"
           style={
-            heading
+            pageHeader.heading
               ? { flexDirection: "column", alignItems: "stretch", gap: 4 }
               : undefined
           }
         >
-          {heading ?? (
+          {pageHeader.heading ?? (
             <>
-              <h1 className="page-title">{title}</h1>
+              <h1 className="page-title">{pageHeader.title}</h1>
               {pathname === "/" && (
                 <span className="page-subtitle">{todayLabel}</span>
               )}
               <span className="spacer" />
-              {actions}
+              {pageHeader.actions}
             </>
           )}
         </header>
-        {children}
+        <ShellContext.Provider value={shellContext}>{children}</ShellContext.Provider>
       </main>
     </div>
   );
