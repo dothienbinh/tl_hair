@@ -1,4 +1,4 @@
-import { IsIn, IsISO8601, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsISO8601, IsOptional, IsString, MaxLength } from 'class-validator';
 import { LEAD_STATUSES } from '../../common/constants';
 
 export class UpdateLeadStatusDto {
@@ -18,6 +18,11 @@ export class UpdateLeadStatusDto {
   note?: string;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['Không phản hồi', 'Không có nhu cầu', 'Giá không phù hợp', 'Đã có nhà cung cấp', 'Sai đối tượng', 'Khác'])
   lostReason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  lostReasonNote?: string;
 }

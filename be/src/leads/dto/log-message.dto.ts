@@ -34,6 +34,10 @@ export class LogMessageDto {
   summary?: string;
 
   @IsOptional()
+  @IsString()
+  templateId?: string;
+
+  @IsOptional()
   @IsISO8601()
   occurredAt?: string;
 

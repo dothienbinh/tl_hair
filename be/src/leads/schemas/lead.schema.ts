@@ -8,6 +8,9 @@ export class Lead {
   @Prop({ required: true, index: true })
   businessName: string;
 
+  @Prop({ index: true })
+  nameMatchKey?: string;
+
   @Prop()
   country: string;
 
@@ -159,6 +162,9 @@ export class Lead {
   @Prop({ default: 0 })
   score: number;
 
+  @Prop({ default: 0 })
+  potentialScore: number;
+
   @Prop({ default: 'new', index: true })
   status: string;
 
@@ -187,6 +193,33 @@ export class Lead {
   assignedToLabel?: string;
 
   @Prop({ index: true })
+  ownerId?: string;
+
+  @Prop()
+  ownerLabel?: string;
+
+  @Prop({ index: true })
+  holdBy?: string;
+
+  @Prop()
+  holdByLabel?: string;
+
+  @Prop({ index: true })
+  holdUntil?: Date;
+
+  @Prop()
+  dncBy?: string;
+
+  @Prop()
+  lostReasonNote?: string;
+
+  @Prop()
+  suitableCustomerType?: boolean;
+
+  @Prop()
+  firstContactAt?: Date;
+
+  @Prop({ index: true })
   nextFollowUpAt?: Date;
 }
 
@@ -197,29 +230,8 @@ LeadSchema.index(
 );
 LeadSchema.index(
   { phoneKeys: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { 'phoneKeys.0': { $exists: true }, hasPlaceId: false },
-    name: 'uniq_phone_keys',
-  },
+  { name: 'lead_phone_keys' },
 );
-LeadSchema.index(
-  { instagramHandle: 1 },
-  { unique: true, partialFilterExpression: { instagramHandle: { $type: 'string' } }, name: 'uniq_instagram_handle' },
-);
-LeadSchema.index(
-  { facebookPath: 1 },
-  { unique: true, partialFilterExpression: { facebookPath: { $type: 'string' } }, name: 'uniq_facebook_path' },
-);
-LeadSchema.index(
-  { websiteDomain: 1 },
-  {
-    unique: true,
-    partialFilterExpression: { websiteDomain: { $type: 'string' }, hasPlaceId: false },
-    name: 'uniq_website_domain',
-  },
-);
-LeadSchema.index(
-  { placeId: 1 },
-  { unique: true, partialFilterExpression: { placeId: { $type: 'string' } }, name: 'uniq_place_id' },
-);
+LeadSchema.index({ instagramHandle: 1 }, { name: 'lead_instagram_handle' });
+LeadSchema.index({ websiteDomain: 1 }, { name: 'lead_website_domain' });
+LeadSchema.index({ placeId: 1 }, { name: 'lead_place_id' });

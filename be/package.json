@@ -11,9 +11,10 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "migrate": "ts-node -r tsconfig-paths/register src/migrations/migrate.ts",
+    "migrate": "ts-node -r tsconfig-paths/register src/scripts/migrate-system-record.ts",
     "reset-admin-password": "node dist/scripts/reset-admin-password.js",
-    "backfill-import-history": "node dist/scripts/backfill-import-history.js"
+    "backfill-import-history": "node dist/scripts/backfill-import-history.js",
+    "migrate-system-record": "node dist/scripts/migrate-system-record.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.3",

@@ -86,9 +86,19 @@ export class LeadsController {
   @Get('first-contact-limits')
   @Roles('admin', 'sales_lead')
   @Scopes('messages:log')
-  firstContactLimits() {
-    return this.leads.firstContactLimits();
+  firstContactLimits(@CurrentActor() actor: Actor) {
+    return this.leads.firstContactLimits(actor);
   }
+
+  @Post(':id/claim')
+  @Roles('admin', 'sales_lead')
+  @Scopes('leads:update_status')
+  claim(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.claimLead(id, actor); }
+
+  @Post(':id/release-hold')
+  @Roles('admin')
+  @Scopes('leads:update_status')
+  releaseHold(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.releaseHold(id, actor); }
 
   @Get('export')
   @Roles('admin', 'sales_lead')

@@ -14,6 +14,9 @@ export class MediaFlag {
   @Prop({ default: false })
   posted: boolean;
 
+  @Prop({ default: false })
+  allowRepost: boolean;
+
   @Prop()
   postedAt?: Date;
 

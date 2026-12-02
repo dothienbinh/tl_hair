@@ -128,21 +128,16 @@ describe('system-of-record migration', () => {
 });
 
 describe('lead rules', () => {
-  it('follows the status flow and lets a lead finder enrich only new or qualified leads', () => {
-    expect(canTransition('new', 'qualified')).toBe(true);
-    expect(canTransition('qualified', 'assigned')).toBe(true);
-    expect(canTransition('assigned', 'contacted')).toBe(true);
+  it('follows the six-status flow and lets a lead finder enrich only new leads', () => {
+    expect(canTransition('new', 'contacted')).toBe(true);
     expect(canTransition('contacted', 'replied')).toBe(true);
     expect(canTransition('replied', 'interested')).toBe(true);
-    expect(canTransition('interested', 'quoted')).toBe(true);
-    expect(canTransition('quoted', 'sample')).toBe(true);
-    expect(canTransition('sample', 'won')).toBe(true);
-    expect(canTransition('interested', 'won')).toBe(false);
-    expect(canTransition('quoted', 'lost')).toBe(true);
+    expect(canTransition('interested', 'won')).toBe(true);
+    expect(canTransition('interested', 'lost')).toBe(true);
     expect(canTransition('new', 'won')).toBe(false);
-    expect(canTransition('contacted', 'archived')).toBe(true);
+    expect(canTransition('lost', 'new')).toBe(false);
     expect(canEnrichLead('lead_finder', 'new')).toBe(true);
-    expect(canEnrichLead('lead_finder', 'qualified')).toBe(true);
+    expect(canEnrichLead('lead_finder', 'qualified')).toBe(false);
     expect(canEnrichLead('lead_finder', 'contacted')).toBe(false);
     expect(canEnrichLead('admin', 'won')).toBe(true);
     expect(canEnrichLead('sales_lead', 'new')).toBe(false);

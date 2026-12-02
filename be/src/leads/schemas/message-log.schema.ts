@@ -20,6 +20,9 @@ export class MessageLog {
   @Prop()
   summary?: string;
 
+  @Prop()
+  templateId?: string;
+
   @Prop({ default: false })
   firstContact?: boolean;
 

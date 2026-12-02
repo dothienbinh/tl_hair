@@ -20,6 +20,7 @@ import { Roles, Scopes } from '../auth/decorators';
 import type { Actor } from '../auth/roles';
 import { AssetsService } from './assets.service';
 import { MarkPostedDto } from './dto/mark-posted.dto';
+import { SetAllowRepostDto } from './dto/set-allow-repost.dto';
 
 const MAX_FILE_SIZE = 512 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
@@ -50,6 +51,13 @@ export class AssetsController {
       postedAt: body.postedAt,
       channel: body.channel,
     });
+  }
+
+  @Patch('allow-repost')
+  @Roles('admin')
+  @Scopes('media:mark_posted')
+  allowRepost(@Body() body: SetAllowRepostDto, @CurrentActor() actor: Actor) {
+    return this.assets.setAllowRepost(body.folder, body.filename, body.allowRepost, actor);
   }
 
   @Post('upload')

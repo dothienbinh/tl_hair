@@ -261,6 +261,13 @@ export class AuthService implements OnModuleInit {
     return this.toApiKeySummary(key);
   }
 
+  async regenerateApiKey(id: string, actor: Actor) {
+    const key = await this.apiKeys.findById(id).exec();
+    if (!key) throw new NotFoundException('API key not found');
+    if (!key.revokedAt) await this.revokeApiKey(id, actor);
+    return this.createApiKey({ name: key.name, role: key.role, scopes: key.scopes }, actor);
+  }
+
   async resolveAssignee(assignedTo: string) {
     const value = assignedTo.trim();
     if (!value) throw new BadRequestException('assignedTo is required');
@@ -313,6 +320,13 @@ export class AuthService implements OnModuleInit {
     if (!key || !isApiKeyUsable(key) || !safeEqualHex(key.keyHash, sha256(presented))) return null;
     key.lastUsedAt = new Date();
     await key.save();
+    await this.audit.record({
+      action: 'api_key.use',
+      actor: { kind: 'bot', id: key._id.toString(), keyId: key._id.toString(), role: key.role, scopes: key.scopes, label: key.name },
+      targetType: 'api_key',
+      targetId: key._id.toString(),
+      metadata: { scopes: key.scopes },
+    });
     return {
       kind: 'bot',
       id: key._id.toString(),

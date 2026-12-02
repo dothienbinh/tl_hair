@@ -25,4 +25,9 @@ export class ApiKeysController {
   revoke(@Param('id') id: string, @CurrentActor() actor: Actor) {
     return this.auth.revokeApiKey(id, actor);
   }
+
+  @Post(':id/regenerate')
+  regenerate(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.auth.regenerateApiKey(id, actor);
+  }
 }

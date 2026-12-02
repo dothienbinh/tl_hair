@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -7,6 +7,8 @@ import { PostItem } from '../posts/schemas/post-item.schema';
 import { ReelRender } from '../reels/schemas/reel-render.schema';
 import { MediaDelivery } from './schemas/media-delivery.schema';
 import { MediaFlag } from './schemas/media-flag.schema';
+import { MediaPost } from '../system-record/schemas';
+import { AuditService } from '../audit/audit.service';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 
@@ -29,6 +31,8 @@ export class AssetsService {
     @InjectModel(ReelRender.name) private readonly reelModel: Model<ReelRender>,
     @InjectModel(MediaFlag.name) private readonly flagModel: Model<MediaFlag>,
     @InjectModel(MediaDelivery.name) private readonly deliveryModel: Model<MediaDelivery>,
+    @InjectModel(MediaPost.name) private readonly mediaPostModel: Model<MediaPost>,
+    private readonly audit: AuditService,
   ) {
     this.storageRoot = resolve(process.cwd(), this.config.get<string>('UPLOAD_DIR', 'uploads'));
   }
@@ -198,6 +202,17 @@ export class AssetsService {
     if (!fileStat?.isFile()) throw new NotFoundException('Không tìm thấy file trong Khu lưu trữ.');
     const postedAt = details?.postedAt ? new Date(details.postedAt) : new Date();
     if (posted && Number.isNaN(postedAt.getTime())) throw new BadRequestException('postedAt is not a valid date');
+    if (posted) {
+      const flagBefore = await this.flagModel.findOne({ folder, filename }).lean().exec();
+      const mediaId = `${folder}/${filename}`;
+      const priorPosts = await this.mediaPostModel.find({ mediaId }).lean().exec();
+      const priorUsers = new Set(priorPosts.map((item) => item.userId));
+      if (priorPosts.length > 0 && !flagBefore?.allowRepost) throw new ConflictException('Media đã được đăng; Admin cần bật cho phép đăng trùng.');
+      if (flagBefore?.posted && !flagBefore.allowRepost) throw new ConflictException('Media đã được đăng; Admin cần bật cho phép đăng trùng.');
+      if (flagBefore?.allowRepost && priorUsers.has(actor.id)) throw new ConflictException('Bạn đã đăng media này rồi.');
+      if (flagBefore?.posted && priorPosts.length === 0 && flagBefore.actorId === actor.id) throw new ConflictException('Bạn đã đăng media này rồi.');
+      await this.mediaPostModel.create({ mediaId, userId: actor.id, postedAt, postUrl: details?.postUrl?.trim() || undefined });
+    }
     const flag = await this.flagModel.findOneAndUpdate(
       { folder, filename },
       posted
@@ -214,6 +229,7 @@ export class AssetsService {
         : { $set: { posted: false, actorType: actor.kind, actorId: actor.id }, $unset: { postedAt: 1, postUrl: 1, channel: 1 } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     ).exec();
+    if (posted) await this.audit.record({ action: 'media.mark_posted', actor, targetType: 'media', targetId: `${folder}/${filename}`, metadata: { postedAt: postedAt.toISOString(), postUrl: details?.postUrl ?? null } });
     return {
       folder,
       filename,
@@ -222,6 +238,14 @@ export class AssetsService {
       postUrl: flag.postUrl ?? null,
       channel: flag.channel ?? null,
     };
+  }
+
+  async setAllowRepost(folder: string, filename: string, allowRepost: boolean, actor: Actor) {
+    if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được cho phép đăng trùng');
+    this.assertAssetPath(folder, filename);
+    const flag = await this.flagModel.findOneAndUpdate({ folder, filename }, { $set: { allowRepost } }, { upsert: true, new: true, setDefaultsOnInsert: true }).exec();
+    await this.audit.record({ action: 'media.allow_repost', actor, targetType: 'media', targetId: `${folder}/${filename}`, metadata: { allowRepost } });
+    return { folder, filename, allowRepost: flag.allowRepost };
   }
 
   async assertCanSend(folder: string, filename: string, leadId: string) {
