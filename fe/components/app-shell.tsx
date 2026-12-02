@@ -84,11 +84,18 @@ export function AppShell({
   const pathname = usePathname();
   const session = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dueCount, setDueCount] = useState(0);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const [dueCount, setDueCount] = useState<number>();
   const menuRef = useRef<HTMLDivElement>(null);
   const links = nav.filter(
     (item) => !session || item.roles.includes(session.role),
   );
+
+  useEffect(() => {
+    if (pendingHref && (pathname === pendingHref || pathname.startsWith(`${pendingHref}/`))) {
+      setPendingHref(null);
+    }
+  }, [pathname, pendingHref]);
   const todayLabel = new Intl.DateTimeFormat("vi-VN", {
     weekday: "long",
     day: "2-digit",
@@ -127,6 +134,7 @@ export function AppShell({
   }
 
   function active(href: string) {
+    if (pendingHref) return pendingHref === href;
     if (href === "/") return pathname === "/";
     if (href === "/leads")
       return pathname.startsWith("/leads") || pathname.startsWith("/imports");
@@ -147,11 +155,13 @@ export function AppShell({
               <Link
                 className={`nav-item ${active(item.href) ? "is-active" : ""}`}
                 href={item.href}
+                prefetch
+                onClick={() => setPendingHref(item.href)}
                 key={item.href}
               >
                 <Icon size={18} strokeWidth={1.75} />
                 <span>{item.label}</span>
-                {item.count && dueCount > 0 && (
+                {item.count && dueCount !== undefined && dueCount > 0 && (
                   <em className="nav-item__count">{dueCount}</em>
                 )}
               </Link>

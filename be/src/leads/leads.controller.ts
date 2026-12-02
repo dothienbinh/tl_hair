@@ -90,6 +90,11 @@ export class LeadsController {
     return this.leads.firstContactLimits(actor);
   }
 
+  @Get('counts')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  counts() { return this.leads.statusCounts(); }
+
   @Post(':id/claim')
   @Roles('admin', 'sales_lead')
   @Scopes('leads:update_status')
@@ -236,8 +241,8 @@ export class LeadsController {
   @Get()
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @Query('phoneReview') phoneReview: string | undefined, @CurrentActor() actor: Actor) {
-    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit), phoneReview: phoneReview === '1' }, actor);
+  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @Query('skip') skip: string | undefined, @Query('phoneReview') phoneReview: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit), skip: skip === undefined ? 0 : Number(skip), phoneReview: phoneReview === '1' }, actor);
   }
 
   private async assertValid(dto: object) {

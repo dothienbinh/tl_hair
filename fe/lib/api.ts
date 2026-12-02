@@ -5,6 +5,7 @@ export type Lead = {
   _id: string;
   businessName: string;
   country?: string;
+  market?: string;
   city?: string;
   type?: string;
   instagramUrl?: string;
@@ -283,8 +284,15 @@ function parseError(body: string, status: number) {
   }
 }
 
-export async function getLeads(phoneReview = false): Promise<ApiResult<Lead[]>> {
-  return { data: await request<Lead[]>(`/leads?limit=0${phoneReview ? '&phoneReview=1' : ''}`), isDemo: false };
+export async function getLeads(phoneReview = false, options: { skip?: number; limit?: number } = {}): Promise<ApiResult<Lead[]>> {
+  const params = new URLSearchParams({ limit: String(options.limit ?? 100) });
+  if (options.skip) params.set('skip', String(options.skip));
+  if (phoneReview) params.set('phoneReview', '1');
+  return { data: await request<Lead[]>(`/leads?${params}`), isDemo: false };
+}
+
+export function getLeadCounts(): Promise<{ statuses: Record<string, number>; total: number; held: number; replied: number }> {
+  return request<{ statuses: Record<string, number>; total: number; held: number; replied: number }>("/leads/counts");
 }
 
 export function createLead(body: {

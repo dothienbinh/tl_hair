@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AiService } from '../ai/ai.service';
@@ -21,6 +21,7 @@ import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { hasUsableChannel } from './contact-presence';
 import { firstContactLimit, isFirstContactChannel } from './first-contact';
+import { normalizeLeadPage } from './lead-list-query';
 import { DEFAULT_DUPLICATE_RULES, DEFAULT_SCORE_WEIGHTS, isSuitableCustomerType, normalizeMatchName, scoreInputFromRecord, scoreLead, type ScoreInput } from '../system-record/rules';
 import { CommercialDocumentRecord } from './schemas/commercial.schema';
 import { CrawlHistory } from './schemas/crawl-history.schema';
@@ -52,7 +53,7 @@ export type IngestResult =
   | { outcome: 'error'; reason: string };
 
 @Injectable()
-export class LeadsService {
+export class LeadsService implements OnModuleInit {
   constructor(
     @InjectModel(Lead.name) private readonly leadModel: Model<Lead>,
     @InjectModel(CrawlSettings.name) private readonly crawlSettingsModel: Model<CrawlSettings>,
@@ -70,6 +71,11 @@ export class LeadsService {
     private readonly assets: AssetsService,
     private readonly audit: AuditService,
   ) {}
+
+  async onModuleInit() {
+    // Create additive indexes only; do not drop operator-managed indexes during startup.
+    await this.leadModel.createIndexes();
+  }
 
   async importLeads(leads: CreateLeadDto[], actor?: Actor) {
     const results = [];
@@ -359,14 +365,26 @@ export class LeadsService {
     return { drafted: drafted.length, leads: drafted };
   }
 
-  async findAll(filter: { status?: string; limit?: number; phoneReview?: boolean }, actor: Actor) {
+  async findAll(filter: { status?: string; limit?: number; skip?: number; phoneReview?: boolean }, actor: Actor) {
     await this.expireHolds();
     const query: Record<string, unknown> = filter.status ? { status: filter.status, ...(filter.status === 'new' ? { doNotContact: { $ne: true } } : {}) } : {};
     if (filter.phoneReview) query.phoneNeedsReview = true;
-    const request = this.leadModel.find(query).sort(filter.status === 'new' ? { potentialScore: -1, score: -1, createdAt: 1 } : { createdAt: -1 });
-    if (filter.limit && filter.limit > 0) request.limit(filter.limit);
-    const leads = await request.exec();
-    return Promise.all(leads.map((lead) => this.presentWithDuplicates(lead, actor)));
+    const { limit, skip } = normalizeLeadPage(filter.limit, filter.skip);
+    const leads = await this.leadModel.find(query)
+      .select('_id businessName nameMatchKey country city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source')
+      .sort(filter.status === 'new' ? { potentialScore: -1, score: -1, createdAt: 1 } : { createdAt: -1 })
+      .skip(skip).limit(limit).lean().exec();
+    return this.presentListWithDuplicates(leads, actor);
+  }
+
+  async statusCounts() {
+    const [rows, total, held, replied] = await Promise.all([
+      this.leadModel.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
+      this.leadModel.countDocuments({}).exec(),
+      this.leadModel.countDocuments({ $or: [{ ownerId: { $exists: true } }, { holdBy: { $exists: true } }] }).exec(),
+      this.leadModel.countDocuments({ status: 'replied' }).exec(),
+    ]);
+    return { statuses: Object.fromEntries(rows.map((row) => [String(row._id), Number(row.count)])), total, held, replied };
   }
 
   async exportLeads(actor: Actor) {
@@ -390,8 +408,8 @@ export class LeadsService {
     const { start, end } = zonedDayRange();
     const open = { status: { $nin: ['won', 'lost', 'archived'] }, doNotContact: { $ne: true } };
     const [today, overdue] = await Promise.all([
-      this.leadModel.find({ ...open, nextFollowUpAt: { $gte: start, $lt: end } }).sort({ nextFollowUpAt: 1, businessName: 1 }).exec(),
-      this.leadModel.find({ ...open, nextFollowUpAt: { $lt: start } }).sort({ nextFollowUpAt: 1, businessName: 1 }).limit(500).exec(),
+      this.leadModel.find({ ...open, nextFollowUpAt: { $gte: start, $lt: end } }).sort({ nextFollowUpAt: 1, businessName: 1 }).limit(500).lean().exec(),
+      this.leadModel.find({ ...open, nextFollowUpAt: { $lt: start } }).sort({ nextFollowUpAt: 1, businessName: 1 }).limit(500).lean().exec(),
     ]);
     return {
       today: today.map((lead) => this.present(lead, actor)),
@@ -403,12 +421,14 @@ export class LeadsService {
     if (!['any', 'whatsapp', 'instagram'].includes(missing)) {
       throw new BadRequestException('missing must be any, whatsapp, or instagram');
     }
-    const leads = await this.leadModel.find().sort({ businessName: 1 }).exec();
-    return leads.filter((lead) => {
-      if (missing === 'whatsapp') return !lead.whatsapp?.trim() && !lead.whatsappE164?.trim();
-      if (missing === 'instagram') return !lead.instagramUrl?.trim() && !lead.instagramHandle?.trim();
-      return !hasUsableChannel(lead);
-    }).map((lead) => ({
+    const blank = (field: string) => ({ $or: [{ [field]: { $exists: false } }, { [field]: null }, { [field]: '' }] });
+    const query = missing === 'whatsapp'
+      ? { $and: [blank('whatsapp'), blank('whatsappE164')] }
+      : missing === 'instagram'
+        ? { $and: [blank('instagramUrl'), blank('instagramHandle')] }
+        : { $and: [blank('whatsapp'), blank('whatsappE164'), blank('phoneE164'), blank('instagramUrl'), blank('instagramHandle'), blank('website')] };
+    const leads = await this.leadModel.find(query).sort({ businessName: 1 }).limit(200).lean().exec();
+    return leads.map((lead) => ({
       ...this.present(lead, actor),
       missingWhatsapp: !lead.whatsapp?.trim() && !lead.whatsappE164?.trim(),
       missingInstagram: !lead.instagramUrl?.trim() && !lead.instagramHandle?.trim(),
@@ -924,6 +944,28 @@ export class LeadsService {
       return { id: otherId, businessName: other.businessName, status: other.status, matchedOn: link?.matchedOn ?? [] };
     });
     return presented;
+  }
+
+  private async presentListWithDuplicates(leads: Record<string, unknown>[], actor: Actor) {
+    if (!leads.length) return [];
+    const ids = leads.map((lead) => String(lead._id));
+    const links = await this.duplicateLinkModel.find({ $or: [{ leadA: { $in: ids } }, { leadB: { $in: ids } }] }).lean().exec();
+    const otherIds = [...new Set(links.map((link) => ids.includes(link.leadA) ? link.leadB : link.leadA))];
+    const others = otherIds.length ? await this.leadModel.find({ _id: { $in: otherIds } }).select('_id businessName status').lean().exec() : [];
+    const byId = new Map(others.map((other) => [String(other._id), other]));
+    const byLead = new Map<string, typeof links>();
+    for (const link of links) for (const id of ids) {
+      if (link.leadA === id || link.leadB === id) byLead.set(id, [...(byLead.get(id) ?? []), link]);
+    }
+    return leads.map((lead) => {
+      const id = String(lead._id);
+      const duplicateMatches = (byLead.get(id) ?? []).flatMap((link) => {
+        const otherId = link.leadA === id ? link.leadB : link.leadA;
+        const other = byId.get(otherId);
+        return other ? [{ id: otherId, businessName: other.businessName, status: other.status, matchedOn: link.matchedOn ?? [] }] : [];
+      });
+      return { ...this.present(lead, actor), duplicateMatches };
+    });
   }
 
   private mapsDetails(input: IngestLead) {

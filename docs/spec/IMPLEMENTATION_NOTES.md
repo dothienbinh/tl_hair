@@ -76,3 +76,8 @@ Checks: `npm run build`, `npm run lint` (TypeScript static check; the repository
 Giữ nguyên số nhập ở `phone`/`whatsapp`; chỉ `phoneE164`/`whatsappE164` và `phoneKeys` dùng để so trùng hoặc bổ sung liên hệ. Số nội địa suy quốc gia từ country/countryCode, market, callingCode hoặc địa chỉ; không có quốc gia phù hợp thì không tự chọn vùng. `phoneNeedsReview: true` đánh dấu số cần kiểm tra. Khi chuẩn hóa thành công, cờ được xóa, trùng được kiểm tra lại và điểm tiềm năng được tính lại.
 
 Chạy backfill từ `be/` sau khi cấu hình `MONGO_URI`: `npm run build && npm run backfill-phone-e164` để xem kế hoạch khô; thêm `-- --apply` để ghi thay đổi. Script chỉ kết nối URI trong `MONGO_URI`, không gộp/xóa lead và có thể chạy lặp lại an toàn.
+# Hiệu năng danh sách (Task D)
+
+- Danh sách khách phân trang bằng `limit`/`skip`; mặc định 100 dòng và giới hạn tối đa 200 dòng mỗi lần gọi. Giao diện tải tối đa 100 dòng đầu, giữ nguyên dạng mảng API và có thể yêu cầu trang kế tiếp bằng `skip`.
+- Truy vấn danh sách dùng projection cho các trường hiển thị, `.lean()`, sắp xếp và giới hạn ở MongoDB. Liên kết trùng được lấy theo lô cho cả trang thay vì truy vấn riêng từng khách.
+- Thêm compound indexes cho trạng thái/điểm, cờ Không liên hệ, chủ sở hữu/giữ khách, SĐT cần kiểm tra, thị trường và ngày tạo. Ứng dụng gọi `createIndexes()` khi khởi động để bổ sung index đã khai báo mà không tự xóa index do vận hành quản lý.

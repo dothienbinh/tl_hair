@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ApiError,
   claimLead,
@@ -57,6 +58,7 @@ import { categoryLabel, countryName, filterStatusHistory, formatMoney, remaining
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
+import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
 
 const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost"];
 const SALES_TRANSITIONS: Record<string, string[]> = {
@@ -131,34 +133,22 @@ function Score({ lead }: { lead: Lead }) {
 }
 
 export function SystemDashboard() {
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [due, setDue] = useState<Lead[]>([]);
-  const [limits, setLimits] = useState<{ used: number; limit: number }>();
+  const overviewCache = readCache<{ leads: Lead[]; due: Lead[]; limits?: { used: number; limit: number }; statusCounts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("overview")?.value;
+  const [leads, setLeads] = useState<Lead[]>(overviewCache?.leads ?? []);
+  const [due, setDue] = useState<Lead[]>(overviewCache?.due ?? []);
+  const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(overviewCache?.limits);
+  const [countsByStatus, setCountsByStatus] = useState(overviewCache?.statusCounts ?? null);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(Boolean(overviewCache));
   useEffect(() => {
-    void Promise.all([
-      getLeads(),
-      import("../lib/api").then((api) => api.getFollowUpsDue()),
-      getFirstContactLimits(),
-    ])
-      .then(([all, follow, counter]) => {
-        setLeads(all.data);
-        setDue([...follow.overdue, ...follow.today]);
-        const first = counter.channels[0];
-        if (first) setLimits({ used: first.used, limit: first.limit });
-      })
+    void cachedRequest("overview", () => Promise.all([
+      getLeads(), import("../lib/api").then((api) => api.getFollowUpsDue()), getFirstContactLimits(), import("../lib/api").then((api) => api.getLeadCounts()),
+    ]).then(([all, follow, counter, statusCounts]) => ({ leads: all.data, due: [...follow.overdue, ...follow.today], limits: counter.channels[0], statusCounts })), {
+      onValue: (data) => { setLeads(data.leads); setDue(data.due); if (data.limits) setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
+    })
       .catch(() => setError("Không tải được số liệu."));
   }, []);
-  const counts = useMemo(
-    () =>
-      Object.fromEntries(
-        STATUSES.map((s) => [
-          s,
-          leads.filter((lead) => lead.status === s).length,
-        ]),
-      ),
-    [leads],
-  );
+  const counts = countsByStatus?.statuses ?? {};
   const tasks = [...new Map([
     ...due,
     ...leads.filter((lead) => lead.status === "replied" && !lead.doNotContact),
@@ -169,10 +159,10 @@ export function SystemDashboard() {
       <div className="page-body">
         {error && <p className="notice">{error}</p>}
         <div className="screen-stats">
-          <Stat label="Tổng khách hàng" value={leads.length} />
-          <Stat label="Khách mới" value={counts.new ?? 0} />
-          <Stat label="Đã phản hồi" value={counts.replied ?? 0} />
-          <Stat label="Thành công" value={counts.won ?? 0} />
+          <Stat label="Tổng khách hàng" value={countsByStatus ? countsByStatus.total : <SkeletonBlock />} />
+          <Stat label="Khách mới" value={loaded ? counts.new ?? 0 : <SkeletonBlock />} />
+          <Stat label="Đã phản hồi" value={loaded ? counts.replied ?? 0 : <SkeletonBlock />} />
+          <Stat label="Thành công" value={loaded ? counts.won ?? 0 : <SkeletonBlock />} />
         </div>
         <div className="screen-grid cols-2">
           <section className="screen-card">
@@ -183,11 +173,11 @@ export function SystemDashboard() {
                 <div className="funnel-track">
                   <span
                     style={{
-                      width: `${leads.length ? (Number(counts[s] ?? 0) / leads.length) * 100 : 0}%`,
+                      width: `${countsByStatus?.total ? (Number(counts[s] ?? 0) / countsByStatus.total) * 100 : 0}%`,
                     }}
                   />
                 </div>
-                <b>{counts[s] ?? 0}</b>
+                <b>{countsByStatus ? counts[s] ?? 0 : <SkeletonBlock />}</b>
               </div>
             ))}
           </section>
@@ -195,12 +185,10 @@ export function SystemDashboard() {
             <h2>Việc hôm nay</h2>
             <p className="muted">Liên hệ lần đầu hôm nay</p>
             <p className="kpi-big">
-              {limits ? `${limits.used}/${limits.limit}` : "—"}
+              {limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />}
             </p>
             <p className="subtle">
-              Khách đang giữ: {leads.filter((lead) => lead.holdBy).length} · Cần
-              trả lời:{" "}
-              {leads.filter((lead) => lead.status === "replied").length}
+              {countsByStatus ? `Khách đang giữ: ${countsByStatus.held} · Cần trả lời: ${countsByStatus.replied}` : <SkeletonBlock />}
             </p>
             <div className="divider" />
             {tasks.slice(0, 6).map((lead) => (
@@ -216,7 +204,8 @@ export function SystemDashboard() {
                 <StatusBadge lead={lead} />
               </Link>
             ))}
-            {tasks.length === 0 && (
+            {!loaded && <DetailSkeleton />}
+            {loaded && tasks.length === 0 && (
               <p className="subtle">Chưa có việc cần làm.</p>
             )}
           </section>
@@ -226,7 +215,10 @@ export function SystemDashboard() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: number | string }) {
+function SkeletonBlock() { return <span className="skeleton skeleton--value" aria-label="Đang tải" />; }
+function DetailSkeleton() { return <section className="screen-card detail-skeleton"><SkeletonBlock /><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /></section>; }
+
+function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <article className="screen-stat">
       <span>{label}</span>
@@ -237,40 +229,80 @@ function Stat({ label, value }: { label: string; value: number | string }) {
 
 export function SystemLeads() {
   const session = useSession();
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
-  const [country, setCountry] = useState("all");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const filterUrl = `/leads${searchParams.toString() ? `?${searchParams}` : ""}`;
+  const [leads, setLeads] = useState<Lead[]>(() => readCache<{ leads: Lead[] }>("leads")?.value?.leads ?? []);
+  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const [status, setStatus] = useState(searchParams.get("status") ?? "all");
+  const [country, setCountry] = useState(searchParams.get("country") ?? "all");
+  const [market, setMarket] = useState(searchParams.get("market") ?? "all");
+  const [phoneReview, setPhoneReview] = useState(searchParams.get("phoneReview") === "1");
+  const [sort, setSort] = useState(searchParams.get("sort") ?? "score");
+  const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
+  const [hasMore, setHasMore] = useState((readCache<{ leads: Lead[] }>("leads")?.value?.leads.length ?? 0) === 100);
   const [error, setError] = useState("");
-  const [limits, setLimits] = useState<{ used: number; limit: number }>();
+  const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(() => readCache<{ leads: Lead[]; counter: { channels: Array<{ used: number; limit: number }> } }>("leads")?.value?.counter.channels[0]);
+  const restoredScrollKey = useRef<string | null>(null);
+  const updateFilterParam = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (value) next.set(key, value); else next.delete(key);
+    router.replace(`/leads${next.size ? `?${next}` : ""}`, { scroll: false });
+  };
   const load = () =>
-    Promise.all([getLeads(), getFirstContactLimits()])
-      .then(([r, counter]) => {
-        setLeads(r.data);
+    cachedRequest("leads", () => Promise.all([getLeads(), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
+      onValue: ({ leads: rows, counter }) => {
+        setLeads(rows);
+        setHasMore(rows.length === 100);
+        setLoaded(true);
         const first = counter.channels[0];
         if (first) setLimits({ used: first.used, limit: first.limit });
-      })
+      },
+    })
       .catch(() => setError("Không tải được danh sách khách hàng."));
   useEffect(() => {
     void load();
   }, []);
+  useEffect(() => {
+    setQuery(searchParams.get("q") ?? "");
+    setStatus(searchParams.get("status") ?? "all");
+    setCountry(searchParams.get("country") ?? "all");
+    setMarket(searchParams.get("market") ?? "all");
+    setPhoneReview(searchParams.get("phoneReview") === "1");
+    setSort(searchParams.get("sort") ?? "score");
+  }, [searchParams]);
+  useEffect(() => {
+    const key = `leads-scroll:${filterUrl}`;
+    const restore = () => { const value = sessionStorage.getItem(key); if (value) window.scrollTo(0, Number(value)); };
+    if (loaded && restoredScrollKey.current !== key) {
+      restoredScrollKey.current = key;
+      requestAnimationFrame(restore);
+    }
+    const save = () => sessionStorage.setItem(key, String(window.scrollY));
+    window.addEventListener("scroll", save, { passive: true });
+    return () => { save(); window.removeEventListener("scroll", save); };
+  }, [filterUrl, loaded, leads.length]);
   const countries = [
     ...new Set(leads.map((lead) => lead.country).filter(Boolean)),
   ] as string[];
+  const markets = [...new Set(leads.map((lead) => lead.market).filter(Boolean))] as string[];
   const filtered = leads
     .filter(
       (lead) =>
         (status === "all" || lead.status === status) &&
         (country === "all" || lead.country === country) &&
+        (market === "all" || lead.market === market) &&
+        (!phoneReview || lead.phoneNeedsReview) &&
         `${lead.businessName} ${lead.city ?? ""} ${lead.phone ?? ""} ${lead.instagramHandle ?? ""}`
           .toLowerCase()
           .includes(query.toLowerCase()),
     )
-    .sort((a, b) => scoreValue(b) - scoreValue(a));
+    .sort((a, b) => sort === "name" ? a.businessName.localeCompare(b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : scoreValue(b) - scoreValue(a));
   const canClaim = session?.role === "admin" || session?.role === "sales_lead";
   async function claim(lead: Lead) {
     try {
       await claimLead(lead._id);
+      invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCache(`lead:${lead._id}`);
       await load();
       setError("");
     } catch (cause) {
@@ -280,6 +312,15 @@ export function SystemLeads() {
           : "Không thể nhận khách này. Vui lòng tải lại để kiểm tra quyền giữ.",
       );
     }
+  }
+  async function loadMore() {
+    try {
+      const next = await getLeads(false, { skip: leads.length });
+      const combined = [...leads, ...next.data];
+      setLeads(combined);
+      writeCache("leads", { leads: combined, counter: { channels: limits ? [limits] : [] } });
+      setHasMore(next.data.length === 100);
+    } catch { setError("Không tải thêm được khách hàng."); }
   }
   return (
     <AppShell
@@ -297,9 +338,9 @@ export function SystemLeads() {
             aria-label="Tìm khách hàng"
             placeholder="Tìm tên, thành phố, số điện thoại…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); updateFilterParam("q", e.target.value); }}
           />
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select value={status} onChange={(e) => { setStatus(e.target.value); updateFilterParam("status", e.target.value === "all" ? "" : e.target.value); }}>
             <option value="all">Tất cả trạng thái</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
@@ -307,14 +348,17 @@ export function SystemLeads() {
               </option>
             ))}
           </select>
-          <select value={country} onChange={(e) => setCountry(e.target.value)}>
+          <select value={country} onChange={(e) => { setCountry(e.target.value); updateFilterParam("country", e.target.value === "all" ? "" : e.target.value); }}>
             <option value="all">Tất cả thị trường</option>
             {countries.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
-          <span className="subtle">{filtered.length} khách</span>
-          {limits && <span className="subtle">Liên hệ lần đầu hôm nay: {limits.used}/{limits.limit}</span>}
+          <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>
+          <select value={sort} onChange={(event) => { setSort(event.target.value); updateFilterParam("sort", event.target.value === "score" ? "" : event.target.value); }} aria-label="Sắp xếp khách hàng"><option value="score">Điểm tiềm năng cao nhất</option><option value="created">Mới cập nhật</option><option value="name">Tên A–Z</option></select>
+          <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
+          {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
+          {limits ? <span className="subtle">Liên hệ lần đầu hôm nay: {limits.used}/{limits.limit}</span> : <SkeletonBlock />}
         </div>
         <div className="table-wrap">
           <table className="data-table leads-table">
@@ -339,14 +383,16 @@ export function SystemLeads() {
               </tr>
             </thead>
             <tbody>
+              {!loaded && Array.from({ length: 6 }, (_, index) => <tr key={`loading-${index}`} className="skeleton-row">{[35,14,7,8,12,12,12].map((width, cell) => <td key={cell}><span className="skeleton skeleton--line" style={{ width: `${Math.max(width * 1.5, 52)}px` }} /></td>)}</tr>)}
               {filtered.map((lead) => (
                 <tr key={lead._id}>
                   <td>
                     <Link
                       className="lead-name-link"
                       href={`/leads/${lead._id}`}
+                      scroll={false}
                     >
-                      {lead.businessName}
+                        {lead.businessName}
                     </Link>
                     <div className="subtle">
                       {categoryLabel(lead.type || lead.customerType) || "—"}
@@ -408,10 +454,11 @@ export function SystemLeads() {
               ))}
             </tbody>
           </table>
-          {filtered.length === 0 && (
+          {loaded && filtered.length === 0 && (
             <p className="screen-card subtle">Không có khách phù hợp bộ lọc.</p>
           )}
         </div>
+        {loaded && hasMore && <button className="outline-button" type="button" onClick={() => void loadMore()}>Tải thêm khách hàng</button>}
       </div>
     </AppShell>
   );
@@ -421,8 +468,9 @@ export function SystemLeadDetail() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const session = useSession();
-  const [lead, setLead] = useState<Lead | null>(null);
-  const [messages, setMessages] = useState<LeadMessage[]>([]);
+  const [lead, setLead] = useState<Lead | null>(() => readCache<{ lead: Lead }>(`lead:${id}`)?.value?.lead ?? null);
+  const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[] }>(`lead:${id}`)?.value;
+  const [messages, setMessages] = useState<LeadMessage[]>(detailCache?.messages ?? []);
   const [history, setHistory] = useState<
     Array<{
       from?: string;
@@ -431,8 +479,8 @@ export function SystemLeadDetail() {
       actorLabel?: string;
       lostReason?: string;
     }>
-  >([]);
-  const [orders, setOrders] = useState<CommercialDoc[]>([]);
+  >(() => detailCache?.history ?? []);
+  const [orders, setOrders] = useState<CommercialDoc[]>(detailCache?.orders ?? []);
   const [orderProduct, setOrderProduct] = useState("");
   const [orderTotal, setOrderTotal] = useState("");
   const [orderCurrency, setOrderCurrency] = useState("USD");
@@ -449,16 +497,18 @@ export function SystemLeadDetail() {
   const [entryText, setEntryText] = useState("");
   const [limits, setLimits] = useState<{ used: number; limit: number }>();
   const load = () =>
-    Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id)])
-      .then(([l, m, h, counter, settings, orderRows]) => {
-        setLead(l.data);
-        setMessages(m);
-        setHistory(filterStatusHistory(h));
+    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id)])
+      .then(([l, m, h, counter, settings, orderRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows })), {
+      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows }) => {
+        setLead(leadData);
+        setMessages(messageRows);
+        setHistory(historyRows);
         setOrders(orderRows);
         setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
         const first = counter.channels[0];
         if (first) setLimits({ used: first.used, limit: first.limit });
-      })
+      },
+    })
       .catch(() => setError("Không tải được hồ sơ khách hàng."));
   useEffect(() => {
     void load();
@@ -466,7 +516,7 @@ export function SystemLeadDetail() {
   if (!lead)
     return (
       <AppShell title="Chi tiết khách">
-        <div className="page-body">{error || "Đang tải…"}</div>
+        <div className="page-body">{error || <DetailSkeleton />}</div>
       </AppShell>
     );
   const admin = session?.role === "admin";
@@ -476,6 +526,7 @@ export function SystemLeadDetail() {
     if (next === "lost" && lead.status !== "lost") { setLostDialogOpen(true); return; }
     try {
       await updateLeadStatus(id, { status: next });
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setError("");
       await load();
     } catch {
@@ -484,6 +535,7 @@ export function SystemLeadDetail() {
   }
   async function saveLost(reason: string, note?: string) {
     await updateLeadStatus(id, { status: "lost", lostReason: reason, lostReasonNote: note });
+    invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
     setLostDialogOpen(false);
     setError("");
     await load();
@@ -491,6 +543,7 @@ export function SystemLeadDetail() {
   async function toggleDnc() {
     try {
       await setDoNotContact(id, !lead!.doNotContact, dncReason);
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setDncReason("");
       await load();
     } catch {
@@ -500,6 +553,7 @@ export function SystemLeadDetail() {
   async function claim() {
     try {
       await claimLead(id);
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       await load();
     } catch {
       setError("Không thể nhận khách này.");
@@ -513,6 +567,7 @@ export function SystemLeadDetail() {
         channel: entryChannel,
         text: entryText.trim(),
       });
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setEntryText("");
       setError("");
       await load();
@@ -794,26 +849,32 @@ function Contact({ label, value, phoneNeedsReview }: { label: string; value?: st
 
 export function SystemOutreach() {
   const session = useSession();
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [due, setDue] = useState<Lead[]>([]);
-  const [templates, setTemplates] = useState<MessageTemplate[]>([]);
-  const [limits, setLimits] = useState<{ used: number; limit: number }>();
+  const outreachCache = readCache<{ leads: Lead[]; due: Lead[]; templates: MessageTemplate[]; limits?: { used: number; limit: number }; counts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("outreach")?.value;
+  const [leads, setLeads] = useState<Lead[]>(outreachCache?.leads ?? []);
+  const [due, setDue] = useState<Lead[]>(outreachCache?.due ?? []);
+  const [templates, setTemplates] = useState<MessageTemplate[]>(outreachCache?.templates ?? []);
+  const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(outreachCache?.limits);
+  const [leadCounts, setLeadCounts] = useState(outreachCache?.counts ?? null);
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(Boolean(outreachCache));
   const load = () =>
-    Promise.all([
+    cachedRequest("outreach", () => Promise.all([
       getLeads(),
       import("../lib/api").then((a) => a.getFollowUpsDue()),
       getMessageTemplates(),
       getFirstContactLimits(),
-    ])
-      .then(([l, d, t, k]) => {
-        setLeads(l.data);
-        setDue([...d.overdue, ...d.today]);
-        setTemplates(t);
-        const x = k.channels[0];
+      import("../lib/api").then((a) => a.getLeadCounts()),
+    ]).then(([l, d, t, k, counts]) => ({ leads: l.data, due: [...d.overdue, ...d.today], templates: t, limits: k.channels[0], counts })), {
+      onValue: ({ leads: leadRows, due: dueRows, templates: templateRows, limits: x, counts }) => {
+        setLeads(leadRows);
+        setDue(dueRows);
+        setTemplates(templateRows);
+        setLoaded(true);
+        setLeadCounts(counts);
         if (x) setLimits({ used: x.used, limit: x.limit });
-      })
+      },
+    })
       .catch(() => setError("Không tải được danh sách Tiếp cận."));
   useEffect(() => {
     void load();
@@ -839,6 +900,7 @@ export function SystemOutreach() {
         text: t.body,
         templateId: t._id,
       });
+      invalidateCache("outreach"); invalidateCache("leads"); invalidateCache("overview"); invalidateCachePrefix("reports:"); invalidateCache(`lead:${lead._id}`);
       await load();
       setError("");
     } catch {
@@ -850,24 +912,24 @@ export function SystemOutreach() {
   return (
     <AppShell title="Tiếp cận">
       <div className="page-body">
-        <p className="outreach-quota-line">{limits ? remainingQuotaText(limits.used, limits.limit) : "Đang tải hạn mức liên hệ."}</p>
+        <p className="outreach-quota-line">{limits ? remainingQuotaText(limits.used, limits.limit) : <SkeletonBlock />}</p>
         {error && <p className="notice">{error}</p>}
         <div className="screen-stats">
           <Stat
             label="Mới DM hôm nay / KPI"
-            value={limits ? `${limits.used}/${limits.limit}` : "—"}
+            value={limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />}
           />
           <Stat
             label="Đã phản hồi"
-            value={leads.filter((l) => l.status === "replied").length}
+            value={leadCounts ? leadCounts.replied : <SkeletonBlock />}
           />
           <Stat
             label="Quan tâm"
-            value={leads.filter((l) => l.status === "interested").length}
+            value={leadCounts ? leadCounts.statuses.interested ?? 0 : <SkeletonBlock />}
           />
           <Stat
             label="Đang giữ"
-            value={leads.filter((l) => Boolean(l.holdBy)).length}
+            value={leadCounts ? leadCounts.held : <SkeletonBlock />}
           />
         </div>
         <TaskGroup
@@ -894,6 +956,7 @@ export function SystemOutreach() {
           lockText={quotaLockText}
           currentUserId={session?.id}
           newLeadQueue
+          loaded={loaded}
         />
         <TaskGroup
           title="Cần trả lời"
@@ -905,6 +968,7 @@ export function SystemOutreach() {
           readOnly={session?.role === "viewer"}
           onMark={mark}
           currentUserId={session?.id}
+          loaded={loaded}
         />
         <TaskGroup
           title="Cần chăm sóc lại"
@@ -916,6 +980,7 @@ export function SystemOutreach() {
           readOnly={session?.role === "viewer"}
           onMark={mark}
           currentUserId={session?.id}
+          loaded={loaded}
         />
       </div>
     </AppShell>
@@ -934,6 +999,7 @@ function TaskGroup({
   lockText,
   currentUserId,
   newLeadQueue = false,
+  loaded = true,
 }: {
   title: string;
   rows: Lead[];
@@ -949,12 +1015,14 @@ function TaskGroup({
   lockText?: string;
   currentUserId?: string;
   newLeadQueue?: boolean;
+  loaded?: boolean;
 }) {
   return (
     <section className="screen-card task-group">
       <h2>{title}</h2>
       {locked && lockText && <p className="disabled-reason">{lockText}</p>}
-      {rows.length === 0 && (
+      {!loaded && <div className="task-skeleton"><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /></div>}
+      {loaded && rows.length === 0 && (
         <p className="subtle">Chưa có khách trong nhóm này.</p>
       )}
       {rows.map((lead) => {
@@ -1036,6 +1104,7 @@ function TaskGroup({
 
 export function SystemCrawlHistory() {
   const [runs, setRuns] = useState<CrawlRecord[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState<CrawlRecord | null>(null);
   const [dups, setDups] = useState<
     Array<{
@@ -1049,8 +1118,8 @@ export function SystemCrawlHistory() {
   const [error, setError] = useState("");
   useEffect(() => {
     void getCrawlRecords()
-      .then(setRuns)
-      .catch(() => setError("Không tải được lịch sử crawl."));
+      .then((rows) => { setRuns(rows); setLoaded(true); })
+      .catch(() => { setError("Không tải được lịch sử crawl."); setLoaded(true); });
   }, []);
   async function showDuplicates(run: CrawlRecord) {
     setSelected(run);
@@ -1089,10 +1158,10 @@ export function SystemCrawlHistory() {
       <div className="page-body">
         {error && <p className="notice">{error}</p>}
         <div className="screen-stats">
-          <Stat label="Số lần chạy" value={runs.length} />
-          <Stat label="Đã nhận" value={sums.received} />
-          <Stat label="Thêm mới" value={sums.added} />
-          <Stat label="Trùng bỏ qua" value={sums.duplicates} />
+          <Stat label="Số lần chạy" value={loaded ? runs.length : <SkeletonBlock />} />
+          <Stat label="Đã nhận" value={loaded ? sums.received : <SkeletonBlock />} />
+          <Stat label="Thêm mới" value={loaded ? sums.added : <SkeletonBlock />} />
+          <Stat label="Trùng bỏ qua" value={loaded ? sums.duplicates : <SkeletonBlock />} />
         </div>
         <div className="table-wrap">
           <table className="data-table">
@@ -1108,6 +1177,7 @@ export function SystemCrawlHistory() {
               </tr>
             </thead>
             <tbody>
+              {!loaded && Array.from({ length: 5 }, (_, index) => <tr key={`crawl-loading-${index}`} className="skeleton-row">{[7,15,8,8,8,8,12].map((width, cell) => <td key={cell}><span className="skeleton skeleton--line" style={{ width: `${width * 5}px` }} /></td>)}</tr>)}
               {runs.map((run) => (
                 <tr key={run._id}>
                   <td>{dateText(run.createdAt)}</td>
@@ -1136,7 +1206,7 @@ export function SystemCrawlHistory() {
               ))}
             </tbody>
           </table>
-          {runs.length === 0 && (
+          {loaded && runs.length === 0 && (
             <p className="screen-card subtle">Chưa có lượt crawl.</p>
           )}
         </div>
@@ -1201,14 +1271,16 @@ export function SystemAssets() {
   const [lightbox, setLightbox] = useState<StoredAsset | null>(null);
   const [repost, setRepost] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
   const canUpload = session?.role === "admin" || session?.role === "sales_lead";
   const load = () =>
     getAssets()
       .then((r) => {
         setAssets(r.assets);
         setRepost(Object.fromEntries(r.assets.map((asset) => [asset.filename, Boolean(asset.allowRepost)])));
+        setLoaded(true);
       })
-      .catch(() => setError("Không tải được thư viện media."));
+      .catch(() => { setError("Không tải được thư viện media."); setLoaded(true); });
   useEffect(() => {
     void load();
   }, []);
@@ -1268,6 +1340,7 @@ export function SystemAssets() {
           </button>
         </div>
         <div className="media-square-grid">
+          {!loaded && Array.from({ length: 6 }, (_, index) => <div key={`media-loading-${index}`} className="skeleton media-square" />)}
           {assets
             .filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach")
             .map((a) => (
@@ -1306,7 +1379,7 @@ export function SystemAssets() {
               </article>
             ))}
         </div>
-        {assets.filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach").length === 0 && (
+        {loaded && assets.filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach").length === 0 && (
           <section className="screen-card subtle">
             {tab === "social" ? "Thư viện chưa có media." : "Chưa có media trong thư viện Gửi khách."}
           </section>
@@ -1326,18 +1399,19 @@ export function SystemAssets() {
 }
 
 export function SystemReports() {
-  const [report, setReport] = useState<Report | null>(null);
+  const [report, setReport] = useState<Report | null>(() => readCache<Report>("reports:")?.value ?? null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(Boolean(readCache<Report>("reports:")));
   useEffect(() => {
-    void getReport()
-      .then(setReport)
+    void cachedRequest("reports:", () => getReport(), { onValue: (value) => { setReport(value); setLoaded(true); } })
       .catch(() => setError("Không tải được báo cáo."));
   }, []);
   async function apply() {
     try {
-      setReport(await getReport({ from, to }));
+      const key = `reports:${from}:${to}`;
+      await cachedRequest(key, () => getReport({ from, to }), { onValue: (value) => { setReport(value); setLoaded(true); } });
     } catch {
       setError("Không tải được báo cáo trong khoảng ngày này.");
     }
@@ -1367,6 +1441,7 @@ export function SystemReports() {
             Xem báo cáo
           </button>
         </div>
+        {!report && !loaded && <div className="screen-grid cols-2"><DetailSkeleton /><DetailSkeleton /></div>}
         {report && (
           <div className="screen-grid cols-2">
             <section className="screen-card">
@@ -1452,6 +1527,7 @@ export function SystemSettings() {
   >([]);
   const [error, setError] = useState("");
   const [secret, setSecret] = useState("");
+  const [loaded, setLoaded] = useState(false);
   const load = () =>
     Promise.all([
       getUsers(),
@@ -1466,8 +1542,9 @@ export function SystemSettings() {
         setSettings(s);
         setTemplates(t);
         setNotes(n);
+        setLoaded(true);
       })
-      .catch(() => setError("Không tải được dữ liệu cài đặt."));
+      .catch(() => { setError("Không tải được dữ liệu cài đặt."); setLoaded(true); });
   useEffect(() => {
     void load();
   }, []);
@@ -1502,6 +1579,8 @@ export function SystemSettings() {
             </button>
           ))}
         </div>
+        {!loaded && <DetailSkeleton />}
+        {loaded && <>
         {tab === "users" && <UsersSettings users={users} refresh={load} />}
         {tab === "keys" && (
           <section className="screen-card">
@@ -1646,6 +1725,7 @@ export function SystemSettings() {
             ))}
           </section>
         )}
+        </>}
       </div>
     </AppShell>
   );

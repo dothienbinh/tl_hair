@@ -130,8 +130,8 @@ export class SystemRecordService {
     if ([...requested].some((key) => !allowed.has(key))) throw new BadRequestException('Trường missing không hợp lệ');
     const all = await this.leads.findAll({}, actor);
     return all.filter((lead) => [...requested].some((key) => {
-      if (key === 'ig') return !lead.instagramHandle && !lead.instagramUrl;
-      if (key === 'phone') return !lead.phoneE164;
+      if (key === 'ig') return !lead['instagramHandle'] && !lead['instagramUrl'];
+      if (key === 'phone') return !lead['phoneE164'];
       return !lead[key];
     }));
   }
