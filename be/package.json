@@ -15,7 +15,8 @@
     "reset-admin-password": "node dist/scripts/reset-admin-password.js",
     "backfill-import-history": "node dist/scripts/backfill-import-history.js",
     "backfill-phone-e164": "node dist/scripts/backfill-phone-e164.js",
-    "migrate-system-record": "node dist/scripts/migrate-system-record.js"
+    "migrate-system-record": "node dist/scripts/migrate-system-record.js",
+    "hide-duplicate-leads": "node dist/scripts/hide-duplicate-leads.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.3",

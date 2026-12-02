@@ -16,6 +16,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getFollowUpsDue, logout } from "../lib/api";
 import { APP_TZ, initials } from "../lib/presentation";
+import { readLastLeadsListUrl, subscribeToLastLeadsListUrl } from "../lib/leads-list-url";
 import { useSession } from "./auth-gate";
 
 const nav = [
@@ -86,6 +87,7 @@ export function AppShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [dueCount, setDueCount] = useState<number>();
+  const [leadsListUrl, setLeadsListUrl] = useState("/leads");
   const menuRef = useRef<HTMLDivElement>(null);
   const links = nav.filter(
     (item) => !session || item.roles.includes(session.role),
@@ -96,6 +98,11 @@ export function AppShell({
       setPendingHref(null);
     }
   }, [pathname, pendingHref]);
+  useEffect(() => {
+    const update = () => setLeadsListUrl(readLastLeadsListUrl());
+    update();
+    return subscribeToLastLeadsListUrl(update);
+  }, []);
   const todayLabel = new Intl.DateTimeFormat("vi-VN", {
     weekday: "long",
     day: "2-digit",
@@ -134,9 +141,9 @@ export function AppShell({
   }
 
   function active(href: string) {
-    if (pendingHref) return pendingHref === href;
+    if (pendingHref) return pendingHref.split("?")[0] === href.split("?")[0];
     if (href === "/") return pathname === "/";
-    if (href === "/leads")
+    if (href.startsWith("/leads"))
       return pathname.startsWith("/leads") || pathname.startsWith("/imports");
     return pathname === href || pathname.startsWith(`${href}/`);
   }
@@ -151,13 +158,14 @@ export function AppShell({
         <nav className="sidebar__nav">
           {links.map((item) => {
             const Icon = item.icon;
+            const href = item.label === "Khách hàng" ? leadsListUrl : item.href;
             return (
               <Link
                 className={`nav-item ${active(item.href) ? "is-active" : ""}`}
-                href={item.href}
+                href={href}
                 prefetch
                 onClick={() => setPendingHref(item.href)}
-                key={item.href}
+                key={item.label}
               >
                 <Icon size={18} strokeWidth={1.75} />
                 <span>{item.label}</span>

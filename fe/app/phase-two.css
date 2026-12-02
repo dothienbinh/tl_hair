@@ -23,6 +23,11 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .skeleton--value{display:inline-block;width:72px;height:28px;border-radius:6px;background:#E9EDF3;vertical-align:middle}
 .skeleton--line{display:block;height:14px;border-radius:6px;background:#E9EDF3}
 .skeleton-row td{height:52px}
+.page-body{padding-bottom:32px}
+.screen-stats,.toolbar,.gradient-banner,.task-group,.detail-page>.detail-header,.outreach-quota-line{margin-bottom:0}
+.table-wrap .data-table.leads-table th:last-child,.table-wrap .data-table.leads-table td:last-child{padding-right:16px;overflow:visible}
+@media(max-width:720px){.leads-table th:last-child,.leads-table td:last-child{padding-right:16px!important}}
 .skeleton-row .skeleton{max-width:100%}
 .detail-skeleton{display:grid;gap:18px;min-height:240px}
 .filter-check{display:inline-flex;align-items:center;gap:7px;color:var(--text-2);font-size:13px}
+.screen-stats{margin-bottom:0}

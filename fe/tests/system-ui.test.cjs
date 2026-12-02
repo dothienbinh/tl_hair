@@ -49,14 +49,46 @@ test("translates customer categories and formats unknown imported values", () =>
   assert.equal(categoryLabel("hair_tools_vendor"), "Hair Tools Vendor");
 });
 
-test("filters unchanged status events and keeps changed or initial events", () => {
-  const { filterStatusHistory } = presentationExports;
+test("filters no-op status events and keeps real status changes", () => {
+  const { filterStatusHistory, isNoOpStatusChange } = presentationExports;
   const events = [
     { from: "new", to: "new", at: "migration" },
     { from: "new", to: "contacted", at: "sent" },
     { to: "new", at: "created" },
+    { fromStatus: "new", toStatus: "new", at: "alternate-migration" },
+    { previous: "contacted", to: "replied", at: "alternate-change" },
   ];
-  assert.deepEqual(filterStatusHistory(events), [events[1], events[2]]);
+  assert.deepEqual(filterStatusHistory(events), [events[1], events[4]]);
+  assert.equal(isNoOpStatusChange({ from: "contacted", to: "contacted" }), true);
+  assert.equal(isNoOpStatusChange({ from: "contacted", to: "replied" }), false);
+});
+
+test("stores and reads the last leads list URL, defaulting to /leads", () => {
+  const helperSource = fs.readFileSync(path.join(__dirname, "../lib/leads-list-url.ts"), "utf8");
+  const helperJs = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const helperExports = {};
+  new Function("exports", "require", helperJs)(helperExports, require);
+  const storage = new Map();
+  const previousWindow = global.window;
+  global.window = {
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+    dispatchEvent: () => true,
+  };
+  try {
+    assert.equal(helperExports.readLastLeadsListUrl(), "/leads");
+    assert.equal(helperExports.saveLastLeadsListUrl("/leads?q=salon&status=contacted"), "/leads?q=salon&status=contacted");
+    assert.equal(helperExports.readLastLeadsListUrl(), "/leads?q=salon&status=contacted");
+    storage.set(helperExports.LAST_LEADS_LIST_URL_KEY, "/leads/123");
+    assert.equal(helperExports.readLastLeadsListUrl(), "/leads");
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+  }
 });
 
 test("shows remaining first-contact quota without going below zero", () => {

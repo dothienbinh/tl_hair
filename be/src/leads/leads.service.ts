@@ -29,6 +29,7 @@ import { CrawlSettings } from './schemas/crawl-settings.schema';
 import { Lead, LeadDocument } from './schemas/lead.schema';
 import { MessageLog } from './schemas/message-log.schema';
 import { StatusEvent } from './schemas/status-event.schema';
+import { isNoOpStatusChange } from './status-history.util';
 import { FollowUp, LeadContact, LeadDuplicateLink, MessageTemplate, Setting } from '../system-record/schemas';
 
 export type IngestLead = MappedLead & {
@@ -153,8 +154,9 @@ export class LeadsService implements OnModuleInit {
         googleMapsUrl: this.blank(input.mapsUrl) ?? this.blank(input.googleMapsUrl),
         website: this.blank(input.website),
         profileUrl: this.blank(input.profileUrl),
-        rating: input.rating,
-        reviewCount: input.reviewCount,
+        rating: input.rating ?? (input as IngestLead & { totalScore?: number }).totalScore,
+        reviewsCount: input.reviewsCount ?? input.reviewCount,
+        reviewCount: input.reviewsCount ?? input.reviewCount,
         ...this.mapsDetails(input),
         note: this.blank(input.notes) ?? this.blank(input.note),
         source: this.blank(input.source) ?? this.blank(input.sourceActor) ?? (actor?.kind === 'bot' ? 'bot' : 'manual'),
@@ -355,7 +357,7 @@ export class LeadsService implements OnModuleInit {
   }
 
   async draftMessagesForQualified(limit = 50, channel = 'instagram') {
-    const leads = await this.leadModel.find({ status: 'new' }).sort({ score: -1, createdAt: 1 }).limit(limit).exec();
+    const leads = await this.sortedNewLeads({ doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } }, limit);
     const drafted = [];
 
     for (const lead of leads) {
@@ -367,13 +369,12 @@ export class LeadsService implements OnModuleInit {
 
   async findAll(filter: { status?: string; limit?: number; skip?: number; phoneReview?: boolean }, actor: Actor) {
     await this.expireHolds();
-    const query: Record<string, unknown> = filter.status ? { status: filter.status, ...(filter.status === 'new' ? { doNotContact: { $ne: true } } : {}) } : {};
+    const query: Record<string, unknown> = filter.status ? { status: filter.status, ...(filter.status === 'new' ? { doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } } : {}) } : {};
     if (filter.phoneReview) query.phoneNeedsReview = true;
     const { limit, skip } = normalizeLeadPage(filter.limit, filter.skip);
-    const leads = await this.leadModel.find(query)
-      .select('_id businessName nameMatchKey country city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source')
-      .sort(filter.status === 'new' ? { potentialScore: -1, score: -1, createdAt: 1 } : { createdAt: -1 })
-      .skip(skip).limit(limit).lean().exec();
+    const leads = filter.status === 'new'
+      ? await this.sortedNewLeads(query, limit, skip)
+      : await this.leadModel.find(query).select('_id businessName nameMatchKey country city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source rating reviewsCount reviewCount hiddenAsDuplicate duplicateOf').sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec();
     return this.presentListWithDuplicates(leads, actor);
   }
 
@@ -450,6 +451,16 @@ export class LeadsService implements OnModuleInit {
     const lead = await this.leadModel.findById(id).exec();
     if (!lead) throw new NotFoundException('Lead not found');
     return lead;
+  }
+
+  async clearDuplicateLabel(id: string, actor: Actor) {
+    if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được bỏ nhãn bản trùng');
+    const lead = await this.findOne(id);
+    lead.hiddenAsDuplicate = false;
+    lead.duplicateOf = undefined;
+    await lead.save();
+    await this.audit.record({ action: 'lead.duplicate_label.clear', actor, targetType: 'lead', targetId: id });
+    return this.presentWithDuplicates(lead, actor);
   }
 
   async enrichByPlaceId(placeId: string, contact: UpdateLeadContactDto, actor: Actor) {
@@ -792,7 +803,7 @@ export class LeadsService implements OnModuleInit {
   async statusHistory(id: string) {
     await this.findOne(id);
     const events = await this.statusModel.find({ leadId: id }).sort({ at: 1 }).lean().exec();
-    return events.filter((event) => event.from !== event.to);
+    return events.filter((event) => !isNoOpStatusChange(event));
   }
 
   async mediaSent(id: string) {
@@ -807,10 +818,17 @@ export class LeadsService implements OnModuleInit {
   }
 
   async findForDailyOutreach() {
-    return this.leadModel
-      .find({ status: { $in: ['qualified', 'drafted', 'approved'] } })
-      .sort({ score: -1, createdAt: 1 })
-      .exec();
+    return this.sortedNewLeads({ status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } }, 100);
+  }
+
+  private sortedNewLeads(match: Record<string, unknown>, limit = 100, skip = 0) {
+    return this.leadModel.aggregate([
+      { $match: match },
+      { $addFields: { _sortPotential: { $ifNull: ['$potentialScore', '$score'] }, _sortReviews: { $ifNull: ['$reviewsCount', { $ifNull: ['$reviewCount', -1] }] } } },
+      { $sort: { _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1 } },
+      { $skip: skip }, { $limit: limit },
+      { $project: { _sortPotential: 0, _sortReviews: 0 } },
+    ]).collation({ locale: 'vi' }).exec();
   }
 
   async getSentTodayCount() {

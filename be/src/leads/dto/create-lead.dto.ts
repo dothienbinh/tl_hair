@@ -101,7 +101,16 @@ export class CreateLeadDto {
   rating?: number;
 
   @IsOptional()
+  @IsNumber()
+  totalScore?: number;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   reviewCount?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  reviewsCount?: number;
 }

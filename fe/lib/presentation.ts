@@ -216,8 +216,28 @@ export function categoryLabel(value?: string) {
   return normalized.replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase('vi-VN'));
 }
 
-export function filterStatusHistory<T extends { from?: string; to: string }>(events: T[]) {
-  return events.filter((event) => event.from !== event.to);
+export function isNoOpStatusChange(event: {
+  from?: string | null;
+  to?: string | null;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  previous?: string | null;
+  status?: string | null;
+}) {
+  const from = (event.from ?? event.fromStatus ?? event.previous ?? "").trim() || "new";
+  const to = (event.to ?? event.toStatus ?? event.status ?? "").trim() || "new";
+  return from === to;
+}
+
+export function filterStatusHistory<T extends {
+  from?: string | null;
+  to?: string | null;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  previous?: string | null;
+  status?: string | null;
+}>(events: T[]) {
+  return events.filter((event) => !isNoOpStatusChange(event));
 }
 
 export function remainingQuota(used: number, limit: number) {

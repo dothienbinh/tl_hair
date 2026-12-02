@@ -29,6 +29,7 @@ export type MappedLead = {
   imageUrl?: string;
   rating?: number;
   reviewCount?: number;
+  reviewsCount?: number;
   notes?: string;
   categories?: string[];
   location?: MapsLocation;

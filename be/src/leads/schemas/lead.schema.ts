@@ -80,6 +80,15 @@ export class Lead {
   @Prop()
   reviewCount?: number;
 
+  @Prop({ min: 0 })
+  reviewsCount?: number;
+
+  @Prop({ default: false, index: true })
+  hiddenAsDuplicate?: boolean;
+
+  @Prop()
+  duplicateOf?: string;
+
   @Prop({ type: [String] })
   categories?: string[];
 
@@ -248,6 +257,7 @@ LeadSchema.index({ instagramHandle: 1 }, { name: 'lead_instagram_handle' });
 LeadSchema.index({ websiteDomain: 1 }, { name: 'lead_website_domain' });
 LeadSchema.index({ placeId: 1 }, { name: 'lead_place_id' });
 LeadSchema.index({ status: 1, potentialScore: -1, score: -1, createdAt: 1 }, { name: 'lead_status_potential_created' });
+LeadSchema.index({ status: 1, potentialScore: -1, createdAt: -1, reviewsCount: -1, businessName: 1 }, { name: 'lead_new_queue_sort' });
 LeadSchema.index({ doNotContact: 1, status: 1, potentialScore: -1 }, { name: 'lead_dnc_status_potential' });
 LeadSchema.index({ ownerId: 1, status: 1 }, { name: 'lead_owner_status' });
 LeadSchema.index({ holdBy: 1, status: 1, holdUntil: 1 }, { name: 'lead_hold_status_until' });

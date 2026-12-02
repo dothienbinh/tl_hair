@@ -1,5 +1,11 @@
 # Ghi chú triển khai
 
+## Thứ tự danh sách Mới và nhãn bản trùng
+
+- Mọi hàng đợi Mới dùng `potentialScore` (fallback `score`) giảm dần, `createdAt` mới nhất trước, `reviewsCount` giảm dần (thiếu/null đứng cuối), rồi `businessName` tăng dần với MongoDB collation `locale: 'vi'`. Aggregation tính khóa điểm và số đánh giá để giữ đúng fallback/null-last; index bổ trợ `lead_new_queue_sort` trên `{ status, potentialScore, createdAt, reviewsCount, businessName }`.
+- `rating` và `reviewsCount` chỉ được ghi từ dữ liệu mới của crawl/bot; dữ liệu hiện hữu không được backfill.
+- `npm run hide-duplicate-leads` chỉ lập kế hoạch và in JSON. Thêm `--apply` để gắn `hiddenAsDuplicate`/`duplicateOf` cho các cụm `LeadDuplicateLink`; script không xóa hay gộp lead. Chạy `npm run build` trước khi gọi script.
+
 ## Backend
 
 ### API hiện có cho hệ thống và bot

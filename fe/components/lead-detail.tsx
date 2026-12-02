@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, FileText, Globe, M
 import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import {
+  clearDuplicateLabel,
   addCommercial,
   ApiError,
   getLead,
@@ -389,8 +390,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
     ['Loại khách', lead.type?.trim() ? categoryLabel(lead.type) : categoryLabel(lead.customerType)],
     ['Quốc gia', countryName(lead.countryCode || lead.country)],
     ['Thành phố', lead.city],
-    ['Điểm đánh giá', lead.rating != null ? String(lead.rating) : ''],
-    ['Số đánh giá', lead.reviewCount != null ? String(lead.reviewCount) : ''],
+    ['Đánh giá Google Maps', lead.rating != null || lead.reviewsCount != null || lead.reviewCount != null ? `${lead.rating ?? '—'}${(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}` : ''],
     ['Website', lead.website],
     ['Email', lead.email],
     ['Điện thoại', lead.phone],

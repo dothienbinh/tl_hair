@@ -47,7 +47,7 @@ describe('crawl acceptance', () => {
     const crawls = new SystemRecordService(runModel as Model<CrawlRun>, duplicateModel as Model<CrawlDuplicate>,
       {} as any, settingModel as Model<Setting>, {} as any, leads, audit as any);
     const bot: Actor = { kind: 'bot', id: 'key-1', keyId: 'key-1', role: 'lead_finder', scopes: ['crawl:write'], label: 'Crawler' };
-    const raw = [{ businessName: 'SÁLON Tóc', phone: '+15125550100', customerType: 'salon' }];
+    const raw = [{ businessName: 'SÁLON Tóc', phone: '+15125550100', customerType: 'salon', totalScore: 4.7, reviewsCount: 128 }];
 
     const first = await crawls.createCrawl({ records: raw, criteria: {}, rawFile: raw }, bot);
     const second = await crawls.createCrawl({ records: raw, criteria: {}, rawFile: raw }, bot);
@@ -58,6 +58,8 @@ describe('crawl acceptance', () => {
     expect(skipped).toMatchObject({ matchedOn: ['name', 'phone'], sameBatch: false });
     const storedRun = await runModel.findById(first.id).lean().exec();
     expect(storedRun?.rawFile).toEqual(raw);
+    const storedLead = await leadModel.findOne({ businessName: 'SÁLON Tóc' }).lean().exec();
+    expect(storedLead).toMatchObject({ rating: 4.7, reviewsCount: 128 });
 
     const badPhoneRun = await crawls.createCrawl({ records: [{ businessName: 'Needs review salon', phone: 'not a number' }] }, bot);
     expect(badPhoneRun).toMatchObject({ received: 1, added: 1, errors: 0 });

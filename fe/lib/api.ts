@@ -53,6 +53,9 @@ export type Lead = {
   orderCurrency?: string;
   rating?: number;
   reviewCount?: number;
+  reviewsCount?: number;
+  hiddenAsDuplicate?: boolean;
+  duplicateOf?: string;
   customerType?: string;
   state?: string;
   categories?: string[];
@@ -284,10 +287,11 @@ function parseError(body: string, status: number) {
   }
 }
 
-export async function getLeads(phoneReview = false, options: { skip?: number; limit?: number } = {}): Promise<ApiResult<Lead[]>> {
+export async function getLeads(phoneReview = false, options: { skip?: number; limit?: number; status?: string } = {}): Promise<ApiResult<Lead[]>> {
   const params = new URLSearchParams({ limit: String(options.limit ?? 100) });
   if (options.skip) params.set('skip', String(options.skip));
   if (phoneReview) params.set('phoneReview', '1');
+  if (options.status) params.set('status', options.status);
   return { data: await request<Lead[]>(`/leads?${params}`), isDemo: false };
 }
 
@@ -539,6 +543,10 @@ export function updateLeadStatus(
     method: "PATCH",
     body: JSON.stringify(body),
   });
+}
+
+export async function clearDuplicateLabel(id: string): Promise<Lead> {
+  return request<Lead>(`/leads/${id}/duplicate-label`, { method: 'PATCH' });
 }
 
 export function scheduleFollowUp(id: string, nextFollowUpAt: string | null) {

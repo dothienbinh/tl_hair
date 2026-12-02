@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ApiError,
   claimLead,
+  clearDuplicateLabel,
   addCommercial,
   createApiKey,
   createMessageTemplate,
@@ -59,6 +60,7 @@ import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
 import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
+import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
 
 const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost"];
 const SALES_TRANSITIONS: Record<string, string[]> = {
@@ -70,7 +72,11 @@ const SALES_TRANSITIONS: Record<string, string[]> = {
   lost: [],
 };
 const statusClass = (value: string) => `status-pill status-${value}`;
-const scoreValue = (lead: Lead) => Number(lead.potentialScore ?? 0);
+const scoreValue = (lead: Lead) => Number(lead.potentialScore ?? lead.score ?? 0);
+const compareNewQueue = (a: Lead, b: Lead) => scoreValue(b) - scoreValue(a)
+  || Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? '')
+  || (b.reviewsCount ?? b.reviewCount ?? -1) - (a.reviewsCount ?? a.reviewCount ?? -1)
+  || new Intl.Collator('vi').compare(a.businessName, b.businessName);
 const hoursText = (until?: string) => `${holdHoursRemaining(until ?? "")}h`;
 const dateText = (value?: string | null) =>
   value
@@ -142,8 +148,8 @@ export function SystemDashboard() {
   const [loaded, setLoaded] = useState(Boolean(overviewCache));
   useEffect(() => {
     void cachedRequest("overview", () => Promise.all([
-      getLeads(), import("../lib/api").then((api) => api.getFollowUpsDue()), getFirstContactLimits(), import("../lib/api").then((api) => api.getLeadCounts()),
-    ]).then(([all, follow, counter, statusCounts]) => ({ leads: all.data, due: [...follow.overdue, ...follow.today], limits: counter.channels[0], statusCounts })), {
+      getLeads(), getLeads(false, { status: "new" }), import("../lib/api").then((api) => api.getFollowUpsDue()), getFirstContactLimits(), import("../lib/api").then((api) => api.getLeadCounts()),
+    ]).then(([all, newQueue, follow, counter, statusCounts]) => ({ leads: [...all.data, ...newQueue.data], due: [...follow.overdue, ...follow.today], limits: counter.channels[0], statusCounts })), {
       onValue: (data) => { setLeads(data.leads); setDue(data.due); if (data.limits) setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
     })
       .catch(() => setError("Không tải được số liệu."));
@@ -152,7 +158,7 @@ export function SystemDashboard() {
   const tasks = [...new Map([
     ...due,
     ...leads.filter((lead) => lead.status === "replied" && !lead.doNotContact),
-    ...leads.filter((lead) => lead.status === "new" && !lead.doNotContact && !lead.holdBy).sort((a, b) => scoreValue(b) - scoreValue(a)).slice(0, 5),
+    ...leads.filter((lead) => lead.status === "new" && !lead.doNotContact && !lead.hiddenAsDuplicate && !lead.holdBy).sort(compareNewQueue).slice(0, 5),
   ].map((lead) => [lead._id, lead])).values()];
   return (
     <AppShell title="Tổng quan">
@@ -232,12 +238,14 @@ export function SystemLeads() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const filterUrl = `/leads${searchParams.toString() ? `?${searchParams}` : ""}`;
+  const filterParamsRef = useRef(new URLSearchParams(searchParams.toString()));
   const [leads, setLeads] = useState<Lead[]>(() => readCache<{ leads: Lead[] }>("leads")?.value?.leads ?? []);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [status, setStatus] = useState(searchParams.get("status") ?? "all");
   const [country, setCountry] = useState(searchParams.get("country") ?? "all");
   const [market, setMarket] = useState(searchParams.get("market") ?? "all");
   const [phoneReview, setPhoneReview] = useState(searchParams.get("phoneReview") === "1");
+  const [duplicateOnly, setDuplicateOnly] = useState(searchParams.get("duplicate") === "1");
   const [sort, setSort] = useState(searchParams.get("sort") ?? "score");
   const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
   const [hasMore, setHasMore] = useState((readCache<{ leads: Lead[] }>("leads")?.value?.leads.length ?? 0) === 100);
@@ -245,12 +253,15 @@ export function SystemLeads() {
   const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(() => readCache<{ leads: Lead[]; counter: { channels: Array<{ used: number; limit: number }> } }>("leads")?.value?.counter.channels[0]);
   const restoredScrollKey = useRef<string | null>(null);
   const updateFilterParam = (key: string, value: string) => {
-    const next = new URLSearchParams(searchParams.toString());
+    const next = new URLSearchParams(filterParamsRef.current);
     if (value) next.set(key, value); else next.delete(key);
-    router.replace(`/leads${next.size ? `?${next}` : ""}`, { scroll: false });
+    filterParamsRef.current = next;
+    const nextUrl = `/leads${next.size ? `?${next}` : ""}`;
+    saveLastLeadsListUrl(nextUrl);
+    router.replace(nextUrl, { scroll: false });
   };
   const load = () =>
-    cachedRequest("leads", () => Promise.all([getLeads(), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
+    cachedRequest("leads", () => Promise.all([getLeads(false, { status: status === "all" ? undefined : status }), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
       onValue: ({ leads: rows, counter }) => {
         setLeads(rows);
         setHasMore(rows.length === 100);
@@ -262,25 +273,40 @@ export function SystemLeads() {
       .catch(() => setError("Không tải được danh sách khách hàng."));
   useEffect(() => {
     void load();
-  }, []);
+  }, [status]);
   useEffect(() => {
+    filterParamsRef.current = new URLSearchParams(searchParams.toString());
     setQuery(searchParams.get("q") ?? "");
     setStatus(searchParams.get("status") ?? "all");
     setCountry(searchParams.get("country") ?? "all");
     setMarket(searchParams.get("market") ?? "all");
     setPhoneReview(searchParams.get("phoneReview") === "1");
+    setDuplicateOnly(searchParams.get("duplicate") === "1");
     setSort(searchParams.get("sort") ?? "score");
   }, [searchParams]);
   useEffect(() => {
+    saveLastLeadsListUrl(filterUrl);
+  }, [filterUrl]);
+  useEffect(() => {
     const key = `leads-scroll:${filterUrl}`;
-    const restore = () => { const value = sessionStorage.getItem(key); if (value) window.scrollTo(0, Number(value)); };
+    const scrollElement = [document.querySelector<HTMLElement>(".main"), document.querySelector<HTMLElement>(".main-area")]
+      .find((element) => element && element.scrollHeight > element.clientHeight && ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
+    const readPosition = () => scrollElement ? scrollElement.scrollTop : window.scrollY;
+    const restore = () => {
+      const value = sessionStorage.getItem(key);
+      if (value === null) return;
+      const position = Number(value);
+      if (scrollElement) scrollElement.scrollTop = position;
+      else window.scrollTo(0, position);
+    };
     if (loaded && restoredScrollKey.current !== key) {
       restoredScrollKey.current = key;
-      requestAnimationFrame(restore);
+      requestAnimationFrame(() => requestAnimationFrame(restore));
     }
-    const save = () => sessionStorage.setItem(key, String(window.scrollY));
-    window.addEventListener("scroll", save, { passive: true });
-    return () => { save(); window.removeEventListener("scroll", save); };
+    const save = () => sessionStorage.setItem(key, String(readPosition()));
+    const scrollTarget: HTMLElement | Window = scrollElement ?? window;
+    scrollTarget.addEventListener("scroll", save, { passive: true });
+    return () => { save(); scrollTarget.removeEventListener("scroll", save); };
   }, [filterUrl, loaded, leads.length]);
   const countries = [
     ...new Set(leads.map((lead) => lead.country).filter(Boolean)),
@@ -293,11 +319,12 @@ export function SystemLeads() {
         (country === "all" || lead.country === country) &&
         (market === "all" || lead.market === market) &&
         (!phoneReview || lead.phoneNeedsReview) &&
+        (!duplicateOnly || lead.hiddenAsDuplicate) &&
         `${lead.businessName} ${lead.city ?? ""} ${lead.phone ?? ""} ${lead.instagramHandle ?? ""}`
           .toLowerCase()
           .includes(query.toLowerCase()),
     )
-    .sort((a, b) => sort === "name" ? a.businessName.localeCompare(b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : scoreValue(b) - scoreValue(a));
+    .sort((a, b) => status === "new" ? compareNewQueue(a, b) : sort === "name" ? new Intl.Collator("vi").compare(a.businessName, b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : scoreValue(b) - scoreValue(a));
   const canClaim = session?.role === "admin" || session?.role === "sales_lead";
   async function claim(lead: Lead) {
     try {
@@ -315,7 +342,7 @@ export function SystemLeads() {
   }
   async function loadMore() {
     try {
-      const next = await getLeads(false, { skip: leads.length });
+      const next = await getLeads(false, { skip: leads.length, status: status === "all" ? undefined : status });
       const combined = [...leads, ...next.data];
       setLeads(combined);
       writeCache("leads", { leads: combined, counter: { channels: limits ? [limits] : [] } });
@@ -357,6 +384,7 @@ export function SystemLeads() {
           <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>
           <select value={sort} onChange={(event) => { setSort(event.target.value); updateFilterParam("sort", event.target.value === "score" ? "" : event.target.value); }} aria-label="Sắp xếp khách hàng"><option value="score">Điểm tiềm năng cao nhất</option><option value="created">Mới cập nhật</option><option value="name">Tên A–Z</option></select>
           <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
+          <label className="filter-check"><input type="checkbox" checked={duplicateOnly} onChange={(event) => { setDuplicateOnly(event.target.checked); updateFilterParam("duplicate", event.target.checked ? "1" : ""); }} /> Bản trùng</label>
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
           {limits ? <span className="subtle">Liên hệ lần đầu hôm nay: {limits.used}/{limits.limit}</span> : <SkeletonBlock />}
         </div>
@@ -397,6 +425,7 @@ export function SystemLeads() {
                     <div className="subtle">
                       {categoryLabel(lead.type || lead.customerType) || "—"}
                     </div>
+                    {lead.hiddenAsDuplicate && lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Khách chính</Link>}
                   </td>
                   <td>
                     {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
@@ -419,6 +448,7 @@ export function SystemLeads() {
                   </td>
                   <td>
                     <StatusBadge lead={lead} />
+                    {lead.hiddenAsDuplicate && <span className="badge badge--muted">Bản trùng</span>}
                     {lead.doNotContact && (
                       <span className="dnc-badge">Không liên hệ</span>
                     )}
@@ -468,6 +498,8 @@ export function SystemLeadDetail() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const session = useSession();
+  const [leadsListUrl, setLeadsListUrl] = useState("/leads");
+  useEffect(() => setLeadsListUrl(readLastLeadsListUrl()), []);
   const [lead, setLead] = useState<Lead | null>(() => readCache<{ lead: Lead }>(`lead:${id}`)?.value?.lead ?? null);
   const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[] }>(`lead:${id}`)?.value;
   const [messages, setMessages] = useState<LeadMessage[]>(detailCache?.messages ?? []);
@@ -596,9 +628,10 @@ export function SystemLeadDetail() {
     (admin || lead.ownerId === session?.id || lead.holdBy === session?.id);
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
-    <AppShell title="" heading={<div className="detail-page-header"><span /><Link href="/leads" className="outline-button back-button">← Quay lại</Link></div>}>
+    <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} className="outline-button back-button">← Quay lại</Link></div>}>
       <div className="page-body detail-page">
         {error && <p className="notice">{error}</p>}
+        {lead.hiddenAsDuplicate && <section className="screen-card duplicate-label"><strong>Bản trùng</strong><p>Khách chính: {lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn bản trùng.'))}>Bỏ nhãn bản trùng</button>}</section>}
         <section className="screen-card detail-header">
           <div>
             <p className="page-eyebrow">HỒ SƠ KHÁCH HÀNG</p>
@@ -648,6 +681,7 @@ export function SystemLeadDetail() {
             <Contact label="Website" value={lead.website} />
             <Contact label="Facebook" value={lead.facebook} />
             <Contact label="Địa chỉ" value={lead.address || lead.street} />
+            {(lead.rating != null || lead.reviewsCount != null || lead.reviewCount != null) && <Contact label="Đánh giá Google Maps" value={`${lead.rating ?? '—'}${(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}`} />}
             {lead.secondaryContacts?.map((c, i) => (
               <Contact
                 key={`${c.kind}-${i}`}
@@ -860,12 +894,12 @@ export function SystemOutreach() {
   const [loaded, setLoaded] = useState(Boolean(outreachCache));
   const load = () =>
     cachedRequest("outreach", () => Promise.all([
-      getLeads(),
+      getLeads(), getLeads(false, { status: "new" }),
       import("../lib/api").then((a) => a.getFollowUpsDue()),
       getMessageTemplates(),
       getFirstContactLimits(),
       import("../lib/api").then((a) => a.getLeadCounts()),
-    ]).then(([l, d, t, k, counts]) => ({ leads: l.data, due: [...d.overdue, ...d.today], templates: t, limits: k.channels[0], counts })), {
+    ]).then(([l, newQueue, d, t, k, counts]) => ({ leads: [...l.data, ...newQueue.data], due: [...d.overdue, ...d.today], templates: t, limits: k.channels[0], counts })), {
       onValue: ({ leads: leadRows, due: dueRows, templates: templateRows, limits: x, counts }) => {
         setLeads(leadRows);
         setDue(dueRows);
@@ -880,8 +914,8 @@ export function SystemOutreach() {
     void load();
   }, []);
   const newLeads = leads
-    .filter((l) => l.status === "new" && !l.doNotContact)
-    .sort((a, b) => scoreValue(b) - scoreValue(a));
+    .filter((l) => l.status === "new" && !l.doNotContact && !l.hiddenAsDuplicate)
+    .sort(compareNewQueue);
   const noReply = leads.filter(
     (l) => l.status === "replied" && !l.doNotContact,
   );
@@ -1035,7 +1069,7 @@ function TaskGroup({
               {lead.businessName}
             </Link>
             <small>
-              {lead.city || lead.country || "—"} · Điểm {scoreValue(lead)}
+              {lead.city || lead.country || "—"} · Điểm {scoreValue(lead)}{lead.rating != null ? ` · ${lead.rating}` : ''}{(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}
             </small>
           </div>
           {newLeadQueue && lead.holdBy && lead.holdBy !== currentUserId && (

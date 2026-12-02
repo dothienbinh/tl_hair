@@ -196,6 +196,12 @@ export class LeadsController {
     return this.leads.updateStatus(id, body, actor);
   }
 
+  @Patch(':id/duplicate-label')
+  @Roles('admin')
+  clearDuplicateLabel(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.clearDuplicateLabel(id, actor);
+  }
+
   @Patch(':id/follow-up')
   @Roles('admin', 'sales_lead')
   @Scopes('followups:schedule')

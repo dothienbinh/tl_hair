@@ -38,6 +38,8 @@ export class SystemRecordService {
         placeId: this.value(raw, 'placeId'), phone: this.value(raw, 'phone'), whatsapp: this.value(raw, 'whatsapp'),
         instagram: this.value(raw, 'instagram', 'instagramUrl'), facebook: this.value(raw, 'facebook'), email: this.value(raw, 'email'),
         mapsUrl: this.value(raw, 'mapsUrl', 'googleMapsUrl'), source: this.value(raw, 'source') ?? 'crawl',
+        rating: this.numeric(raw.rating) ?? this.numeric(raw.totalScore),
+        reviewsCount: this.integer(raw.reviewsCount),
       }, actor);
       if (result.outcome === 'added') { added += 1; batchLeadIds.add(result.leadId); continue; }
       if (result.outcome === 'error') { errors += 1; continue; }
@@ -140,4 +142,7 @@ export class SystemRecordService {
     for (const key of keys) if (typeof record[key] === 'string' && (record[key] as string).trim()) return (record[key] as string).trim();
     return undefined;
   }
+
+  private numeric(value: unknown) { const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN; return Number.isFinite(number) ? number : undefined; }
+  private integer(value: unknown) { const number = this.numeric(value); return number !== undefined && Number.isInteger(number) && number >= 0 ? number : undefined; }
 }
