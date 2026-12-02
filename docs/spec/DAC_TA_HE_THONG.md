@@ -1,5 +1,5 @@
 # Đặc tả hệ thống — TL Hair Outreach (web nội bộ)
-Phiên bản 1.1, ngày 02/12/2026 (1.1: thêm quy tắc chuẩn hóa SĐT, mục 3.1). Người viết: Business Analyst. Người duyệt: anh Bính.
+Phiên bản 1.1, ngày 02/12/2026 (1.1: thêm quy tắc chuẩn hóa SĐT, mục 3.1; Admin không bị giới hạn KPI, mục 6.3; thứ tự xếp lead Mới, mục 6.6; xử lý trùng trong dữ liệu cũ, mục 4). Người viết: Business Analyst. Người duyệt: anh Bính.
 Web hiện tại: https://app.tlhairvietnam.com/ (mã nguồn tham chiếu: /workspace/tlhair/repo)
 UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer). Chữ thân dùng Arial, tiêu đề dùng Georgia.
 
@@ -54,6 +54,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Trùng khi số tiêu chí khớp **> N/2** và **≥ 2** (ngưỡng chỉnh được trong Cài đặt).
 - Ví dụ: hai bản ghi cùng có tên, SĐT, IG; khớp tên + SĐT ⇒ 2/3 > 1.5 ⇒ trùng. Chỉ có tên + domain, khớp cả hai ⇒ 2/2 ⇒ trùng. Chỉ khớp tên ⇒ không trùng.
 - Áp dụng cho cả crawl (luồng 1) và bổ sung liên hệ (luồng 3).
+- **Trùng trong dữ liệu đã có** (ví dụ cặp "Hair Extensions By Rachel" lộ ra sau khi chuẩn hóa SĐT): giữ bản đã có lịch sử nhắn tin; nếu cả hai chưa có thì giữ bản nhiều thông tin hơn. Bản còn lại gắn nhãn trùng, ẩn khỏi danh sách Mới, **không xóa, không gộp**; Admin có thể bỏ nhãn.
 - **Màn Khách hàng**: thêm cột "Trùng" hiển thị số lead trùng và tiêu chí khớp; bấm vào mở danh sách lead trùng.
 
 ## 5. Luồng 3 — Bổ sung liên hệ
@@ -82,6 +83,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 
 ### 6.3 KPI liên hệ lần đầu (quy tắc bắt buộc)
 - Mỗi sales được **liên hệ lần đầu tối đa 20 khách Mới mỗi ngày** (mặc định 20, chỉnh trong Cài đặt). Ngày tính theo giờ Việt Nam (UTC+7), reset 00:00.
+- Giới hạn chỉ áp cho vai trò Sales; **Admin không bị giới hạn** (anh Bính chốt 02/12/2026).
 - Chỉ đếm tin gửi đầu tiên tới lead Mới. Nhắc lại / trả lời khách cũ **không** tính.
 - Đạt giới hạn ⇒ nút "Nhận khách" và "Đánh dấu đã DM" cho lead Mới bị khóa, hiện "Đã đạt 20/20 hôm nay". Hiển thị bộ đếm X/20 trên màn Tiếp cận.
 - Lead đang giữ nhưng chưa nhắn cũng tính vào giới hạn khi nhận (không cho nhận vượt số còn lại).
@@ -100,6 +102,8 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Thư viện mẫu tin mở đầu: tạo/sửa/tắt mẫu, theo dõi số lần dùng và tỷ lệ phản hồi mỗi mẫu.
 
 ### 6.6 Điểm tiềm năng
+- **Thứ tự danh sách Mới** (anh Bính chốt 02/12/2026): điểm tiềm năng giảm dần → thời gian tạo mới hơn trước → số đánh giá Google Maps nhiều hơn trước (lead không có số liệu xếp sau) → tên A–Z.
+- Từ lần crawl tới, bot tìm kiếm khách hàng gửi thêm `reviewsCount` và `rating` từ Apify Google Maps; web lưu vào lead. **Dữ liệu cũ giữ nguyên, không crawl lại.**
 - Đổi tên "Điểm AI" thành "Điểm tiềm năng", 0–100, tính theo độ đầy đủ thông tin, trọng số chỉnh trong Cài đặt.
 - **Trọng số mặc định đề xuất (chờ chốt)**: SĐT/WhatsApp 30, IG 25, website 15, email 10, địa chỉ 10, Facebook 5, loại khách phù hợp 5. Tính lại khi lead thay đổi.
 
