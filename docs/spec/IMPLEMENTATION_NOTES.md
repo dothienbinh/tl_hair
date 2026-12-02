@@ -60,3 +60,14 @@ Chạy `npm run build` rồi `npm run migrate-system-record` để xem trước.
 | `lost`, `archived` | `lost` |
 
 Lead không có `createdAt` dùng timestamp từ ObjectId khi có thể; nếu không có thì dùng thời điểm chạy migrate. Script chuẩn hóa số điện thoại, Instagram, domain, placeId, tên so khớp; tính lại điểm và tạo liên kết trùng. Script không xóa hay gộp Lead.
+
+## Frontend (Phase 2)
+
+- Replaced the main dashboard, customer list/detail, outreach, crawl history, media library, reports, and settings routes with Vietnamese system-record screens using the backend API. The older login and forced password-change routes remain in place.
+- Updated app navigation to show Tiếp cận and Lịch sử crawl, keep Nội dung & Reels out of the sidebar, and preserve earlier route redirects. `/follow-ups` now redirects to Tiếp cận and `/content` redirects to Khu lưu trữ.
+- Added the style guide colors, Georgia headings, Arial body text, six status badges, channel indicators, score squares, hold pills, cards, tables, and the two permitted gradient banners. Removed the Google font dependency.
+- Settings has tabs for users, bot keys, duplicate rules, potential score, care rules, catalogs/message templates, KPI, and system notes. Bot scopes match the backend-supported scope list; key secrets appear only in the one-time create/regenerate response.
+- Added UI helpers for status labels, hold-hour display, and KPI lock text, with built-in Node test coverage.
+- API dependencies to close: the current assets list does not return a `library` field, so legacy media appears in Đăng mạng xã hội and Gửi khách stays empty until the backend persists/exposes the library assignment. Lead reads expose related IDs but not `LeadDuplicateLink.matchedOn`; the UI links available related leads and shows match criteria only when the API supplies them.
+
+Checks: `npm run build`, `npm run lint` (TypeScript static check; the repository has no ESLint configuration), and `npm test`.

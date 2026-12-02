@@ -1,6 +1,10 @@
-import { Suspense } from 'react';
-import { LeadsBoard } from '../../components/leads-board';
+import { Suspense } from "react";
+import { SystemLeads } from "../../components/system-screens";
 
 export default function LeadsPage() {
-  return <Suspense fallback={<p className="crm-page">Đang tải…</p>}><LeadsBoard /></Suspense>;
+  return (
+    <Suspense fallback={<p className="page-body">Đang tải…</p>}>
+      <SystemLeads />
+    </Suspense>
+  );
 }

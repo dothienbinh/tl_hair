@@ -35,7 +35,7 @@ export default function LoginPage() {
       <form className="card login-card" onSubmit={submit}>
         <img src="/logo-icon.svg" alt="TL Hair" width={48} height={48} style={{ justifySelf: 'center' }} />
         <label className="field">
-          <span className="field__label">Email</span>
+          <span className="field__label">Địa chỉ email</span>
           <input className="input" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
         </label>
         <label className="field">
