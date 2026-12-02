@@ -2,7 +2,7 @@
 Phiên bản 1.0, 01/12/2026. Mã màu lấy ước lượng từ ảnh chụp, dev đối chiếu với CSS hiện có và giữ giá trị trong code nếu lệch ít.
 
 ## 1. Màu (CSS variables)
---sidebar-bg: #0F172A (navy đậm)    --sidebar-text: #CBD5E1    --sidebar-active-bg: #1E293B
+--sidebar-bg: #163333 (xanh rêu đậm, theo bản live, hợp logo)    --sidebar-text: #CBD5E1    --sidebar-active-bg: #1F4040
 --logo-bg: #F5B82E (ô vuông vàng, chữ T navy)
 --page-bg: #F4F6F9    --card-bg: #FFFFFF    --border: #E5E8EE
 --text: #0F172A    --text-2: #475569 (mô tả)    --text-3: #64748B (nhãn nhỏ)

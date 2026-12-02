@@ -1,5 +1,5 @@
 # Đặc tả hệ thống — TL Hair Outreach (web nội bộ)
-Phiên bản 1.0, ngày 02/12/2026. Người viết: Business Analyst. Người duyệt: anh Bính.
+Phiên bản 1.1, ngày 02/12/2026 (1.1: thêm quy tắc chuẩn hóa SĐT, mục 3.1). Người viết: Business Analyst. Người duyệt: anh Bính.
 Web hiện tại: https://app.tlhairvietnam.com/ (mã nguồn tham chiếu: /workspace/tlhair/repo)
 UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer). Chữ thân dùng Arial, tiêu đề dùng Georgia.
 
@@ -40,6 +40,13 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Tiêu chí tìm kiếm và lịch chạy: **chưa chốt**, để trống/tự do.
 
 **Màn Lịch sử crawl**: mỗi lần chạy hiển thị thẻ Nhận / Thêm mới / Trùng bỏ qua; nút "Tải raw" và "Xem khách trùng" (bảng: tên khách, lead bị trùng, tiêu chí khớp).
+
+### 3.1 Chuẩn hóa số điện thoại (bổ sung v1.1, anh Bính duyệt 02/12/2026)
+- Luôn giữ số gốc (`phone_raw`). Số chuẩn hóa E.164 lưu riêng (`phone_e164`) và chỉ dùng để lọc trùng và bổ sung liên hệ.
+- Số thiếu mã quốc gia: suy mã từ thị trường hoặc địa chỉ (quốc gia) của lead. Ví dụ lead ở Mỹ có số "(559) 431-7394" được chuẩn hóa thành +15594317394.
+- Không suy ra được quốc gia, hoặc số không hợp lệ: gắn nhãn "SĐT cần kiểm tra", vẫn hiển thị nhưng không dùng để so trùng. Sales hoặc bot sửa tay; sửa xong thì chạy lại kiểm tra trùng và tính lại điểm.
+- Áp dụng khi import, khi bổ sung liên hệ và một lần cho dữ liệu cũ (hiện 271 lead).
+- Màn Khách hàng có bộ lọc "SĐT cần kiểm tra"; báo cáo Nguồn khách đếm số lead mang nhãn này.
 
 ## 4. Luồng 2 — Quy tắc trùng
 - Tiêu chí: tên, SĐT, IG, placeId, domain (bật/tắt được trong Cài đặt).
