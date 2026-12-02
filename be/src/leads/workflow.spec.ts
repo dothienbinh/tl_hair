@@ -11,7 +11,7 @@ function createService(lead: Record<string, any>) {
     findOne: jest.fn().mockResolvedValue(lead),
     rememberStatus: jest.fn().mockResolvedValue(undefined),
     firstContactUsage: jest.fn().mockResolvedValue({ channel: 'instagram', limit: 20, used: 0, remaining: 20, date: '2026-12-02' }),
-    settingNumber: jest.fn().mockResolvedValue(3),
+    settingNumber: jest.fn(async (_key: string, fallback: number) => fallback),
     leadModel: {
       updateOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })),
       updateMany: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })),
@@ -33,6 +33,83 @@ function createService(lead: Record<string, any>) {
 }
 
 describe('sales lead workflow', () => {
+  it('lets Sales claim an unowned new lead and creates a 24-hour hold', async () => {
+    const now = new Date('2026-12-02T02:00:00.000Z');
+    const lead: Record<string, any> = { _id: { toString: () => 'lead-1' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    (service as any).now = jest.fn(() => now);
+
+    const result = await service.claimLead('lead-1', actor);
+
+    expect(result.holdBy).toBe(actor.id);
+    expect(lead.holdBy).toBe(actor.id);
+    expect(lead.holdUntil).toEqual(new Date('2026-12-03T02:00:00.000Z'));
+    expect(lead.holdClaimedAt).toBe(now);
+    expect(lead.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Sales claim a lead after another Sales holder expires', async () => {
+    const now = new Date('2026-12-02T02:00:00.000Z');
+    const lead: Record<string, any> = {
+      _id: { toString: () => 'lead-1' }, status: 'new', holdBy: 'sales-b',
+      holdUntil: new Date(now.getTime() - 1), save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+    (service as any).now = jest.fn(() => now);
+    (service as any).expireHolds.mockImplementation(async (expiredAt: Date) => {
+      if (lead.holdUntil <= expiredAt) {
+        lead.holdBy = undefined;
+        lead.holdUntil = undefined;
+        lead.holdClaimedAt = undefined;
+      }
+    });
+
+    await service.claimLead('lead-1', actor);
+
+    expect((service as any).expireHolds).toHaveBeenCalledWith(now);
+    expect(lead.holdBy).toBe(actor.id);
+    expect(lead.holdUntil).toEqual(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+  });
+
+  it('rejects claiming a lead held by another Sales user', async () => {
+    const service = createService({ _id: { toString: () => 'lead-1' }, status: 'new', holdBy: 'sales-b' });
+    await expect(service.claimLead('lead-1', actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rejects claiming a do-not-contact lead', async () => {
+    const service = createService({ _id: { toString: () => 'lead-1' }, status: 'new', doNotContact: true });
+    await expect(service.claimLead('lead-1', actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('blocks a claim at the daily limit on the Vietnam midnight boundary', async () => {
+    const lead = { _id: { toString: () => 'lead-1' }, status: 'new' };
+    const service = createService(lead);
+    const now = new Date('2026-12-01T17:00:00.000Z'); // 00:00 in Vietnam on 02/12.
+    (service as any).now = jest.fn(() => now);
+    service.firstContactUsage.mockResolvedValue({ channel: 'instagram', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+
+    const error = await service.claimLead('lead-1', actor).catch((caught) => caught);
+    expect(error.getStatus()).toBe(403);
+    expect(error.getResponse()).toMatchObject({ message: 'Đã đạt 20/20 hôm nay' });
+    expect((service as any).firstContactUsage).toHaveBeenCalledWith('instagram', now, actor.id, 'lead-1');
+  });
+
+  it('makes a repeated claim by its current holder idempotent', async () => {
+    const now = new Date('2026-12-02T02:00:00.000Z');
+    const lead = {
+      _id: { toString: () => 'lead-1' }, status: 'new', holdBy: actor.id,
+      holdUntil: new Date(now.getTime() + 60_000), save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+    (service as any).now = jest.fn(() => now);
+    service.firstContactUsage.mockResolvedValue({ channel: 'instagram', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+
+    await service.claimLead('lead-1', actor);
+
+    expect((service as any).firstContactUsage).not.toHaveBeenCalled();
+    expect(lead.save).not.toHaveBeenCalled();
+  });
+
   it('rejects messages from another sales user while a lead is held', async () => {
     const service = createService({ _id: { toString: () => 'lead-1' }, status: 'new', holdBy: 'sales-a' });
     await expect(service.logMessage('lead-1', { direction: 'outbound', channel: 'instagram', text: 'Xin chào' }, { ...actor, id: 'sales-b' }))

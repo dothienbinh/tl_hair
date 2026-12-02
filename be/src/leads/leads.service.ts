@@ -1127,14 +1127,24 @@ export class LeadsService {
   }
 
   async claimLead(id: string, actor: Actor) {
-    await this.expireHolds();
+    const now = this.now();
+    await this.expireHolds(now);
     const lead = await this.findOne(id);
     if (lead.doNotContact) throw new ForbiddenException('Lead is marked do not contact');
-    this.assertOwner(lead, actor);
     if (lead.status !== 'new') throw new BadRequestException('Chỉ nhận khách ở trạng thái Mới');
-    const now = this.now();
-    const limit = await this.firstContactUsage('instagram', now, actor.id);
-    if (limit.remaining <= 0) throw new HttpException({ message: 'Đã đạt giới hạn liên hệ lần đầu hôm nay', used: limit.used, limit: limit.limit }, HttpStatus.TOO_MANY_REQUESTS);
+    const currentHolder = lead.ownerId ?? lead.holdBy;
+    if (actor.role !== 'admin' && currentHolder && currentHolder !== actor.id) {
+      throw new ForbiddenException('Lead is locked to another sales user');
+    }
+    // Repeating the claim request for the current holder is a no-op. In particular,
+    // it must not consume another daily reservation or extend the original hold.
+    if (lead.holdBy === actor.id && lead.holdUntil && lead.holdUntil > now) {
+      return this.present(lead, actor);
+    }
+    if (actor.role !== 'admin') {
+      const limit = await this.firstContactUsage('instagram', now, actor.id, id);
+      if (limit.remaining <= 0) throw new ForbiddenException(`Đã đạt ${limit.used}/${limit.limit} hôm nay`);
+    }
     const hours = await this.settingNumber('holdHours', 24);
     lead.holdBy = actor.id;
     lead.holdByLabel = actor.label;
