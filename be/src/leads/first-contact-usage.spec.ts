@@ -1,0 +1,36 @@
+import { LeadsService } from './leads.service';
+
+function resolvedQuery<T>(value: T) {
+  return { exec: async () => value, lean() { return this; } };
+}
+
+describe('daily first-contact capacity', () => {
+  it('reserves claims made during the Vietnam calendar day', async () => {
+    const service = Object.create(LeadsService.prototype) as LeadsService;
+    const messages = { countDocuments: jest.fn(() => resolvedQuery(19)) };
+    const leads = { countDocuments: jest.fn((_query: Record<string, unknown>) => resolvedQuery(1)) };
+    const settings = { findOne: jest.fn(() => resolvedQuery({ value: { value: 20 } })) };
+    Object.assign(service, { messageModel: messages, leadModel: leads, settingsModel: settings });
+    const now = new Date('2026-12-01T18:00:00.000Z');
+
+    const usage = await (service as any).firstContactUsage('instagram', now, 'sales-1');
+
+    expect(usage).toMatchObject({ used: 20, limit: 20, remaining: 0, date: '2026-12-02' });
+    const reservationQuery = leads.countDocuments.mock.calls[0][0] as any;
+    expect(reservationQuery.holdClaimedAt.$gte.toISOString()).toBe('2026-12-01T17:00:00.000Z');
+    expect(reservationQuery.holdClaimedAt.$lt.toISOString()).toBe('2026-12-02T17:00:00.000Z');
+  });
+
+  it('does not count the current lead reservation again when recording its first message', async () => {
+    const service = Object.create(LeadsService.prototype) as LeadsService;
+    const messages = { countDocuments: jest.fn(() => resolvedQuery(19)) };
+    const leads = { countDocuments: jest.fn((_query: Record<string, unknown>) => resolvedQuery(0)) };
+    const settings = { findOne: jest.fn(() => resolvedQuery({ value: { value: 20 } })) };
+    Object.assign(service, { messageModel: messages, leadModel: leads, settingsModel: settings });
+
+    const usage = await (service as any).firstContactUsage('whatsapp', new Date('2026-12-01T18:00:00.000Z'), 'sales-1', 'lead-1');
+
+    expect(usage.remaining).toBe(1);
+    expect((leads.countDocuments.mock.calls[0][0] as any)._id).toEqual({ $ne: 'lead-1' });
+  });
+});

@@ -8,6 +8,7 @@ describe('system record migration plan', () => {
   ])('maps legacy status %s to %s', (oldStatus, expected) => {
     const result = makeMigrationUpdate({ _id: { getTimestamp: () => new Date('2020-01-01T00:00:00Z') }, businessName: 'Salon', status: oldStatus }, new Date('2026-01-01T00:00:00Z'));
     expect(result.$set.status).toBe(expected);
+    if (expected === 'lost') expect(result.$set.lostReason).toBe('Khác');
   });
 
   it('sets a missing createdAt from the ObjectId timestamp and calculates normalized fields and score', () => {

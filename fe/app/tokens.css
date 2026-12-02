@@ -40,7 +40,7 @@
   --st-lost-fg: #B42318;       --st-lost-bg: #FEF3F2;       /* Không thành */
 
   /* Typography */
-  --font: var(--font-sans), "Be Vietnam Pro", system-ui, sans-serif;
+  --font: Arial, sans-serif;
   --fs-xs: 12px;  --lh-xs: 16px;
   --fs-sm: 13px;  --lh-sm: 18px;
   --fs-md: 14px;  --lh-md: 20px;   /* body */

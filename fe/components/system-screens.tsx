@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ApiError,
   claimLead,
+  addCommercial,
   createApiKey,
   createMessageTemplate,
   createSystemNote,
@@ -18,6 +19,7 @@ import {
   getFirstContactLimits,
   getLead,
   getLeadMessages,
+  getOrders,
   getLeads,
   getMessageTemplates,
   getReport,
@@ -32,12 +34,14 @@ import {
   revokeApiKey,
   setAllowRepost,
   setDoNotContact,
+  updateUser,
   uploadAsset,
   updateLeadStatus,
   updateMessageTemplate,
   updateSystemSetting,
   type ApiKeySummary,
   type CrawlRecord,
+  type CommercialDoc,
   type Lead,
   type LeadMessage,
   type MessageTemplate,
@@ -49,6 +53,7 @@ import {
   kpiCounterText,
   statusLabel,
 } from "../lib/system-ui.mjs";
+import { categoryLabel, countryName, formatMoney, scopeLabel, sourceLabel } from "../lib/presentation";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 
@@ -153,14 +158,11 @@ export function SystemDashboard() {
       ),
     [leads],
   );
-  const tasks = [
+  const tasks = [...new Map([
     ...due,
-    ...leads
-      .filter(
-        (lead) => lead.status === "new" && !lead.doNotContact && lead.holdBy,
-      )
-      .slice(0, 5),
-  ];
+    ...leads.filter((lead) => lead.status === "replied" && !lead.doNotContact),
+    ...leads.filter((lead) => lead.status === "new" && !lead.doNotContact && !lead.holdBy).sort((a, b) => scoreValue(b) - scoreValue(a)).slice(0, 5),
+  ].map((lead) => [lead._id, lead])).values()];
   return (
     <AppShell title="Tổng quan">
       <div className="page-body">
@@ -197,7 +199,7 @@ export function SystemDashboard() {
             <p className="subtle">
               Khách đang giữ: {leads.filter((lead) => lead.holdBy).length} · Cần
               trả lời:{" "}
-              {leads.filter((lead) => lead.status === "contacted").length}
+              {leads.filter((lead) => lead.status === "replied").length}
             </p>
             <div className="divider" />
             {tasks.slice(0, 6).map((lead) => (
@@ -239,9 +241,14 @@ export function SystemLeads() {
   const [status, setStatus] = useState("all");
   const [country, setCountry] = useState("all");
   const [error, setError] = useState("");
+  const [limits, setLimits] = useState<{ used: number; limit: number }>();
   const load = () =>
-    getLeads()
-      .then((r) => setLeads(r.data))
+    Promise.all([getLeads(), getFirstContactLimits()])
+      .then(([r, counter]) => {
+        setLeads(r.data);
+        const first = counter.channels[0];
+        if (first) setLimits({ used: first.used, limit: first.limit });
+      })
       .catch(() => setError("Không tải được danh sách khách hàng."));
   useEffect(() => {
     void load();
@@ -306,6 +313,7 @@ export function SystemLeads() {
             ))}
           </select>
           <span className="subtle">{filtered.length} khách</span>
+          {limits && <span className="subtle">Liên hệ lần đầu hôm nay: {limits.used}/{limits.limit}</span>}
         </div>
         <div className="table-wrap">
           <table className="data-table">
@@ -331,24 +339,23 @@ export function SystemLeads() {
                       {lead.businessName}
                     </Link>
                     <div className="subtle">
-                      {lead.type || lead.customerType || "—"}
+                      {categoryLabel(lead.type || lead.customerType) || "—"}
                     </div>
                   </td>
                   <td>
-                    {[lead.city, lead.country].filter(Boolean).join(", ") ||
+                    {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
                       "—"}
                   </td>
                   <td>
                     <Score lead={lead} />
                   </td>
                   <td>
-                    {lead.duplicateMatches?.length || lead.relatedLeadIds?.length ? (
+                    {lead.duplicateMatches?.length ? (
                       <details>
                         <summary className="link">
-                          {lead.duplicateMatches?.length || lead.relatedLeadIds?.length} khách trùng
+                          {lead.duplicateMatches.length} khách trùng
                         </summary>
                         {lead.duplicateMatches?.map((m) => <p key={m.id}><Link className="link" href={`/leads/${m.id}`}>{m.businessName}</Link> · {m.matchedOn.join(", ")}</p>)}
-                        {lead.relatedLeadIds?.filter((id) => !lead.duplicateMatches?.some((m) => m.id === id)).map((id) => <p key={id}><Link className="link" href={`/leads/${id}`}>{leads.find((item) => item._id === id)?.businessName || "Mở hồ sơ trùng"}</Link></p>)}
                       </details>
                     ) : (
                       "—"
@@ -376,8 +383,9 @@ export function SystemLeads() {
                     !lead.ownerId ? (
                       <button
                         className="outline-button"
+                        disabled={Boolean(limits && limits.used >= limits.limit)}
                         onClick={() => void claim(lead)}
-                      >
+                        title={limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined}>
                         Nhận khách
                       </button>
                     ) : (
@@ -414,7 +422,14 @@ export function SystemLeadDetail() {
       lostReason?: string;
     }>
   >([]);
+  const [orders, setOrders] = useState<CommercialDoc[]>([]);
+  const [orderProduct, setOrderProduct] = useState("");
+  const [orderTotal, setOrderTotal] = useState("");
+  const [orderCurrency, setOrderCurrency] = useState("USD");
   const [reason, setReason] = useState("");
+  const [reasonNote, setReasonNote] = useState("");
+  const [lostReasons, setLostReasons] = useState(["Không phản hồi", "Không có nhu cầu", "Giá không phù hợp", "Đã có nhà cung cấp", "Sai đối tượng", "Khác"]);
+  const [dncReasons, setDncReasons] = useState(["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
   const [error, setError] = useState("");
   const [dncReason, setDncReason] = useState("");
   const [entryDirection, setEntryDirection] = useState<"outbound" | "inbound">(
@@ -424,12 +439,18 @@ export function SystemLeadDetail() {
     "instagram" | "whatsapp" | "other"
   >("instagram");
   const [entryText, setEntryText] = useState("");
+  const [limits, setLimits] = useState<{ used: number; limit: number }>();
   const load = () =>
-    Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id)])
-      .then(([l, m, h]) => {
+    Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id)])
+      .then(([l, m, h, counter, settings, orderRows]) => {
         setLead(l.data);
         setMessages(m);
         setHistory(h);
+        setOrders(orderRows);
+        setLostReasons((settings.lostReasons?.items as string[] | undefined) ?? ["Không phản hồi", "Không có nhu cầu", "Giá không phù hợp", "Đã có nhà cung cấp", "Sai đối tượng", "Khác"]);
+        setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
+        const first = counter.channels[0];
+        if (first) setLimits({ used: first.used, limit: first.limit });
       })
       .catch(() => setError("Không tải được hồ sơ khách hàng."));
   useEffect(() => {
@@ -450,8 +471,9 @@ export function SystemLeadDetail() {
       return;
     }
     try {
-      await updateLeadStatus(id, { status: next, lostReason });
+      await updateLeadStatus(id, { status: next, lostReason, lostReasonNote: reasonNote.trim() || undefined });
       setReason("");
+      setReasonNote("");
       setError("");
       await load();
     } catch {
@@ -492,10 +514,24 @@ export function SystemLeadDetail() {
       );
     }
   }
-  const canLog =
+  async function saveOrder() {
+    const total = Number(orderTotal);
+    if (!orderProduct.trim() || !Number.isFinite(total) || total < 0) return;
+    try {
+      await addCommercial(id, "order", { currency: orderCurrency, lines: [{ product: orderProduct.trim(), quantity: 1, unitPrice: total }] });
+      setOrderProduct("");
+      setOrderTotal("");
+      await load();
+    } catch {
+      setError("Không lưu được đơn hàng.");
+    }
+  }
+  const firstContactLocked = Boolean(lead.status === "new" && entryDirection === "outbound" && limits && limits.used >= limits.limit);
+  const hasRecordPermission =
     canSell &&
     !lead.doNotContact &&
     (admin || lead.ownerId === session?.id || lead.holdBy === session?.id);
+  const canLog = hasRecordPermission && !firstContactLocked;
   return (
     <AppShell title="Chi tiết khách">
       <div className="page-body detail-page">
@@ -508,8 +544,8 @@ export function SystemLeadDetail() {
             <p className="page-eyebrow">HỒ SƠ KHÁCH HÀNG</p>
             <h1>{lead.businessName}</h1>
             <p className="muted">
-              {lead.type || lead.customerType || "Chưa phân loại"} ·{" "}
-              {[lead.city, lead.country].filter(Boolean).join(", ") ||
+              {categoryLabel(lead.type || lead.customerType) || "Chưa phân loại"} ·{" "}
+              {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
                 "Chưa có địa chỉ"}
             </p>
             <div className="action-row">
@@ -530,7 +566,7 @@ export function SystemLeadDetail() {
             canSell &&
             lead.status === "new" &&
             !lead.doNotContact && (
-              <button className="primary-button" onClick={() => void claim()}>
+              <button className="primary-button" disabled={Boolean(limits && limits.used >= limits.limit)} title={limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined} onClick={() => void claim()}>
                 Nhận khách
               </button>
             )
@@ -584,14 +620,14 @@ export function SystemLeadDetail() {
             )}
             {lead.status !== "lost" && (
               <div className="reason-form">
-                <input
-                  placeholder="Lý do Không thành (bắt buộc)"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
+                <select value={reason} aria-label="Lý do Không thành" onChange={(e) => setReason(e.target.value)}>
+                  <option value="">Chọn lý do Không thành</option>
+                  {lostReasons.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+                {reason === "Khác" && <input placeholder="Ghi chú lý do (bắt buộc)" value={reasonNote} onChange={(e) => setReasonNote(e.target.value)} />}
                 <button
                   className="outline-button danger-button"
-                  disabled={!canSell || !reason.trim()}
+                  disabled={!canSell || !reason.trim() || (reason === "Khác" && !reasonNote.trim())}
                   onClick={() => void changeStatus("lost")}
                 >
                   Chuyển Không thành
@@ -599,11 +635,11 @@ export function SystemLeadDetail() {
               </div>
             )}
             <div className="reason-form">
-              <input
-                placeholder="Lý do Không liên hệ"
+              <select
                 value={dncReason}
                 onChange={(e) => setDncReason(e.target.value)}
-              />
+                aria-label="Lý do Không liên hệ"
+              ><option value="">Chọn lý do Không liên hệ</option>{dncReasons.map((item) => <option key={item} value={item}>{item}</option>)}</select>
               <button
                 className="outline-button"
                 disabled={
@@ -666,7 +702,7 @@ export function SystemLeadDetail() {
               <div className="action-row">
                 <select
                   value={entryDirection}
-                  disabled={!canLog}
+                  disabled={!hasRecordPermission}
                   onChange={(e) =>
                     setEntryDirection(e.target.value as "outbound" | "inbound")
                   }
@@ -707,12 +743,25 @@ export function SystemLeadDetail() {
                 <small className="disabled-reason">
                   {lead.doNotContact
                     ? "Khách đã được đánh dấu Không liên hệ."
+                    : firstContactLocked
+                      ? kpiCounterText(limits?.used ?? 0, limits?.limit ?? 20)
                     : !canSell
                       ? "Vai trò Chỉ xem không thể ghi thay đổi."
                       : "Nhận khách trước khi ghi nhật ký trao đổi."}
                 </small>
               )}
             </div>
+          </section>
+          <section className="screen-card">
+            <h2>Đơn hàng</h2>
+            {orders.map((order) => <p className="history-line" key={order._id}>{order.lines.map((line) => line.product).join(", ")} · {formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</p>)}
+            {orders.length === 0 && <p className="subtle">Chưa ghi nhận đơn hàng.</p>}
+            {canSell && <div className="reason-form">
+              <input value={orderProduct} onChange={(event) => setOrderProduct(event.target.value)} placeholder="Sản phẩm / đơn hàng" aria-label="Sản phẩm trong đơn" />
+              <input type="number" min="0" step="0.01" value={orderTotal} onChange={(event) => setOrderTotal(event.target.value)} placeholder="Giá trị đơn" aria-label="Giá trị đơn hàng" />
+              <select value={orderCurrency} onChange={(event) => setOrderCurrency(event.target.value)} aria-label="Đơn vị tiền tệ"><option>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>VND</option></select>
+              <button className="outline-button" disabled={!orderProduct.trim() || !orderTotal || Number(orderTotal) < 0} onClick={() => void saveOrder()}>Ghi nhận đơn</button>
+            </div>}
           </section>
           <section className="screen-card">
             <h2>Thay đổi trạng thái</h2>
@@ -725,7 +774,7 @@ export function SystemLeadDetail() {
               </p>
             ))}
           </section>
-          {lead.duplicateMatches?.length || lead.relatedLeadIds?.length ? (
+          {lead.duplicateMatches?.length ? (
             <section className="screen-card">
               <h2>Khách trùng</h2>
               {lead.duplicateMatches?.map((m) => (
@@ -736,7 +785,6 @@ export function SystemLeadDetail() {
                   · {m.matchedOn.join(", ")}
                 </p>
               ))}
-              {lead.relatedLeadIds?.filter((id) => !lead.duplicateMatches?.some((m) => m.id === id)).map((id) => <p key={id}><Link href={`/leads/${id}`} className="link">Mở hồ sơ khách trùng</Link></p>)}
             </section>
           ) : null}
         </div>
@@ -786,7 +834,7 @@ export function SystemOutreach() {
     .filter((l) => l.status === "new" && !l.doNotContact && !l.holdBy)
     .sort((a, b) => scoreValue(b) - scoreValue(a));
   const noReply = leads.filter(
-    (l) => l.status === "contacted" && !l.doNotContact,
+    (l) => l.status === "replied" && !l.doNotContact,
   );
   const locked = limits.used >= limits.limit;
   async function mark(lead: Lead) {
@@ -800,6 +848,7 @@ export function SystemOutreach() {
         direction: "outbound",
         channel: t.channel,
         text: t.body,
+        templateId: t._id,
       });
       await load();
       setError("");
@@ -1000,6 +1049,7 @@ export function SystemCrawlHistory() {
     Array<{
       rawRecord: Record<string, unknown>;
       leadId?: string;
+      leadName?: string;
       matchedOn: string[];
       sameBatch: boolean;
     }>
@@ -1130,13 +1180,13 @@ export function SystemCrawlHistory() {
                     </strong>
                     <p>
                       {d.leadId
-                        ? `Khớp với khách ${d.leadId}`
+                        ? `Khớp với khách ${d.leadName || d.leadId}`
                         : d.sameBatch
                           ? "Trùng trong cùng lượt"
                           : "Chưa liên kết khách"}
                     </p>
                     <small>
-                      Tiêu chí khớp: {d.matchedOn.join(", ") || "—"}
+                      Tiêu chí khớp: {d.matchedOn.map((field) => ({ name: "Tên", phone: "Số điện thoại", instagram: "Instagram", placeId: "Mã địa điểm", domain: "Tên miền website" } as Record<string, string>)[field] ?? field).join(", ") || "—"}
                     </small>
                   </div>
                 </div>
@@ -1192,7 +1242,7 @@ export function SystemAssets() {
       <div className="page-body">
         <div className="gradient-banner storage">
           <h2>Thư viện media</h2>
-          {canUpload && tab === "social" && (
+          {canUpload && (
             <label className="primary-button upload-button">
               Tải media lên
               <input
@@ -1201,7 +1251,7 @@ export function SystemAssets() {
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file)
-                    void uploadAsset(file)
+                    void uploadAsset(file, tab === "social" ? "social" : "gui_khach")
                       .then(load)
                       .catch(() => setError("Không tải lên được media."));
                   e.currentTarget.value = "";
@@ -1238,11 +1288,12 @@ export function SystemAssets() {
                   )}
                 </div>
                 <strong>{a.originalName}</strong>
-                {tab === "social" && a.posted ? (
+                {tab === "social" && a.posted && (
                   <span className="status-pill status-won">
-                    Đã đăng · {dateText(a.postedAt)}
+                    Đã đăng · {a.postedByLabel || "Người dùng"} · {dateText(a.postedAt)}{a.allowRepost ? ` · ${a.postCount ?? 0} lần` : ""}
                   </span>
-                ) : tab === "social" && (session?.role === "sales_lead" || admin) ? (
+                )}
+                {tab === "social" && (!a.posted || (a.allowRepost && !a.postedByUserIds?.includes(session?.id ?? ""))) && (session?.role === "sales_lead" || admin) ? (
                   <button
                     className="outline-button"
                     onClick={() => void mark(a)}
@@ -1325,21 +1376,20 @@ export function SystemReports() {
           </button>
         </div>
         {report && (
-          <div className="screen-grid cols-3">
+          <div className="screen-grid cols-2">
             <section className="screen-card">
               <h2>Nguồn khách</h2>
-              <Stat
-                label="Lượt crawl"
-                value={report.importsByDay.reduce((a, r) => a + r.runs, 0)}
-              />
-              <Stat
-                label="Thêm mới"
-                value={report.importsByDay.reduce((a, r) => a + r.added, 0)}
-              />
-              <Stat
-                label="Trùng"
-                value={report.importsByDay.reduce((a, r) => a + r.duplicate, 0)}
-              />
+              <Stat label="Lượt crawl" value={report.crawl.runs} />
+              <Stat label="Đã nhận" value={report.crawl.received} />
+              <Stat label="Thêm mới" value={report.crawl.added} />
+              <Stat label="Trùng bỏ qua" value={report.crawl.duplicates} />
+              <Stat label="Lỗi dữ liệu" value={report.crawl.errors} />
+              <Stat label="Tỷ lệ trùng" value={report.crawl.received ? `${Math.round(report.crawl.duplicates / report.crawl.received * 100)}%` : "—"} />
+              <Stat label="Thiếu liên hệ" value={report.contactQuality.missing} />
+              <h3>Khách mới theo nguồn và thị trường</h3>
+              {report.leadsByDay.map((row) => <p className="history-line" key={`${row.date}-${row.source}-${row.country}`}>{row.date} · {sourceLabel(row.source)} · {countryName(row.country)} · {row.count}</p>)}
+              <h3>Phân bố điểm tiềm năng</h3>
+              {report.contactQuality.scoreBands.map((row) => <p className="history-line" key={row.band}>{row.band} · {row.count}</p>)}
             </section>
             <section className="screen-card">
               <h2>Hiệu quả tiếp cận</h2>
@@ -1354,10 +1404,21 @@ export function SystemReports() {
                 }
               />
               <Stat label="Nhắc lại quá hạn" value={report.overdueFollowUps} />
+              <Stat label="Không liên hệ" value={report.doNotContact} />
+              {STATUSES.map((status) => <p className="history-line" key={status}>{statusLabel(status)} · {report.statusCounts.find((r) => r.status === status)?.count ?? 0}</p>)}
+              {report.revenue.map((row) => <p className="history-line" key={row.currency}>Giá trị đơn hàng · {formatMoney(row.total, row.currency)} · {row.orders} đơn</p>)}
+              <Stat label="Thành công" value={report.statusCounts.find((r) => r.status === "won")?.count ?? 0} />
+              <h3>Đã liên hệ theo kênh</h3>
+              {report.contactChannels.map((row) => <p className="history-line" key={row.channel}>{row.channel === "instagram" ? "Instagram" : row.channel === "whatsapp" ? "WhatsApp" : row.channel} · {row.count}</p>)}
+              <h3>Lý do Không thành</h3>
+              {report.lostReasons.map((row) => <p className="history-line" key={row.reason}>{row.reason} · {row.count}</p>)}
+              <h3>Hiệu quả mẫu tin</h3>
+              {report.templatePerformance.map((row) => <p className="history-line" key={row.id}>{row.name} · Dùng {row.used} · Phản hồi {row.replies} · {row.replyRate === null ? "—" : `${Math.round(row.replyRate * 100)}%`}</p>)}
             </section>
             <section className="screen-card">
               <h2>Media</h2>
               <Stat label="Đã đăng" value={report.mediaPosted} />
+              {report.mediaLibraries.map((row) => <p className="history-line" key={row.library}>{row.library === "social" ? "Đăng mạng xã hội" : "Gửi khách"} · Tổng {row.total} · Đã đăng {row.posted} · Chưa đăng {row.unposted}</p>)}
             </section>
           </div>
         )}
@@ -1481,7 +1542,7 @@ export function SystemSettings() {
                 <div>
                   <strong>{key.name}</strong>
                   <small>
-                    {key.prefix} · {key.scopes.join(", ")} · Dùng gần nhất:{" "}
+                    {key.prefix} · {key.scopes.map(scopeLabel).join(", ")} · Dùng gần nhất:{" "}
                     {dateText(key.lastUsedAt)}
                   </small>
                 </div>
@@ -1529,7 +1590,7 @@ export function SystemSettings() {
               }
             }
             onSave={save}
-            fields={["enabled", "minimumMatches"]}
+            fields={["enabled.name", "enabled.phone", "enabled.instagram", "enabled.placeId", "enabled.domain", "minimumMatches"]}
           />
         )}
         {tab === "scores" && (
@@ -1570,7 +1631,10 @@ export function SystemSettings() {
           />
         )}
         {tab === "catalog" && (
-          <TemplateSettings templates={templates} refresh={load} />
+          <>
+            <TemplateSettings templates={templates} refresh={load} />
+            <CatalogSettings settings={settings} onSave={save} />
+          </>
         )}
         {tab === "notes" && (
           <section className="screen-card">
@@ -1699,8 +1763,6 @@ function UsersSettings({
         <select value={role} onChange={(e) => setRole(e.target.value)}>
           <option value="sales_lead">Sales</option>
           <option value="viewer">Chỉ xem</option>
-          <option value="lead_finder">Tìm khách</option>
-          <option value="reporter">Báo cáo</option>
           <option value="admin">Admin</option>
         </select>
         <button className="primary-button">Thêm người dùng</button>
@@ -1710,9 +1772,14 @@ function UsersSettings({
           <div>
             <strong>{u.name}</strong>
             <small>
-              {u.email} · {u.role}
+              {u.email} · {({ admin: "Admin", sales_lead: "Sales", viewer: "Chỉ xem", lead_finder: "Tìm khách", reporter: "Báo cáo" } as Record<string, string>)[u.role] ?? "Vai trò khác"}
             </small>
           </div>
+          <div className="action-row">
+          <select aria-label={`Vai trò của ${u.name}`} value={u.role} onChange={(e) => void updateUser(u._id, { role: e.target.value }).then(refresh)}>
+            <option value="admin">Admin</option><option value="sales_lead">Sales</option><option value="viewer">Chỉ xem</option>
+          </select>
+          <button className="outline-button" type="button" onClick={() => void updateUser(u._id, { active: !u.active }).then(refresh)}>{u.active ? "Tắt tài khoản" : "Bật tài khoản"}</button>
           <span
             className={
               u.active ? "status-pill status-won" : "status-pill status-lost"
@@ -1720,6 +1787,7 @@ function UsersSettings({
           >
             {u.active ? "Đang hoạt động" : "Đã tắt"}
           </span>
+          </div>
         </div>
       ))}
     </section>
@@ -1763,7 +1831,7 @@ function ApiKeyForm({
                 )
               }
             />
-            {scope}
+            {scopeLabel(scope)}
           </label>
         ))}
       </div>
@@ -1784,27 +1852,58 @@ function SettingEditor({
   onSave: (k: string, v: Record<string, unknown>) => void;
   fields: string[];
 }) {
-  const [draft, setDraft] = useState(JSON.stringify(value, null, 2));
-  useEffect(() => setDraft(JSON.stringify(value, null, 2)), [value]);
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const labels: Record<string, string> = {
+    "enabled.name": "Tên khách",
+    "enabled.phone": "Số điện thoại",
+    "enabled.instagram": "Instagram",
+    "enabled.placeId": "Mã địa điểm",
+    "enabled.domain": "Tên miền website",
+    minimumMatches: "Số tiêu chí khớp tối thiểu",
+    phoneWhatsapp: "Số điện thoại / WhatsApp",
+    instagram: "Instagram",
+    website: "Website",
+    email: "Email",
+    address: "Địa chỉ",
+    facebook: "Facebook",
+    suitableCustomerType: "Loại khách phù hợp",
+    value: "Số khách liên hệ lần đầu mỗi ngày",
+    holdHours: "Thời gian giữ khách (giờ)",
+    maxReminders: "Số lần nhắc tối đa",
+    reminderWindowDays: "Khoảng thời gian tính số lần nhắc (ngày)",
+    followUpIntervalDays: "Khoảng cách giữa các lần nhắc (ngày)",
+  };
+  const paths = fields.map((field) => field.includes(".") ? field.split(".") : [field]);
+  const getValue = (path: string[]) => path.reduce<unknown>((current, key) => (current as Record<string, unknown> | undefined)?.[key], draft);
+  const setValue = (path: string[], next: unknown) => setDraft((current) => {
+    const updated = { ...current };
+    let target: Record<string, unknown> = updated;
+    for (const key of path.slice(0, -1)) {
+      target[key] = { ...(target[key] as Record<string, unknown> ?? {}) };
+      target = target[key] as Record<string, unknown>;
+    }
+    target[path[path.length - 1]] = next;
+    return updated;
+  });
   return (
     <section className="screen-card">
       <h2>{title}</h2>
-      <p className="subtle">{fields.join(" · ")}</p>
-      <textarea
-        className="settings-json"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        rows={9}
-      />
+      <div className="settings-fields">
+        {paths.map((path) => {
+          const current = getValue(path);
+          const label = labels[path.join(".")] ?? labels[path[path.length - 1]] ?? "Giá trị";
+          return <label className="settings-field" key={path.join(".")}>
+            <span>{label}</span>
+            {typeof current === "boolean" ? <input type="checkbox" checked={current} onChange={(event) => setValue(path, event.target.checked)} /> :
+              <input type="number" min={path[path.length - 1] === "minimumMatches" ? 2 : 0} value={typeof current === "number" ? current : 0} onChange={(event) => setValue(path, Number(event.target.value))} />}
+          </label>;
+        })}
+      </div>
       <button
         className="primary-button"
         onClick={() => {
-          try {
-            const parsed = JSON.parse(draft);
-            void onSave(settingKey, parsed);
-          } catch {
-            window.alert("Nội dung cài đặt chưa đúng định dạng.");
-          }
+          void onSave(settingKey, draft);
         }}
       >
         Lưu cài đặt
@@ -1884,6 +1983,50 @@ function TemplateSettings({
     </section>
   );
 }
+
+function CatalogSettings({
+  settings,
+  onSave,
+}: {
+  settings: Record<string, Record<string, unknown>>;
+  onSave: (key: string, value: Record<string, unknown>) => Promise<void>;
+}) {
+  const catalogs = [
+    { key: "markets", title: "Thị trường", defaults: [] },
+    { key: "sources", title: "Nguồn khách", defaults: [] },
+    { key: "customerTypes", title: "Loại khách", defaults: ["Salon", "Nhà cung cấp", "Thợ nối tóc", "Khác"] },
+    { key: "lostReasons", title: "Lý do Không thành", defaults: ["Không phản hồi", "Không có nhu cầu", "Giá không phù hợp", "Đã có nhà cung cấp", "Sai đối tượng", "Khác"] },
+    { key: "dncReasons", title: "Lý do Không liên hệ", defaults: ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"] },
+  ];
+  return <section className="screen-card">
+    <h2>Danh mục dùng trong quy trình</h2>
+    <div className="catalog-editors">
+      {catalogs.map(({ key, title, defaults }) => <CatalogEditor key={key} settingKey={key} title={title} initial={(settings[key]?.items as string[] | undefined) ?? defaults} onSave={onSave} />)}
+    </div>
+  </section>;
+}
+
+function CatalogEditor({
+  settingKey,
+  title,
+  initial,
+  onSave,
+}: {
+  settingKey: string;
+  title: string;
+  initial: string[];
+  onSave: (key: string, value: Record<string, unknown>) => Promise<void>;
+}) {
+  const [text, setText] = useState(initial.join("\n"));
+  useEffect(() => setText(initial.join("\n")), [initial]);
+  return <label className="catalog-editor">
+    <span>{title}</span>
+    <textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} aria-label={title} />
+    <small>Mỗi mục trên một dòng.</small>
+    <button type="button" className="outline-button" onClick={() => void onSave(settingKey, { items: [...new Set(text.split("\n").map((item) => item.trim()).filter(Boolean))] })}>Lưu danh mục</button>
+  </label>;
+}
+
 function NoteForm({ onSave }: { onSave: (body: string) => Promise<void> }) {
   const [body, setBody] = useState("");
   return (

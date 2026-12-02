@@ -168,6 +168,9 @@ export class Lead {
   @Prop({ default: 'new', index: true })
   status: string;
 
+  @Prop({ type: [String], enum: ['instagram', 'whatsapp'], default: [] })
+  contactedChannels: string[];
+
   @Prop({ enum: ['ai_scoring', 'manual_transfer'] })
   outreachEntryMethod: string;
 
@@ -206,6 +209,9 @@ export class Lead {
 
   @Prop({ index: true })
   holdUntil?: Date;
+
+  @Prop({ index: true })
+  holdClaimedAt?: Date;
 
   @Prop()
   dncBy?: string;

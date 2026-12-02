@@ -41,7 +41,14 @@ export class SystemRecordService {
       if (result.outcome === 'added') { added += 1; batchLeadIds.add(result.leadId); continue; }
       if (result.outcome === 'error') { errors += 1; continue; }
       duplicates += 1;
-      await this.duplicatesModel.create({ crawlRunId: run._id.toString(), rawRecord: raw, leadId: result.leadId, matchedOn: result.matchedOn, sameBatch: batchLeadIds.has(result.leadId) });
+      await this.duplicatesModel.create({
+        crawlRunId: run._id.toString(),
+        rawRecord: raw,
+        leadId: result.leadId,
+        leadName: result.matches.find((match) => match.id === result.leadId)?.businessName,
+        matchedOn: result.matchedOn,
+        sameBatch: batchLeadIds.has(result.leadId),
+      });
     }
     run.added = added;
     run.duplicates = duplicates;

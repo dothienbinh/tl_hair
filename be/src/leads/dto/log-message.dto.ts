@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { IsArray, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 
 export class MessageMediaDto {
   @IsString()
@@ -36,10 +36,6 @@ export class LogMessageDto {
   @IsOptional()
   @IsString()
   templateId?: string;
-
-  @IsOptional()
-  @IsISO8601()
-  occurredAt?: string;
 
   @IsOptional()
   @IsArray()

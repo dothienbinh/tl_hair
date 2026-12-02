@@ -18,7 +18,8 @@ export class UpdateLeadStatusDto {
   note?: string;
 
   @IsOptional()
-  @IsIn(['Không phản hồi', 'Không có nhu cầu', 'Giá không phù hợp', 'Đã có nhà cung cấp', 'Sai đối tượng', 'Khác'])
+  @IsString()
+  @MaxLength(100)
   lostReason?: string;
 
   @IsOptional()

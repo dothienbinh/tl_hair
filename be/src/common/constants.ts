@@ -27,8 +27,9 @@ export function canTransition(from: string, to: string): boolean {
 }
 
 export function canEnrichLead(role: string, status: string): boolean {
+  void status;
   if (role === 'admin') return true;
-  if (role === 'lead_finder') return status === 'new';
+  if (role === 'lead_finder') return true;
   return false;
 }
 

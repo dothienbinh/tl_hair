@@ -47,7 +47,7 @@ const nav = [
   {
     href: "/assets",
     icon: ImageIcon,
-    label: "Media",
+    label: "Khu lưu trữ",
     roles: ["admin", "sales_lead", "viewer"],
   },
   {

@@ -97,6 +97,7 @@ export function sourceLabel(source?: string) {
     return value.startsWith('sheet:') && tab ? `Bảng tính · ${tab}` : 'Bảng tính';
   }
   if (value.includes('instagram')) return 'Instagram';
+  if (value === 'crawl' || value.includes('bot')) return 'Bot tìm kiếm';
   if (value.includes('google') || value.includes('maps') || value.includes('place')) return 'Google Maps';
   if (value === 'manual') return 'Nhập tay';
   if (value.includes('/') || value.includes('_') || value.includes('apify')) return 'Khác';

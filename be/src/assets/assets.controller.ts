@@ -117,15 +117,19 @@ export class AssetsController {
     mimetype: string;
     size: number;
     path: string;
-  }) {
+  }, @Body('library') library: string | undefined, @CurrentActor() actor: Actor) {
     if (!file) throw new BadRequestException('Vui lòng chọn một ảnh hoặc video để tải lên.');
-    return this.assets.describe(file);
+    const selectedLibrary = library ?? 'social';
+    if (selectedLibrary !== 'social' && selectedLibrary !== 'gui_khach') {
+      throw new BadRequestException('Thư viện media không hợp lệ.');
+    }
+    return this.assets.describe(file, selectedLibrary, actor);
   }
 
   @Delete()
   @Roles('admin', 'sales_lead')
   @Scopes('media:delete')
-  delete(@Query('folder') folder: string, @Query('filename') filename: string) {
-    return this.assets.deleteAsset(folder, filename);
+  delete(@Query('folder') folder: string, @Query('filename') filename: string, @CurrentActor() actor: Actor) {
+    return this.assets.deleteAsset(folder, filename, actor);
   }
 }

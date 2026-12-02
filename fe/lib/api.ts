@@ -135,6 +135,10 @@ export type StoredAsset = {
   library?: 'social' | 'gui_khach';
   allowRepost?: boolean;
   postedByLabel?: string;
+  uploadedBy?: string;
+  uploadedByLabel?: string;
+  postCount?: number;
+  postedByUserIds?: string[];
 };
 
 export type AssetFolderYear = {
@@ -468,9 +472,10 @@ export async function getAssets(
   );
 }
 
-export async function uploadAsset(file: File) {
+export async function uploadAsset(file: File, library: "social" | "gui_khach" = "social") {
   const form = new FormData();
   form.append("file", file);
+  form.append("library", library);
   const response = await fetch(`${apiBase()}/assets/upload`, {
     method: "POST",
     body: form,
@@ -528,6 +533,7 @@ export function updateLeadStatus(
     assignedTo?: string;
     nextFollowUpAt?: string;
     lostReason?: string;
+    lostReasonNote?: string;
   },
 ) {
   return request<Lead>(`/leads/${encodeURIComponent(id)}/status`, {
@@ -721,6 +727,7 @@ export function logLeadMessage(
     channel?: string;
     text?: string;
     summary?: string;
+    templateId?: string;
   },
 ) {
   return request<{ lead: Lead }>(`/leads/${encodeURIComponent(id)}/messages`, {
@@ -792,6 +799,13 @@ export type Report = {
   }[];
   revenue: { currency: string; total: number; orders: number }[];
   averageTimeToCloseHours: number | null;
+  crawl: { runs: number; received: number; added: number; duplicates: number; errors: number };
+  contactQuality: { missing: number; scoreBands: { band: string; count: number }[] };
+  contactChannels: { channel: string; count: number }[];
+  lostReasons: { reason: string; count: number }[];
+  templatePerformance: { id: string; name: string; channel: string; used: number; replies: number; replyRate: number | null }[];
+  doNotContact: number;
+  mediaLibraries: { library: string; total: number; posted: number; unposted: number }[];
 };
 
 export function getReport(range?: { from?: string; to?: string }) {

@@ -3,11 +3,13 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { appTimeZone, parseReportRange, zonedDayRange } from '../common/zoned-day';
 import { MediaFlag } from '../assets/schemas/media-flag.schema';
+import { AssetsService } from '../assets/assets.service';
 import { ImportRun } from '../imports/schemas/import-run.schema';
 import { CommercialDocumentRecord } from '../leads/schemas/commercial.schema';
 import { Lead } from '../leads/schemas/lead.schema';
 import { MessageLog } from '../leads/schemas/message-log.schema';
 import { StatusEvent } from '../leads/schemas/status-event.schema';
+import { CrawlRun, MessageTemplate } from '../system-record/schemas';
 import { buildReport } from './report';
 import { leadSeenAtExpression } from './seen-at';
 
@@ -20,6 +22,9 @@ export class ReportsService {
     @InjectModel(CommercialDocumentRecord.name) private readonly commercial: Model<CommercialDocumentRecord>,
     @InjectModel(MediaFlag.name) private readonly media: Model<MediaFlag>,
     @InjectModel(ImportRun.name) private readonly imports: Model<ImportRun>,
+    @InjectModel(CrawlRun.name) private readonly crawls: Model<CrawlRun>,
+    @InjectModel(MessageTemplate.name) private readonly templates: Model<MessageTemplate>,
+    private readonly assetsService: AssetsService,
   ) {}
 
   async summary(from?: string, to?: string) {
@@ -27,7 +32,8 @@ export class ReportsService {
     if (!range) throw new BadRequestException('from and to must be a valid date range');
     const timezone = appTimeZone();
     const today = zonedDayRange();
-    const [leadsByDay, statusCounts, messagesSent, replies, overdueFollowUps, mediaPosted, importsByDay, revenue, close] = await Promise.all([
+    const [leadsByDay, statusCounts, messagesSent, replies, overdueFollowUps, mediaPosted, importsByDay, revenue, close,
+      crawlTotals, contactQuality, contactChannels, contactPeople, lostReasons, templateRows, templateMetrics, dncCount, mediaLibraries] = await Promise.all([
       this.leads.aggregate([
         { $addFields: { seenAt: leadSeenAtExpression() } },
         { $match: { seenAt: { $gte: range.start, $lt: range.end } } },
@@ -78,7 +84,76 @@ export class ReportsService {
         { $project: { hours: { $divide: [{ $subtract: ['$at', '$lead.createdAt'] }, 1000 * 60 * 60] } } },
         { $group: { _id: null, avg: { $avg: '$hours' } } },
       ]).exec(),
+      this.crawls.aggregate([
+        { $match: { createdAt: { $gte: range.start, $lt: range.end } } },
+        { $group: { _id: null, runs: { $sum: 1 }, received: { $sum: '$received' }, added: { $sum: '$added' }, duplicates: { $sum: '$duplicates' }, errors: { $sum: '$errorCount' } } },
+      ]).exec(),
+      this.leads.aggregate([
+        { $addFields: { seenAt: leadSeenAtExpression() } },
+        { $match: { seenAt: { $gte: range.start, $lt: range.end } } },
+        { $group: {
+          _id: null,
+          missing: { $sum: { $cond: [{ $and: [
+            { $eq: [{ $ifNull: ['$phone', ''] }, ''] }, { $eq: [{ $ifNull: ['$whatsapp', ''] }, ''] },
+            { $eq: [{ $ifNull: ['$instagramUrl', ''] }, ''] }, { $eq: [{ $ifNull: ['$instagramHandle', ''] }, ''] },
+            { $eq: [{ $ifNull: ['$website', ''] }, ''] },
+          ] }, 1, 0] } },
+          low: { $sum: { $cond: [{ $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, 1, 0] } },
+          medium: { $sum: { $cond: [{ $and: [{ $gte: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }] }, 1, 0] } },
+          high: { $sum: { $cond: [{ $gte: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }, 1, 0] } },
+        } },
+      ]).exec(),
+      this.messages.aggregate([
+        { $match: { direction: { $in: ['outbound', 'sent'] }, occurredAt: { $gte: range.start, $lt: range.end } } },
+        { $group: { _id: { leadId: '$leadId', channel: '$channel' } } },
+        { $group: { _id: '$_id.channel', count: { $sum: 1 } } },
+      ]).exec(),
+      this.messages.aggregate([
+        { $match: { occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['outbound', 'sent', 'inbound', 'reply'] } } },
+        {
+          $group: {
+            _id: {
+              leadId: '$leadId',
+              direction: { $cond: [{ $in: ['$direction', ['outbound', 'sent']] }, 'sent', 'replied'] },
+            },
+          },
+        },
+        { $group: { _id: '$_id.direction', count: { $sum: 1 } } },
+      ]).exec(),
+      this.leads.aggregate([
+        { $match: { status: 'lost', updatedAt: { $gte: range.start, $lt: range.end } } },
+        { $group: { _id: { $ifNull: ['$lostReason', 'Chưa ghi lý do'] }, count: { $sum: 1 } } },
+      ]).exec(),
+      this.templates.find().select('name channel usageCount replyCount').lean().exec(),
+      this.messages.aggregate([
+        { $match: { templateId: { $exists: true }, occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['outbound', 'sent', 'inbound', 'reply'] } } },
+        { $group: { _id: { templateId: '$templateId', direction: { $cond: [{ $in: ['$direction', ['outbound', 'sent']] }, 'sent', 'replied'] } }, count: { $sum: 1 } } },
+      ]).exec(),
+      this.leads.countDocuments({ doNotContact: true }).exec(),
+      this.assetsService.list({}),
     ]);
+    const crawl = crawlTotals[0] ?? { runs: 0, received: 0, added: 0, duplicates: 0, errors: 0 };
+    const quality = contactQuality[0] ?? { missing: 0, low: 0, medium: 0, high: 0 };
+    const people = Object.fromEntries(contactPeople.map((row) => [String(row._id), row.count]));
+    const templateCounts = new Map<string, { used: number; replies: number }>();
+    for (const row of templateMetrics) {
+      const id = String(row._id.templateId);
+      const counts = templateCounts.get(id) ?? { used: 0, replies: 0 };
+      if (row._id.direction === 'sent') counts.used = row.count;
+      else counts.replies = row.count;
+      templateCounts.set(id, counts);
+    }
+    const libraryCounts = new Map<string, { total: number; posted: number }>([
+      ['social', { total: 0, posted: 0 }],
+      ['gui_khach', { total: 0, posted: 0 }],
+    ]);
+    for (const asset of mediaLibraries.assets) {
+      const library = asset.library === 'gui_khach' ? 'gui_khach' : 'social';
+      const counts = libraryCounts.get(library) ?? { total: 0, posted: 0 };
+      counts.total += 1;
+      if (asset.posted) counts.posted += 1;
+      libraryCounts.set(library, counts);
+    }
     return buildReport({
       from: range.start.toISOString(),
       to: range.end.toISOString(),
@@ -91,6 +166,8 @@ export class ReportsService {
       statusCounts: statusCounts.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })),
       messagesSent,
       replies,
+      contactedLeads: people.sent ?? 0,
+      repliedLeads: people.replied ?? 0,
       overdueFollowUps,
       mediaPosted,
       importsByDay: importsByDay.map((row) => ({
@@ -103,6 +180,18 @@ export class ReportsService {
       })),
       revenue: revenue.map((row) => ({ currency: String(row._id), total: row.total, orders: row.orders })),
       averageTimeToCloseHours: typeof close[0]?.avg === 'number' ? Math.round(close[0].avg * 100) / 100 : null,
+      crawl: { runs: crawl.runs, received: crawl.received, added: crawl.added, duplicates: crawl.duplicates, errors: crawl.errors },
+      contactQuality: { missing: quality.missing, scoreBands: [
+        { band: 'Dưới 40', count: quality.low }, { band: '40–69', count: quality.medium }, { band: '70 trở lên', count: quality.high },
+      ] },
+      contactChannels: contactChannels.map((row) => ({ channel: String(row._id ?? 'other'), count: row.count })),
+      lostReasons: lostReasons.map((row) => ({ reason: String(row._id), count: row.count })),
+      templatePerformance: templateRows.map((row) => {
+        const counts = templateCounts.get(String(row._id)) ?? { used: 0, replies: 0 };
+        return { id: String(row._id), name: row.name, channel: row.channel, used: counts.used, replies: counts.replies, replyRate: counts.used > 0 ? Math.round((counts.replies / counts.used) * 10000) / 10000 : null };
+      }),
+      doNotContact: dncCount,
+      mediaLibraries: [...libraryCounts].map(([library, counts]) => ({ library, total: counts.total, posted: counts.posted, unposted: counts.total - counts.posted })),
     });
   }
 }

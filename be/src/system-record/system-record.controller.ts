@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CurrentActor } from '../auth/current-actor.decorator';
 import { Roles, Scopes } from '../auth/decorators';
@@ -7,7 +9,7 @@ import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
 import { SystemRecordService } from './system-record.service';
 
 class CrawlInputDto {
-  @IsArray() records: Record<string, unknown>[];
+  @IsOptional() @IsArray() records?: Record<string, unknown>[];
   @IsOptional() @IsObject() criteria?: Record<string, unknown>;
   @IsOptional() rawFile?: unknown;
 }
@@ -39,10 +41,33 @@ export class SystemRecordController {
   constructor(private readonly records: SystemRecordService) {}
 
   @Post('crawl-runs')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 14 * 1024 * 1024 } }))
   @Roles('admin', 'lead_finder')
   @Scopes('crawl:write')
-  createCrawl(@Body() body: CrawlInputDto, @CurrentActor() actor: Actor) {
-    return this.records.createCrawl(body, actor);
+  createCrawl(
+    @Body() body: CrawlInputDto,
+    @UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined,
+    @CurrentActor() actor: Actor,
+  ) {
+    let records = body.records;
+    let rawFile = body.rawFile;
+    if (file) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(file.buffer.toString('utf8'));
+      } catch {
+        throw new BadRequestException('Tệp raw phải là JSON hợp lệ');
+      }
+      const fileRecords = Array.isArray(parsed)
+        ? parsed
+        : typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { records?: unknown }).records)
+          ? (parsed as { records: unknown[] }).records
+          : undefined;
+      if (!records) records = fileRecords as Record<string, unknown>[] | undefined;
+      rawFile = { filename: file.originalname, mimeType: file.mimetype, content: file.buffer.toString('utf8') };
+    }
+    if (!records) throw new BadRequestException('Cần gửi danh sách records hoặc tệp raw JSON');
+    return this.records.createCrawl({ records, criteria: body.criteria, rawFile }, actor);
   }
 
   @Get('crawl-runs')

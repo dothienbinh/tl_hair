@@ -21,6 +21,12 @@ type StoredFile = {
   createdAt?: Date;
 };
 
+export function canMarkMediaPosted(allowRepost: boolean, previousPostCount: number, alreadyPostedByActor: boolean, previouslyPosted = false) {
+  if ((previousPostCount > 0 || previouslyPosted) && !allowRepost) return false;
+  if (allowRepost && alreadyPostedByActor) return false;
+  return true;
+}
+
 @Injectable()
 export class AssetsService {
   private readonly storageRoot: string;
@@ -106,6 +112,12 @@ export class AssetsService {
       }).lean().exec()
       : [];
     const posted = new Map(flags.map((flag) => [`${flag.folder}/${flag.filename}`, flag]));
+    const mediaIds = assets.map((asset) => `${asset.folder}/${asset.filename}`);
+    const mediaPosts = mediaIds.length
+      ? await this.mediaPostModel.find({ mediaId: { $in: mediaIds } }).sort({ postedAt: -1 }).lean().exec()
+      : [];
+    const postsByMedia = new Map<string, typeof mediaPosts>();
+    for (const post of mediaPosts) postsByMedia.set(post.mediaId, [...(postsByMedia.get(post.mediaId) ?? []), post]);
     const deliveries = assets.length
       ? await this.deliveryModel.find({
         $or: assets.map((asset) => ({ folder: asset.folder, filename: asset.filename })),
@@ -121,6 +133,15 @@ export class AssetsService {
     for (const asset of assets) {
       const flag = posted.get(`${asset.folder}/${asset.filename}`);
       asset.posted = flag?.posted === true;
+      asset.library = flag?.library ?? 'social';
+      asset.allowRepost = flag?.allowRepost === true;
+      asset.uploadedBy = flag?.uploadedBy;
+      asset.uploadedByLabel = flag?.uploadedByLabel;
+      asset.postedByLabel = flag?.actorLabel;
+      const posts = postsByMedia.get(`${asset.folder}/${asset.filename}`) ?? [];
+      asset.postCount = posts.length;
+      asset.postedByLabel = posts[0]?.userLabel ?? flag?.actorLabel;
+      asset.postedByUserIds = posts.map((post) => post.userId);
       asset.postedAt = flag?.postedAt ?? null;
       asset.postUrl = flag?.postUrl ?? null;
       asset.channel = flag?.channel ?? null;
@@ -130,18 +151,26 @@ export class AssetsService {
     return { folders, assets };
   }
 
-  describe(file: StoredFile) {
+  async describe(file: StoredFile, library: 'social' | 'gui_khach', actor: Actor) {
     const relativePath = relative(this.storageRoot, file.path);
     const folder = relativePath.split(sep).slice(0, 3).join('/');
-    return this.toAsset(file, folder);
+    const asset = this.toAsset(file, folder);
+    await this.flagModel.findOneAndUpdate(
+      { folder, filename: asset.filename },
+      { $set: { library, uploadedBy: actor.id, uploadedByLabel: actor.label } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    ).exec();
+    await this.audit.record({ action: 'media.upload', actor, targetType: 'media', targetId: `${folder}/${asset.filename}`, metadata: { library, size: file.size } });
+    return { ...asset, library, uploadedBy: actor.id, uploadedByLabel: actor.label };
   }
 
-  async deleteAsset(folder: string, filename: string) {
+  async deleteAsset(folder: string, filename: string, actor: Actor) {
     this.assertAssetPath(folder, filename);
     const target = resolve(this.storageRoot, folder, filename);
     try {
       await unlink(target);
       await this.flagModel.deleteOne({ folder, filename }).exec();
+      await this.audit.record({ action: 'media.delete', actor, targetType: 'media', targetId: `${folder}/${filename}` });
       return { deleted: true, folder, filename };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -207,11 +236,11 @@ export class AssetsService {
       const mediaId = `${folder}/${filename}`;
       const priorPosts = await this.mediaPostModel.find({ mediaId }).lean().exec();
       const priorUsers = new Set(priorPosts.map((item) => item.userId));
-      if (priorPosts.length > 0 && !flagBefore?.allowRepost) throw new ConflictException('Media đã được đăng; Admin cần bật cho phép đăng trùng.');
-      if (flagBefore?.posted && !flagBefore.allowRepost) throw new ConflictException('Media đã được đăng; Admin cần bật cho phép đăng trùng.');
-      if (flagBefore?.allowRepost && priorUsers.has(actor.id)) throw new ConflictException('Bạn đã đăng media này rồi.');
-      if (flagBefore?.posted && priorPosts.length === 0 && flagBefore.actorId === actor.id) throw new ConflictException('Bạn đã đăng media này rồi.');
-      await this.mediaPostModel.create({ mediaId, userId: actor.id, postedAt, postUrl: details?.postUrl?.trim() || undefined });
+      const alreadyPostedByActor = priorUsers.has(actor.id) || Boolean(flagBefore?.posted && priorPosts.length === 0 && flagBefore.actorId === actor.id);
+      if (!canMarkMediaPosted(Boolean(flagBefore?.allowRepost), priorPosts.length, alreadyPostedByActor, flagBefore?.posted === true)) {
+        throw new ConflictException(flagBefore?.allowRepost ? 'Bạn đã đăng media này rồi.' : 'Media đã được đăng; Admin cần bật cho phép đăng trùng.');
+      }
+      await this.mediaPostModel.create({ mediaId, userId: actor.id, userLabel: actor.label, postedAt, postUrl: details?.postUrl?.trim() || undefined });
     }
     const flag = await this.flagModel.findOneAndUpdate(
       { folder, filename },
@@ -224,6 +253,7 @@ export class AssetsService {
             channel: details?.channel,
             actorType: actor.kind,
             actorId: actor.id,
+            actorLabel: actor.label,
           },
         }
         : { $set: { posted: false, actorType: actor.kind, actorId: actor.id }, $unset: { postedAt: 1, postUrl: 1, channel: 1 } },

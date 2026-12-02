@@ -128,7 +128,7 @@ describe('system-of-record migration', () => {
 });
 
 describe('lead rules', () => {
-  it('follows the six-status flow and lets a lead finder enrich only new leads', () => {
+  it('follows the six-status flow and permits scoped lead finders to enrich existing leads', () => {
     expect(canTransition('new', 'contacted')).toBe(true);
     expect(canTransition('contacted', 'replied')).toBe(true);
     expect(canTransition('replied', 'interested')).toBe(true);
@@ -137,8 +137,9 @@ describe('lead rules', () => {
     expect(canTransition('new', 'won')).toBe(false);
     expect(canTransition('lost', 'new')).toBe(false);
     expect(canEnrichLead('lead_finder', 'new')).toBe(true);
-    expect(canEnrichLead('lead_finder', 'qualified')).toBe(false);
-    expect(canEnrichLead('lead_finder', 'contacted')).toBe(false);
+    expect(canEnrichLead('lead_finder', 'qualified')).toBe(true);
+    expect(canEnrichLead('lead_finder', 'contacted')).toBe(true);
+    expect(canEnrichLead('lead_finder', 'won')).toBe(true);
     expect(canEnrichLead('admin', 'won')).toBe(true);
     expect(canEnrichLead('sales_lead', 'new')).toBe(false);
     expect(canEnrichLead('viewer', 'new')).toBe(false);

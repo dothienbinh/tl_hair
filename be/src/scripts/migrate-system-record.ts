@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import mongoose from 'mongoose';
 import { inspectIdentity } from '../identity/dedupe';
-import { duplicateMatch, normalizeMatchName, scoreLead } from '../system-record/rules';
+import { duplicateMatch, isSuitableCustomerType, normalizeMatchName, scoreLead } from '../system-record/rules';
 
 const nodeRequire = createRequire(__filename);
 try { nodeRequire('dotenv').config({ path: resolve(__dirname, '../../.env'), quiet: true }); } catch { /* environment may be injected */ }
@@ -22,10 +22,12 @@ export function makeMigrationUpdate(doc: Record<string, any>, now = new Date()) 
   const createdAt = doc.createdAt ? new Date(doc.createdAt) : (doc._id?.getTimestamp?.() ?? now);
   const score = scoreLead({ phone: identity.phoneE164, whatsapp: identity.whatsappE164, instagram: identity.instagramHandle,
     website: identity.websiteDomain, email: identity.email, address: doc.address, facebook: doc.facebook,
-    suitableCustomerType: Boolean(doc.customerType || doc.type) });
+    suitableCustomerType: isSuitableCustomerType(doc.customerType, doc.type) });
+  const status = STATUS_MAP[doc.status] ?? 'new';
+  const lostReason = status === 'lost' ? (doc.lostReason || 'Khác') : doc.lostReason;
   return {
     $set: {
-      status: STATUS_MAP[doc.status] ?? 'new',
+      status,
       createdAt,
       updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : createdAt,
       score,
@@ -43,6 +45,7 @@ export function makeMigrationUpdate(doc: Record<string, any>, now = new Date()) 
       dedupeKeys: identity.dedupeKeys,
       source: doc.source || 'manual',
       doNotContact: Boolean(doc.doNotContact),
+      ...(lostReason ? { lostReason } : {}),
     },
   };
 }
@@ -60,8 +63,8 @@ export async function migrateSystemRecord(uri: string, apply: boolean) {
         const b = docs[j];
         const ib = makeMigrationUpdate(b).$set;
         if (duplicateMatch(
-          { name: ia.nameMatchKey, phone: ia.phoneE164 ?? ia.whatsappE164, instagram: ia.instagramHandle, placeId: ia.placeId, domain: ia.websiteDomain },
-          { name: ib.nameMatchKey, phone: ib.phoneE164 ?? ib.whatsappE164, instagram: ib.instagramHandle, placeId: ib.placeId, domain: ib.websiteDomain },
+          { name: ia.nameMatchKey, phone: ia.phoneKeys, instagram: ia.instagramHandle, placeId: ia.placeId, domain: ia.websiteDomain },
+          { name: ib.nameMatchKey, phone: ib.phoneKeys, instagram: ib.instagramHandle, placeId: ib.placeId, domain: ib.websiteDomain },
         ).duplicate) linkCount += 1;
       }
     }
@@ -84,8 +87,8 @@ export async function migrateSystemRecord(uri: string, apply: boolean) {
         const b = docs[j];
         const ib = makeMigrationUpdate(b).$set;
         const match = duplicateMatch(
-          { name: ia.nameMatchKey, phone: ia.phoneE164 ?? ia.whatsappE164, instagram: ia.instagramHandle, placeId: ia.placeId, domain: ia.websiteDomain },
-          { name: ib.nameMatchKey, phone: ib.phoneE164 ?? ib.whatsappE164, instagram: ib.instagramHandle, placeId: ib.placeId, domain: ib.websiteDomain },
+          { name: ia.nameMatchKey, phone: ia.phoneKeys, instagram: ia.instagramHandle, placeId: ia.placeId, domain: ia.websiteDomain },
+          { name: ib.nameMatchKey, phone: ib.phoneKeys, instagram: ib.instagramHandle, placeId: ib.placeId, domain: ib.websiteDomain },
         );
         if (!match.duplicate) continue;
         const [leadA, leadB] = [String(a._id), String(b._id)].sort();

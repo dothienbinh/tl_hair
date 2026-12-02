@@ -21,7 +21,7 @@ import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { hasUsableChannel } from './contact-presence';
 import { firstContactLimit, isFirstContactChannel } from './first-contact';
-import { DEFAULT_DUPLICATE_RULES, DEFAULT_SCORE_WEIGHTS, normalizeMatchName, scoreLead, type ScoreInput } from '../system-record/rules';
+import { DEFAULT_DUPLICATE_RULES, DEFAULT_SCORE_WEIGHTS, isSuitableCustomerType, normalizeMatchName, scoreLead, type ScoreInput } from '../system-record/rules';
 import { CommercialDocumentRecord } from './schemas/commercial.schema';
 import { CrawlHistory } from './schemas/crawl-history.schema';
 import { CrawlSettings } from './schemas/crawl-settings.schema';
@@ -122,7 +122,7 @@ export class LeadsService {
     const customerType = this.blank(input.customerType) ?? categoryLabel;
     const potentialScore = await this.scorePotential({ phone: identity.phoneE164, whatsapp: identity.whatsappE164, instagram: identity.instagramHandle,
       website: identity.websiteDomain, email: identity.email, address: input.address, facebook: input.facebook,
-      suitableCustomerType: Boolean(customerType) });
+      suitableCustomerType: isSuitableCustomerType(customerType, categoryLabel) });
     try {
       const created = await this.leadModel.create({
         businessName: name,
@@ -364,7 +364,7 @@ export class LeadsService {
     const request = this.leadModel.find(query).sort(filter.status === 'new' ? { potentialScore: -1, score: -1, createdAt: 1 } : { createdAt: -1 });
     if (filter.limit && filter.limit > 0) request.limit(filter.limit);
     const leads = await request.exec();
-    return leads.map((lead) => this.present(lead, actor));
+    return Promise.all(leads.map((lead) => this.presentWithDuplicates(lead, actor)));
   }
 
   async exportLeads(actor: Actor) {
@@ -415,13 +415,13 @@ export class LeadsService {
 
   async firstContactLimits(actor: Actor) {
     const channels = ['whatsapp', 'instagram'] as const;
-    const usage = await Promise.all(channels.map((channel) => this.firstContactUsage(channel, new Date(), actor.id)));
+    const usage = await Promise.all(channels.map((channel) => this.firstContactUsage(channel, this.now(), actor.id)));
     return { date: usage[0]?.date, channels: usage };
   }
 
   async view(id: string, actor: Actor) {
     await this.expireHolds();
-    return this.present(await this.findOne(id), actor);
+    return this.presentWithDuplicates(await this.findOne(id), actor);
   }
 
   async findOne(id: string) {
@@ -438,7 +438,7 @@ export class LeadsService {
   async enrich(id: string, contact: UpdateLeadContactDto, actor: Actor) {
     const lead = await this.findOne(id);
     if (!canEnrichLead(actor.role, lead.status)) {
-      throw new ForbiddenException('Lead contact details can only be enriched while the lead is new or qualified');
+      throw new ForbiddenException('Vai trò này không được bổ sung liên hệ cho khách hàng');
     }
     const alternates: Array<{ kind: string; value: string }> = [];
     const primary = {
@@ -494,7 +494,7 @@ export class LeadsService {
     const score = await this.scorePotential({ phone: lead.phone || contact.phone, whatsapp: lead.whatsapp || contact.whatsapp,
       instagram: lead.instagramUrl || contact.instagramUrl || contact.instagram, website: lead.website || contact.website,
       email: lead.email || contact.email, address: lead.address, facebook: lead.facebook,
-      suitableCustomerType: Boolean(lead.customerType || lead.type) });
+      suitableCustomerType: isSuitableCustomerType(lead.customerType, lead.type) });
     await this.leadModel.updateOne({ _id: lead._id }, { $set: { score, potentialScore: score } }).exec();
     return this.view(id, actor);
   }
@@ -526,6 +526,15 @@ export class LeadsService {
     const previous = lead.status;
     if (input.status === 'lost' && lead.status !== 'lost' && !input.lostReason?.trim()) {
       throw new BadRequestException('lostReason is required when the status is lost');
+    }
+    if (input.status === 'lost' && lead.status !== 'lost') {
+      const reasons = await this.settingList('lostReasons', ['Không phản hồi', 'Không có nhu cầu', 'Giá không phù hợp', 'Đã có nhà cung cấp', 'Sai đối tượng', 'Khác']);
+      if (!reasons.includes(input.lostReason!.trim())) throw new BadRequestException('Lý do Không thành không nằm trong danh mục Cài đặt');
+      if (input.lostReason!.trim() === 'Khác' && !input.lostReasonNote?.trim()) throw new BadRequestException('Vui lòng ghi chú khi chọn lý do Khác');
+    }
+    if (input.status === 'won' && lead.status !== 'won') {
+      const hasOrder = await this.commercialModel.exists({ leadId: id, kind: 'order' });
+      if (!hasOrder) throw new BadRequestException('Cần ghi nhận đơn hàng và giá trị đơn trước khi chuyển Thành công');
     }
     if (input.nextFollowUpAt !== undefined) lead.nextFollowUpAt = new Date(input.nextFollowUpAt);
     if (input.note !== undefined) lead.note = input.note;
@@ -563,8 +572,7 @@ export class LeadsService {
     await this.expireHolds();
     const lead = await this.findOne(id);
     this.assertOwner(lead, actor);
-    const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
-    if (Number.isNaN(occurredAt.getTime())) throw new BadRequestException('occurredAt is not a valid date');
+    const occurredAt = this.now();
     if (input.direction === 'note') {
       const text = input.body?.trim() || input.text?.trim() || input.summary?.trim();
       if (!text) throw new BadRequestException('Note text is required');
@@ -595,7 +603,7 @@ export class LeadsService {
     const firstContact = direction === 'outbound' && lead.status === 'new' && priorOutbound === 0 && isFirstContactChannel(input.channel);
     let limit: { channel: string; limit: number; used: number; remaining: number; date: string } | undefined;
     if (firstContact) {
-      limit = await this.firstContactUsage(input.channel, occurredAt, actor.id);
+      limit = await this.firstContactUsage(input.channel, occurredAt, actor.id, leadKey);
       if (limit.remaining <= 0) {
         throw new HttpException({
           message: 'Daily first-contact limit reached',
@@ -611,13 +619,22 @@ export class LeadsService {
       await this.assets.assertCanSend(item.folder, item.filename, leadKey);
     }
     const text = input.body?.trim() || input.text?.trim() || undefined;
+    let replyTemplateId = input.templateId;
+    if (direction === 'inbound' && !replyTemplateId) {
+      const previousTemplateMessage = await this.messageModel.findOne({
+        leadId: leadKey,
+        direction: { $in: ['sent', 'outbound'] },
+        templateId: { $exists: true },
+      }).sort({ occurredAt: -1 }).lean().exec();
+      replyTemplateId = previousTemplateMessage?.templateId;
+    }
     const message = await this.messageModel.create({
       leadId: leadKey,
       direction,
       channel: input.channel,
       body: text,
       summary: input.summary?.trim() || undefined,
-      templateId: input.templateId,
+      templateId: replyTemplateId,
       occurredAt,
       firstContact,
       media: input.media,
@@ -631,7 +648,9 @@ export class LeadsService {
       const intervalDays = await this.settingNumber('followUpIntervalDays', 3);
       const dueAt = new Date(occurredAt.getTime() + intervalDays * 24 * 60 * 60 * 1000);
       await this.followUpModel.create({ leadId: leadKey, userId: actor.id, dueAt, status: 'pending', reminderNumber: reminderNo });
-      await this.leadModel.updateOne({ _id: lead._id }, { $set: { nextFollowUpAt: dueAt } }).exec();
+      const leadUpdate: Record<string, unknown> = { $set: { nextFollowUpAt: dueAt } };
+      if (isFirstContactChannel(input.channel)) leadUpdate.$addToSet = { contactedChannels: input.channel };
+      await this.leadModel.updateOne({ _id: lead._id }, leadUpdate).exec();
     }
     for (const item of input.media ?? []) {
       await this.assets.recordDelivery({
@@ -644,6 +663,7 @@ export class LeadsService {
     }
     const previous = lead.status;
     if (direction === 'outbound') {
+      if (isFirstContactChannel(input.channel)) lead.contactedChannels = [...new Set([...(lead.contactedChannels ?? []), input.channel])];
       lead.lastContactedAt = occurredAt;
       lead.firstContactAt = lead.firstContactAt ?? (firstContact ? occurredAt : undefined);
       lead.ownerId = lead.ownerId ?? actor.id;
@@ -651,17 +671,33 @@ export class LeadsService {
       lead.holdBy = undefined;
       lead.holdByLabel = undefined;
       lead.holdUntil = undefined;
+      lead.holdClaimedAt = undefined;
       if (lead.status === 'new' || lead.status === 'assigned') lead.status = 'contacted';
     }
     if (direction === 'inbound' && ['new', 'contacted'].includes(lead.status)) lead.status = 'replied';
     if (direction === 'inbound') {
       await this.followUpModel.updateMany({ leadId: leadKey, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
       lead.nextFollowUpAt = undefined;
-      const previousTemplateMessage = await this.messageModel.findOne({ leadId: leadKey, direction: { $in: ['sent', 'outbound'] }, templateId: { $exists: true } }).sort({ occurredAt: -1 }).lean().exec();
-      if (previousTemplateMessage?.templateId) await this.templateModel.updateOne({ _id: previousTemplateMessage.templateId }, { $inc: { replyCount: 1 } }).exec();
+      if (replyTemplateId) await this.templateModel.updateOne({ _id: replyTemplateId }, { $inc: { replyCount: 1 } }).exec();
     }
     if (direction === 'outbound' && input.templateId) await this.templateModel.updateOne({ _id: input.templateId }, { $inc: { usageCount: 1 } }).exec();
     await lead.save();
+    if (direction === 'outbound' && !firstContact && lead.status === 'contacted') {
+      const maximum = await this.settingNumber('maxReminders', 3);
+      const windowDays = await this.settingNumber('reminderWindowDays', 30);
+      const from = new Date(occurredAt.getTime() - windowDays * 24 * 60 * 60 * 1000);
+      const [reminderCount, replyCount] = await Promise.all([
+        this.messageModel.countDocuments({ leadId: leadKey, direction: { $in: ['sent', 'outbound'] }, firstContact: false, occurredAt: { $gte: from, $lte: occurredAt } }).exec(),
+        this.messageModel.countDocuments({ leadId: leadKey, direction: { $in: ['reply', 'inbound'] }, occurredAt: { $gte: from, $lte: occurredAt } }).exec(),
+      ]);
+      if (maximum > 0 && reminderCount >= maximum && replyCount === 0) {
+        lead.status = 'lost';
+        lead.lostReason = 'Không phản hồi';
+        lead.nextFollowUpAt = undefined;
+        await lead.save();
+        await this.followUpModel.updateMany({ leadId: leadKey, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
+      }
+    }
     await this.rememberStatus(id, previous, lead.status, actor, { via: 'message', direction });
     if (firstContact && limit) limit = { ...limit, used: limit.used + 1, remaining: Math.max(limit.remaining - 1, 0) };
     return { message: this.presentMessage(message.toObject() as unknown as Record<string, unknown>), lead: this.present(lead, actor), firstContact, limit: limit ?? null };
@@ -671,6 +707,10 @@ export class LeadsService {
     const lead = await this.findOne(id);
     if (input.doNotContact && !input.reason?.trim()) {
       throw new BadRequestException('reason is required when doNotContact is true');
+    }
+    if (input.doNotContact && input.reason?.trim()) {
+      const reasons = await this.settingList('dncReasons', []);
+      if (reasons.length && !reasons.includes(input.reason.trim())) throw new BadRequestException('Lý do Không liên hệ không nằm trong danh mục Cài đặt');
     }
     if (!input.doNotContact && actor.role !== 'admin') throw new ForbiddenException('Only Admin can remove do not contact');
     const reason = input.reason?.trim();
@@ -693,6 +733,7 @@ export class LeadsService {
 
   async addCommercial(id: string, kind: 'quote' | 'order', input: CreateCommercialDto, actor: Actor) {
     const lead = await this.findOne(id);
+    this.assertOwner(lead, actor);
     const lines = input.lines.map((line) => ({
       product: line.product.trim(),
       quantity: line.quantity,
@@ -844,6 +885,20 @@ export class LeadsService {
       ? (lead as LeadDocument).toObject()
       : { ...lead }) as Record<string, unknown>;
     return actor.role === 'viewer' ? maskLead(plain) : plain;
+  }
+
+  private async presentWithDuplicates(lead: LeadDocument, actor: Actor) {
+    const presented = this.present(lead, actor) as Record<string, unknown>;
+    const id = lead._id.toString();
+    const links = await this.duplicateLinkModel.find({ $or: [{ leadA: id }, { leadB: id }] }).lean().exec();
+    const otherIds = links.map((link) => link.leadA === id ? link.leadB : link.leadA);
+    const others = otherIds.length ? await this.leadModel.find({ _id: { $in: otherIds } }).select('_id businessName status').lean().exec() : [];
+    presented.duplicateMatches = others.map((other) => {
+      const otherId = String(other._id);
+      const link = links.find((candidate) => candidate.leadA === otherId || candidate.leadB === otherId);
+      return { id: otherId, businessName: other.businessName, status: other.status, matchedOn: link?.matchedOn ?? [] };
+    });
+    return presented;
   }
 
   private mapsDetails(input: IngestLead) {
@@ -1059,12 +1114,14 @@ export class LeadsService {
     if (lead.doNotContact) throw new ForbiddenException('Lead is marked do not contact');
     this.assertOwner(lead, actor);
     if (lead.status !== 'new') throw new BadRequestException('Chỉ nhận khách ở trạng thái Mới');
-    const limit = await this.firstContactUsage('instagram', new Date(), actor.id);
+    const now = this.now();
+    const limit = await this.firstContactUsage('instagram', now, actor.id);
     if (limit.remaining <= 0) throw new HttpException({ message: 'Đã đạt giới hạn liên hệ lần đầu hôm nay', used: limit.used, limit: limit.limit }, HttpStatus.TOO_MANY_REQUESTS);
     const hours = await this.settingNumber('holdHours', 24);
     lead.holdBy = actor.id;
     lead.holdByLabel = actor.label;
-    lead.holdUntil = new Date(Date.now() + hours * 60 * 60 * 1000);
+    lead.holdUntil = new Date(now.getTime() + hours * 60 * 60 * 1000);
+    lead.holdClaimedAt = now;
     await lead.save();
     await this.audit.record({ action: 'lead.claim', actor, targetType: 'lead', targetId: id, metadata: { holdUntil: lead.holdUntil.toISOString() } });
     return this.present(lead, actor);
@@ -1073,19 +1130,29 @@ export class LeadsService {
   async releaseHold(id: string, actor: Actor) {
     if (actor.role !== 'admin') throw new ForbiddenException('Only Admin can release a lead hold');
     const lead = await this.findOne(id);
-    lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined;
+    lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined;
     await lead.save();
     await this.audit.record({ action: 'lead.release_hold', actor, targetType: 'lead', targetId: id });
     return this.present(lead, actor);
   }
 
-  private async firstContactUsage(channel: string, now = new Date(), userId?: string) {
+  private async firstContactUsage(channel: string, now = this.now(), userId?: string, excludeLeadId?: string) {
     const { start, end } = zonedDayRange(now, 'Asia/Ho_Chi_Minh');
-    const used = await this.messageModel.countDocuments({
+    const sent = await this.messageModel.countDocuments({
       firstContact: true,
       ...(userId ? { actorId: userId } : {}),
       occurredAt: { $gte: start, $lt: end },
     }).exec();
+    const reserved = await this.leadModel.countDocuments({
+      holdBy: userId,
+      holdClaimedAt: { $gte: start, $lt: end },
+      holdUntil: { $gt: now },
+      firstContactAt: { $exists: false },
+      status: 'new',
+      doNotContact: { $ne: true },
+      ...(excludeLeadId ? { _id: { $ne: excludeLeadId } } : {}),
+    }).exec();
+    const used = sent + reserved;
     const limit = await this.settingNumber('firstContactLimit', firstContactLimit(channel));
     return { channel, limit, used, remaining: Math.max(limit - used, 0), date: zonedDateKey(now, 'Asia/Ho_Chi_Minh') };
   }
@@ -1096,10 +1163,20 @@ export class LeadsService {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
   }
 
-  private async expireHolds(now = new Date()) {
+  private async settingList(key: string, fallback: string[]) {
+    const setting = await this.settingsModel.findOne({ key }).lean().exec();
+    const items = setting?.value?.items;
+    return Array.isArray(items) && items.every((item) => typeof item === 'string') ? items : fallback;
+  }
+
+  private now() {
+    return new Date();
+  }
+
+  private async expireHolds(now = this.now()) {
     await this.leadModel.updateMany(
       { holdUntil: { $lte: now }, firstContactAt: { $exists: false }, ownerId: { $exists: false } },
-      { $unset: { holdBy: 1, holdByLabel: 1, holdUntil: 1 } },
+      { $unset: { holdBy: 1, holdByLabel: 1, holdUntil: 1, holdClaimedAt: 1 } },
     ).exec();
     const maximum = await this.settingNumber('maxReminders', 3);
     const windowDays = await this.settingNumber('reminderWindowDays', 30);

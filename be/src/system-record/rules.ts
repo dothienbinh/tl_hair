@@ -15,7 +15,7 @@ export const DEFAULT_SCORE_WEIGHTS = {
 
 export type DuplicateIdentity = {
   name?: string;
-  phone?: string;
+  phone?: string | string[];
   instagram?: string;
   placeId?: string;
   domain?: string;
@@ -29,7 +29,14 @@ export function duplicateMatch(left: DuplicateIdentity, right: DuplicateIdentity
   const fields = Object.keys(rules.enabled).filter((key) => rules.enabled[key as keyof typeof rules.enabled]);
   const hasValue = (record: DuplicateIdentity, field: string) => Boolean(record[field as keyof DuplicateIdentity]);
   const comparable = fields.filter((field) => hasValue(left, field) && hasValue(right, field));
-  const matched = comparable.filter((field) => left[field as keyof DuplicateIdentity] === right[field as keyof DuplicateIdentity]);
+  const matched = comparable.filter((field) => {
+    const leftValue = left[field as keyof DuplicateIdentity];
+    const rightValue = right[field as keyof DuplicateIdentity];
+    if (field !== 'phone') return leftValue === rightValue;
+    const leftPhones = Array.isArray(leftValue) ? leftValue : leftValue ? [leftValue] : [];
+    const rightPhones = Array.isArray(rightValue) ? rightValue : rightValue ? [rightValue] : [];
+    return leftPhones.some((phone) => rightPhones.includes(phone));
+  });
   const required = Math.max(2, rules.minimumMatches);
   return { duplicate: matched.length >= required && matched.length > comparable.length / 2, matchedOn: matched, comparableCount: comparable.length };
 }
@@ -44,6 +51,13 @@ export type ScoreInput = {
   facebook?: string;
   suitableCustomerType?: boolean;
 };
+
+export function isSuitableCustomerType(...values: Array<string | undefined | null>) {
+  const normalized = values.filter(Boolean).join(' ').toLowerCase().replace(/[_-]+/g, ' ');
+  if (!normalized || normalized === 'other' || normalized.includes('not suitable')) return false;
+  return normalized.trim() === 'salon'
+    || /\b(hair|extension|supplier|wholesale|wholesaler|vendor|wig|beauty supply)\b/.test(normalized);
+}
 
 export function scoreLead(input: ScoreInput, weights = DEFAULT_SCORE_WEIGHTS) {
   const score = (input.phone || input.whatsapp ? weights.phoneWhatsapp : 0)

@@ -168,6 +168,9 @@ export class AuthService implements OnModuleInit {
   }
 
   async createUser(input: CreateUserDto, actor: Actor) {
+    if (!['admin', 'sales_lead', 'viewer'].includes(input.role)) {
+      throw new BadRequestException('Người dùng chỉ có thể mang vai trò Admin, Sales hoặc Chỉ xem');
+    }
     const email = input.email.trim().toLowerCase();
     const existing = await this.users.findOne({ email }).exec();
     if (existing) throw new ConflictException('A user with that email already exists');
@@ -190,6 +193,9 @@ export class AuthService implements OnModuleInit {
   }
 
   async updateUser(id: string, input: UpdateUserDto, actor: Actor) {
+    if (input.role && !['admin', 'sales_lead', 'viewer'].includes(input.role)) {
+      throw new BadRequestException('Người dùng chỉ có thể mang vai trò Admin, Sales hoặc Chỉ xem');
+    }
     const user = await this.users.findById(id).exec();
     if (!user) throw new NotFoundException('User not found');
     await this.assertNotLastAdmin(user, input);

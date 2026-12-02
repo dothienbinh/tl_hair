@@ -27,6 +27,7 @@ export class CrawlDuplicate {
   @Prop({ required: true, index: true }) crawlRunId: string;
   @Prop({ type: Object, required: true }) rawRecord: Record<string, unknown>;
   @Prop() leadId?: string;
+  @Prop() leadName?: string;
   @Prop({ default: false }) sameBatch: boolean;
   @Prop({ type: [String], default: [] }) matchedOn: string[];
 }
@@ -89,6 +90,7 @@ export const MediaSchema = SchemaFactory.createForClass(Media);
 export class MediaPost {
   @Prop({ required: true, index: true }) mediaId: string;
   @Prop({ required: true, index: true }) userId: string;
+  @Prop() userLabel?: string;
   @Prop({ required: true }) postedAt: Date;
   @Prop() postUrl?: string;
 }
