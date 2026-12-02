@@ -771,7 +771,8 @@ export class LeadsService {
 
   async statusHistory(id: string) {
     await this.findOne(id);
-    return this.statusModel.find({ leadId: id }).sort({ at: 1 }).lean().exec();
+    const events = await this.statusModel.find({ leadId: id }).sort({ at: 1 }).lean().exec();
+    return events.filter((event) => event.from !== event.to);
   }
 
   async mediaSent(id: string) {

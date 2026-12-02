@@ -176,7 +176,56 @@ const categoryLabels: Record<string, string> = {
 export function categoryLabel(value?: string) {
   const raw = value?.trim();
   if (!raw) return '';
-  return categoryLabels[raw.toLowerCase()] ?? raw;
+  const normalized = raw.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const aliases: Record<string, string> = {
+    'hair extension supplier': 'hair extensions supplier',
+    'hair extensions supplier': 'hair extensions supplier',
+    'hair extension technician': 'hair extension technician',
+    'hair extensions technician': 'hair extension technician',
+    'wig supplier': 'wig supplier',
+    'wig shop': 'wig shop',
+    'beauty supply': 'beauty supply store',
+    'beauty supply store': 'beauty supply store',
+    'hair salon': 'hair salon',
+    salon: 'salon',
+    'wholesale distributor': 'distributor',
+    'wholesaler/distributor': 'distributor',
+    'wholesaler / distributor': 'distributor',
+    'wholesaler distributor': 'distributor',
+    wholesaler: 'distributor',
+    distributor: 'distributor',
+    'barber shop': 'barber shop',
+    barber: 'barber',
+  };
+  const key = aliases[normalized] ?? normalized;
+  const labels: Record<string, string> = {
+    ...categoryLabels,
+    'hair extensions supplier': 'Nhà cung cấp tóc nối',
+    'hair extension technician': 'Thợ nối tóc',
+    'wig supplier': 'Nhà cung cấp tóc giả',
+    'beauty supply store': 'Cửa hàng vật tư làm đẹp',
+    distributor: 'Nhà phân phối',
+    'barber shop': 'Tiệm cắt tóc nam',
+    barber: 'Thợ cắt tóc nam',
+    salon: 'Salon tóc',
+  };
+  const known = labels[key];
+  if (known) return known;
+  // Imported English values can be inconsistent. Make unknown values readable
+  // instead of exposing lowercase snake_case or kebab-case identifiers.
+  return normalized.replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase('vi-VN'));
+}
+
+export function filterStatusHistory<T extends { from?: string; to: string }>(events: T[]) {
+  return events.filter((event) => event.from !== event.to);
+}
+
+export function remainingQuota(used: number, limit: number) {
+  return Math.max(0, limit - used);
+}
+
+export function remainingQuotaText(used: number, limit: number) {
+  return `Còn ${remainingQuota(used, limit)} khách cần DM hôm nay`;
 }
 
 export function leadSubtitle(lead: { type?: string; customerType?: string; city?: string; country?: string; countryCode?: string }) {

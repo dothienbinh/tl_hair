@@ -53,7 +53,7 @@ import {
   kpiCounterText,
   statusLabel,
 } from "../lib/system-ui.mjs";
-import { categoryLabel, countryName, formatMoney, scopeLabel, sourceLabel } from "../lib/presentation";
+import { categoryLabel, countryName, filterStatusHistory, formatMoney, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
@@ -317,7 +317,16 @@ export function SystemLeads() {
           {limits && <span className="subtle">Liên hệ lần đầu hôm nay: {limits.used}/{limits.limit}</span>}
         </div>
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table leads-table">
+            <colgroup>
+              <col style={{ width: "35%" }} />
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "7%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "12%" }} />
+            </colgroup>
             <thead>
               <tr>
                 <th>Khách hàng</th>
@@ -381,7 +390,7 @@ export function SystemLeads() {
                     {lead.status === "new" &&
                     !lead.doNotContact &&
                     canClaim &&
-                    !lead.ownerId ? (
+                    !lead.ownerId && !lead.holdBy ? (
                       <button
                         className="outline-button"
                         disabled={Boolean(limits && limits.used >= limits.limit)}
@@ -444,7 +453,7 @@ export function SystemLeadDetail() {
       .then(([l, m, h, counter, settings, orderRows]) => {
         setLead(l.data);
         setMessages(m);
-        setHistory(h);
+        setHistory(filterStatusHistory(h));
         setOrders(orderRows);
         setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
         const first = counter.channels[0];
@@ -532,11 +541,8 @@ export function SystemLeadDetail() {
     (admin || lead.ownerId === session?.id || lead.holdBy === session?.id);
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
-    <AppShell title="Chi tiết khách">
+    <AppShell title="" heading={<div className="detail-page-header"><span /><Link href="/leads" className="outline-button back-button">← Quay lại</Link></div>}>
       <div className="page-body detail-page">
-        <Link href="/leads" className="outline-button back-button">
-          ← Quay lại
-        </Link>
         {error && <p className="notice">{error}</p>}
         <section className="screen-card detail-header">
           <div>
@@ -791,10 +797,7 @@ export function SystemOutreach() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [due, setDue] = useState<Lead[]>([]);
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
-  const [limits, setLimits] = useState<{ used: number; limit: number }>({
-    used: 0,
-    limit: 20,
-  });
+  const [limits, setLimits] = useState<{ used: number; limit: number }>();
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const load = () =>
@@ -816,12 +819,13 @@ export function SystemOutreach() {
     void load();
   }, []);
   const newLeads = leads
-    .filter((l) => l.status === "new" && !l.doNotContact && !l.holdBy)
+    .filter((l) => l.status === "new" && !l.doNotContact)
     .sort((a, b) => scoreValue(b) - scoreValue(a));
   const noReply = leads.filter(
     (l) => l.status === "replied" && !l.doNotContact,
   );
-  const locked = limits.used >= limits.limit;
+  const locked = !limits || limits.used >= limits.limit;
+  const quotaLockText = limits ? kpiCounterText(limits.used, limits.limit) : "Đang tải hạn mức liên hệ.";
   async function mark(lead: Lead) {
     const t = templates.find((x) => x._id === selected[lead._id]);
     if (!t) {
@@ -846,15 +850,12 @@ export function SystemOutreach() {
   return (
     <AppShell title="Tiếp cận">
       <div className="page-body">
-        <div className="gradient-banner">
-          <h2>Tiếp cận khách hàng</h2>
-          <Link className="primary-button" href="/leads">Mở danh sách khách</Link>
-        </div>
+        <p className="outreach-quota-line">{limits ? remainingQuotaText(limits.used, limits.limit) : "Đang tải hạn mức liên hệ."}</p>
         {error && <p className="notice">{error}</p>}
         <div className="screen-stats">
           <Stat
             label="Mới DM hôm nay / KPI"
-            value={`${limits.used}/${limits.limit}`}
+            value={limits ? `${limits.used}/${limits.limit}` : "—"}
           />
           <Stat
             label="Đã phản hồi"
@@ -890,7 +891,9 @@ export function SystemOutreach() {
                   }
                 }
           }
-          lockText={kpiCounterText(limits.used, limits.limit)}
+          lockText={quotaLockText}
+          currentUserId={session?.id}
+          newLeadQueue
         />
         <TaskGroup
           title="Cần trả lời"
@@ -901,6 +904,7 @@ export function SystemOutreach() {
           locked={false}
           readOnly={session?.role === "viewer"}
           onMark={mark}
+          currentUserId={session?.id}
         />
         <TaskGroup
           title="Cần chăm sóc lại"
@@ -911,6 +915,7 @@ export function SystemOutreach() {
           locked={false}
           readOnly={session?.role === "viewer"}
           onMark={mark}
+          currentUserId={session?.id}
         />
       </div>
     </AppShell>
@@ -927,6 +932,8 @@ function TaskGroup({
   onMark,
   onClaim,
   lockText,
+  currentUserId,
+  newLeadQueue = false,
 }: {
   title: string;
   rows: Lead[];
@@ -940,6 +947,8 @@ function TaskGroup({
   onMark: (l: Lead) => void;
   onClaim?: (l: Lead) => void;
   lockText?: string;
+  currentUserId?: string;
+  newLeadQueue?: boolean;
 }) {
   return (
     <section className="screen-card task-group">
@@ -948,7 +957,10 @@ function TaskGroup({
       {rows.length === 0 && (
         <p className="subtle">Chưa có khách trong nhóm này.</p>
       )}
-      {rows.map((lead) => (
+      {rows.map((lead) => {
+        const ownedByAnother = Boolean((lead.ownerId && lead.ownerId !== currentUserId) || (lead.holdBy && lead.holdBy !== currentUserId));
+        const actionsDisabled = readOnly || ownedByAnother;
+        return (
         <div className="task-row" key={lead._id}>
           <div className="task-row-main">
             <Link href={`/leads/${lead._id}`} className="lead-name-link">
@@ -958,8 +970,17 @@ function TaskGroup({
               {lead.city || lead.country || "—"} · Điểm {scoreValue(lead)}
             </small>
           </div>
+          {newLeadQueue && lead.holdBy && lead.holdBy !== currentUserId && (
+            <span className="hold-pill">Đang giữ · {lead.holdByLabel} · còn {hoursText(lead.holdUntil)}</span>
+          )}
+          {newLeadQueue && !lead.holdBy && !lead.ownerId && onClaim && (
+            <button className="primary-button" disabled={locked || lead.doNotContact} title={locked ? lockText : undefined} onClick={() => onClaim(lead)}>
+              Nhận khách
+            </button>
+          )}
+          {(!newLeadQueue || Boolean(currentUserId && (lead.ownerId === currentUserId || lead.holdBy === currentUserId))) && <>
           <select
-            disabled={readOnly || lead.doNotContact}
+            disabled={actionsDisabled || lead.doNotContact}
             aria-label={`Mẫu tin cho ${lead.businessName}`}
             value={selected[lead._id] || ""}
             onChange={(e) =>
@@ -976,7 +997,7 @@ function TaskGroup({
           </select>
           <button
             className="outline-button"
-            disabled={readOnly || lead.doNotContact || !selected[lead._id]}
+            disabled={actionsDisabled || lead.doNotContact || !selected[lead._id]}
             title={
               lead.doNotContact
                 ? "Khách đã được đánh dấu Không liên hệ"
@@ -989,26 +1010,10 @@ function TaskGroup({
           >
             Sao chép
           </button>
-          {onClaim && lead.status === "new" && !lead.holdBy && (
-            <button
-              className="outline-button"
-              disabled={locked || lead.doNotContact}
-              title={
-                locked
-                  ? lockText
-                  : lead.doNotContact
-                    ? "Khách đã được đánh dấu Không liên hệ"
-                    : undefined
-              }
-              onClick={() => onClaim(lead)}
-            >
-              Nhận khách
-            </button>
-          )}
           <button
             className="outline-button"
             disabled={
-              readOnly || !selected[lead._id] || locked || lead.doNotContact
+              actionsDisabled || !selected[lead._id] || locked || lead.doNotContact
             }
             title={
               lead.doNotContact
@@ -1021,8 +1026,10 @@ function TaskGroup({
           >
             Đánh dấu đã DM
           </button>
+          </>}
         </div>
-      ))}
+        );
+      })}
     </section>
   );
 }
