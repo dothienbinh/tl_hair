@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ApiError,
   claimLead,
@@ -61,6 +61,7 @@ import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
 import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
 import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
+import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
 
 const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost"];
 const SALES_TRANSITIONS: Record<string, string[]> = {
@@ -288,25 +289,59 @@ export function SystemLeads() {
     saveLastLeadsListUrl(filterUrl);
   }, [filterUrl]);
   useEffect(() => {
-    const key = `leads-scroll:${filterUrl}`;
-    const scrollElement = [document.querySelector<HTMLElement>(".main"), document.querySelector<HTMLElement>(".main-area")]
-      .find((element) => element && element.scrollHeight > element.clientHeight && ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
-    const readPosition = () => scrollElement ? scrollElement.scrollTop : window.scrollY;
-    const restore = () => {
-      const value = sessionStorage.getItem(key);
-      if (value === null) return;
-      const position = Number(value);
-      if (scrollElement) scrollElement.scrollTop = position;
-      else window.scrollTo(0, position);
+    const element = getListScrollElement();
+    if (!element) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastSave = 0;
+    const saveNow = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      saveListScroll(filterUrl, element);
+      lastSave = Date.now();
     };
-    if (loaded && restoredScrollKey.current !== key) {
-      restoredScrollKey.current = key;
-      requestAnimationFrame(() => requestAnimationFrame(restore));
-    }
-    const save = () => sessionStorage.setItem(key, String(readPosition()));
-    const scrollTarget: HTMLElement | Window = scrollElement ?? window;
-    scrollTarget.addEventListener("scroll", save, { passive: true });
-    return () => { save(); scrollTarget.removeEventListener("scroll", save); };
+    const onScroll = () => {
+      if (timer) return;
+      const delay = Math.max(0, 100 - (Date.now() - lastSave));
+      timer = setTimeout(saveNow, delay);
+    };
+    const onInternalPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (!anchor) return;
+      const destination = new URL(anchor.getAttribute("href") ?? "", window.location.href);
+      if (destination.origin === window.location.origin) saveNow();
+    };
+    element.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", saveNow);
+    document.addEventListener("pointerdown", onInternalPointerDown, true);
+    return () => {
+      saveNow();
+      element.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", saveNow);
+      document.removeEventListener("pointerdown", onInternalPointerDown, true);
+    };
+  }, [filterUrl]);
+  useLayoutEffect(() => {
+    if (!loaded || restoredScrollKey.current === filterUrl) return;
+    const element = getListScrollElement();
+    if (!element) return;
+    let attempts = 0;
+    let frame = 0;
+    const retryCap = 12;
+    const restore = () => {
+      const position = readListScroll(filterUrl);
+      const expectedHeight = position === 0 ? 0 : position + element.clientHeight;
+      if (restoreListScroll(filterUrl, element, expectedHeight)) {
+        restoredScrollKey.current = filterUrl;
+        return;
+      }
+      attempts += 1;
+      if (attempts < retryCap) frame = requestAnimationFrame(restore);
+      // Leave the key unmarked on cap so a later leads.length change can retry.
+    };
+    restore();
+    return () => cancelAnimationFrame(frame);
   }, [filterUrl, loaded, leads.length]);
   const countries = [
     ...new Set(leads.map((lead) => lead.country).filter(Boolean)),
@@ -628,7 +663,7 @@ export function SystemLeadDetail() {
     (admin || lead.ownerId === session?.id || lead.holdBy === session?.id);
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
-    <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} className="outline-button back-button">← Quay lại</Link></div>}>
+    <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
       <div className="page-body detail-page">
         {error && <p className="notice">{error}</p>}
         {lead.hiddenAsDuplicate && <section className="screen-card duplicate-label"><strong>Bản trùng</strong><p>Khách chính: {lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn bản trùng.'))}>Bỏ nhãn bản trùng</button>}</section>}
@@ -844,6 +879,7 @@ export function SystemLeadDetail() {
           </section>
           <section className="screen-card">
             <h2>Thay đổi trạng thái</h2>
+            {history.length === 0 && <p className="subtle">Chưa có thay đổi trạng thái</p>}
             {history.map((event, i) => (
               <p className="history-line" key={`${event.at}-${i}`}>
                 {statusLabel(event.from || "new")} →{" "}

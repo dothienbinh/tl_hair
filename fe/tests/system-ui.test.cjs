@@ -91,6 +91,54 @@ test("stores and reads the last leads list URL, defaulting to /leads", () => {
   }
 });
 
+test("saves and reads customer list scroll by URL, defaulting missing or invalid values to zero", () => {
+  const helperSource = fs.readFileSync(path.join(__dirname, "../lib/scroll-restore.ts"), "utf8");
+  const helperJs = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const helperExports = {};
+  new Function("exports", "require", helperJs)(helperExports, require);
+  const storage = new Map();
+  const previousWindow = global.window;
+  global.window = {
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+  };
+  try {
+    const element = { scrollTop: 428, scrollHeight: 1200, clientHeight: 600 };
+    assert.equal(helperExports.readListScroll("/leads?q=salon"), 0);
+    helperExports.saveListScroll("/leads?q=salon", element);
+    assert.equal(helperExports.readListScroll("/leads?q=salon"), 428);
+    assert.equal(helperExports.readListScroll("/leads"), 0);
+    storage.set("leads-scroll:/leads?status=new", "not-a-number");
+    assert.equal(helperExports.readListScroll("/leads?status=new"), 0);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+  }
+});
+
+test("restore does nothing when the URL has no stored scroll position", () => {
+  const helperSource = fs.readFileSync(path.join(__dirname, "../lib/scroll-restore.ts"), "utf8");
+  const helperJs = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const helperExports = {};
+  new Function("exports", "require", helperJs)(helperExports, require);
+  const previousWindow = global.window;
+  global.window = { sessionStorage: { getItem: () => null, setItem: () => assert.fail("unexpected save") } };
+  try {
+    const element = { scrollTop: 37, scrollHeight: 1200, clientHeight: 600 };
+    assert.equal(helperExports.restoreListScroll("/leads", element), false);
+    assert.equal(element.scrollTop, 37);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+  }
+});
+
 test("shows remaining first-contact quota without going below zero", () => {
   const { remainingQuota, remainingQuotaText } = presentationExports;
   assert.equal(remainingQuota(7, 20), 13);

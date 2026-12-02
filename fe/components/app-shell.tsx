@@ -163,6 +163,7 @@ export function AppShell({
               <Link
                 className={`nav-item ${active(item.href) ? "is-active" : ""}`}
                 href={href}
+                scroll={item.label === "Khách hàng" ? false : undefined}
                 prefetch
                 onClick={() => setPendingHref(item.href)}
                 key={item.label}
@@ -218,7 +219,7 @@ export function AppShell({
           </button>
         </div>
       </aside>
-      <main className="main">
+      <main className="main" data-scroll="page">
         <header
           className="page-header"
           style={
