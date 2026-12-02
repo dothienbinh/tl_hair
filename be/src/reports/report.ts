@@ -11,7 +11,7 @@ export type Report = {
   revenue: { currency: string; total: number; orders: number }[];
   averageTimeToCloseHours: number | null;
   crawl: { runs: number; received: number; added: number; duplicates: number; errors: number };
-  contactQuality: { missing: number; scoreBands: { band: string; count: number }[] };
+  contactQuality: { missing: number; phoneNeedsReview: number; scoreBands: { band: string; count: number }[] };
   contactChannels: { channel: string; count: number }[];
   lostReasons: { reason: string; count: number }[];
   templatePerformance: { id: string; name: string; channel: string; used: number; replies: number; replyRate: number | null }[];
@@ -71,6 +71,7 @@ export function buildReport(facts: ReportFacts): Report {
     crawl: { ...facts.crawl },
     contactQuality: {
       missing: facts.contactQuality.missing,
+      phoneNeedsReview: facts.contactQuality.phoneNeedsReview,
       scoreBands: facts.contactQuality.scoreBands.map((row) => ({ ...row })),
     },
     contactChannels: facts.contactChannels.map((row) => ({ ...row })),

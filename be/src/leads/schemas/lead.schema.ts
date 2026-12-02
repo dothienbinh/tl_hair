@@ -45,6 +45,9 @@ export class Lead {
   countryCode: string;
 
   @Prop()
+  market?: string;
+
+  @Prop()
   imageUrl: string;
 
   @Prop()
@@ -126,6 +129,9 @@ export class Lead {
 
   @Prop()
   whatsappE164?: string;
+
+  @Prop({ default: false, index: true })
+  phoneNeedsReview?: boolean;
 
   @Prop()
   instagramHandle?: string;

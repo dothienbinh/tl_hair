@@ -12,6 +12,7 @@ export type MappedLead = {
   callingCode?: string;
   country?: string;
   countryCode?: string;
+  market?: string;
   city?: string;
   state?: string;
   address?: string;

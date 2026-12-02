@@ -71,3 +71,8 @@ Lead không có `createdAt` dùng timestamp từ ObjectId khi có thể; nếu k
 - API dependencies to close: the current assets list does not return a `library` field, so legacy media appears in Đăng mạng xã hội and Gửi khách stays empty until the backend persists/exposes the library assignment. Lead reads expose related IDs but not `LeadDuplicateLink.matchedOn`; the UI links available related leads and shows match criteria only when the API supplies them.
 
 Checks: `npm run build`, `npm run lint` (TypeScript static check; the repository has no ESLint configuration), and `npm test`.
+# Số điện thoại (§3.1, spec v1.1)
+
+Giữ nguyên số nhập ở `phone`/`whatsapp`; chỉ `phoneE164`/`whatsappE164` và `phoneKeys` dùng để so trùng hoặc bổ sung liên hệ. Số nội địa suy quốc gia từ country/countryCode, market, callingCode hoặc địa chỉ; không có quốc gia phù hợp thì không tự chọn vùng. `phoneNeedsReview: true` đánh dấu số cần kiểm tra. Khi chuẩn hóa thành công, cờ được xóa, trùng được kiểm tra lại và điểm tiềm năng được tính lại.
+
+Chạy backfill từ `be/` sau khi cấu hình `MONGO_URI`: `npm run build && npm run backfill-phone-e164` để xem kế hoạch khô; thêm `-- --apply` để ghi thay đổi. Script chỉ kết nối URI trong `MONGO_URI`, không gộp/xóa lead và có thể chạy lặp lại an toàn.

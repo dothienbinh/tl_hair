@@ -14,6 +14,7 @@
     "migrate": "ts-node -r tsconfig-paths/register src/scripts/migrate-system-record.ts",
     "reset-admin-password": "node dist/scripts/reset-admin-password.js",
     "backfill-import-history": "node dist/scripts/backfill-import-history.js",
+    "backfill-phone-e164": "node dist/scripts/backfill-phone-e164.js",
     "migrate-system-record": "node dist/scripts/migrate-system-record.js"
   },
   "dependencies": {

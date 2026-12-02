@@ -10,7 +10,15 @@ export class CreateLeadDto {
 
   @IsOptional()
   @IsString()
+  market?: string;
+
+  @IsOptional()
+  @IsString()
   city?: string;
+
+  @IsOptional()
+  @IsString()
+  state?: string;
 
   @IsOptional()
   @IsString()

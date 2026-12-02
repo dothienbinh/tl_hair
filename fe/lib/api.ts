@@ -10,6 +10,7 @@ export type Lead = {
   instagramUrl?: string;
   whatsapp?: string;
   phone?: string;
+  phoneNeedsReview?: boolean;
   address?: string;
   street?: string;
   callingCode?: string;
@@ -282,8 +283,8 @@ function parseError(body: string, status: number) {
   }
 }
 
-export async function getLeads(): Promise<ApiResult<Lead[]>> {
-  return { data: await request<Lead[]>("/leads?limit=0"), isDemo: false };
+export async function getLeads(phoneReview = false): Promise<ApiResult<Lead[]>> {
+  return { data: await request<Lead[]>(`/leads?limit=0${phoneReview ? '&phoneReview=1' : ''}`), isDemo: false };
 }
 
 export function createLead(body: {
@@ -786,7 +787,7 @@ export type Report = {
   revenue: { currency: string; total: number; orders: number }[];
   averageTimeToCloseHours: number | null;
   crawl: { runs: number; received: number; added: number; duplicates: number; errors: number };
-  contactQuality: { missing: number; scoreBands: { band: string; count: number }[] };
+  contactQuality: { missing: number; phoneNeedsReview: number; scoreBands: { band: string; count: number }[] };
   contactChannels: { channel: string; count: number }[];
   lostReasons: { reason: string; count: number }[];
   templatePerformance: { id: string; name: string; channel: string; used: number; replies: number; replyRate: number | null }[];

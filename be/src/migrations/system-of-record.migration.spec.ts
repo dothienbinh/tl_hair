@@ -8,6 +8,7 @@ describe('system-of-record migration', () => {
       _id: 'a',
       status: 'drafted',
       phone: '0901234567',
+      country: 'Việt Nam',
       instagramUrl: '@Salon.Name',
       website: 'https://www.Example.com/catalog',
       source: 'apify_google_maps',
@@ -17,6 +18,7 @@ describe('system-of-record migration', () => {
       status: 'converted',
       phone: '+84 90 123 4567',
       whatsapp: '0901234567',
+      country: 'Việt Nam',
       instagramUrl: 'https://instagram.com/salon.name/',
       website: 'example.com',
     }, seen);
@@ -45,6 +47,7 @@ describe('system-of-record migration', () => {
       _id: 'old',
       status: 'new',
       phone: '0901234567',
+      country: 'Việt Nam',
       googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=Salon&query_place_id=ChIJoldestplace',
     }, seen);
     const second = planLeadMigration({
@@ -94,6 +97,7 @@ describe('system-of-record migration', () => {
       _id: 'partial',
       status: 'qualified',
       phone: '0901234567',
+      country: 'Việt Nam',
       phoneE164: '+84901234567',
       phoneKeys: ['+84901234567'],
       dedupeKeys: ['phone:+84901234567'],
@@ -110,6 +114,7 @@ describe('system-of-record migration', () => {
       _id: 'a',
       status: 'qualified',
       phone: '0901234567',
+      country: 'Việt Nam',
       phoneE164: '+84901234567',
       phoneKeys: ['+84901234567'],
       instagramUrl: 'salon.name',
@@ -120,6 +125,7 @@ describe('system-of-record migration', () => {
       dedupeKeys: ['phone:+84901234567', 'instagram:salon.name', 'website:example.com'],
       dedupeConflict: false,
       hasPlaceId: false,
+      phoneNeedsReview: false,
       source: 'manual',
     };
     const plan = planLeadMigration(original, emptySeen());
@@ -132,6 +138,7 @@ describe('system-of-record migration', () => {
       _id: 'unnormalized',
       status: 'new',
       phone: '0901234567',
+      country: 'Việt Nam',
       instagramUrl: 'salon.name',
       website: 'example.com',
       address: 'Hanoi',

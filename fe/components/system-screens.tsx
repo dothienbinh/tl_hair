@@ -581,6 +581,7 @@ export function SystemLeadDetail() {
             <Contact
               label="WhatsApp / Điện thoại"
               value={lead.whatsapp || lead.phone}
+              phoneNeedsReview={lead.phoneNeedsReview}
             />
             <Contact label="Email" value={lead.email} />
             <Contact label="Website" value={lead.website} />
@@ -776,11 +777,11 @@ export function SystemLeadDetail() {
     </AppShell>
   );
 }
-function Contact({ label, value }: { label: string; value?: string }) {
+function Contact({ label, value, phoneNeedsReview }: { label: string; value?: string; phoneNeedsReview?: boolean }) {
   return (
     <div className="contact-line">
       <span>{label}</span>
-      <strong>{value || "Chưa có"}</strong>
+      <strong>{value || "Chưa có"}{phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</strong>
     </div>
   );
 }
@@ -1370,6 +1371,7 @@ export function SystemReports() {
               <Stat label="Lỗi dữ liệu" value={report.crawl.errors} />
               <Stat label="Tỷ lệ trùng" value={report.crawl.received ? `${Math.round(report.crawl.duplicates / report.crawl.received * 100)}%` : "—"} />
               <Stat label="Thiếu liên hệ" value={report.contactQuality.missing} />
+              <Stat label="SĐT cần kiểm tra" value={report.contactQuality.phoneNeedsReview} />
               <h3>Khách mới theo nguồn và thị trường</h3>
               {report.leadsByDay.map((row) => <p className="history-line" key={`${row.date}-${row.source}-${row.country}`}>{row.date} · {sourceLabel(row.source)} · {countryName(row.country)} · {row.count}</p>)}
               <h3>Phân bố điểm tiềm năng</h3>

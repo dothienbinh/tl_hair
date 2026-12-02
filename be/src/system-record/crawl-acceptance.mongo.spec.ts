@@ -58,5 +58,12 @@ describe('crawl acceptance', () => {
     expect(skipped).toMatchObject({ matchedOn: ['name', 'phone'], sameBatch: false });
     const storedRun = await runModel.findById(first.id).lean().exec();
     expect(storedRun?.rawFile).toEqual(raw);
+
+    const badPhoneRun = await crawls.createCrawl({ records: [{ businessName: 'Needs review salon', phone: 'not a number' }] }, bot);
+    expect(badPhoneRun).toMatchObject({ received: 1, added: 1, errors: 0 });
+    const flagged = await leadModel.findOne({ businessName: 'Needs review salon' }).lean().exec();
+    expect(flagged).toMatchObject({ phone: 'not a number', phoneNeedsReview: true });
+    expect(flagged?.phoneE164).toBeUndefined();
+    expect(flagged?.phoneKeys ?? []).toEqual([]);
   }, 180_000);
 });

@@ -236,8 +236,8 @@ export class LeadsController {
   @Get()
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @CurrentActor() actor: Actor) {
-    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit) }, actor);
+  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @Query('phoneReview') phoneReview: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit), phoneReview: phoneReview === '1' }, actor);
   }
 
   private async assertValid(dto: object) {

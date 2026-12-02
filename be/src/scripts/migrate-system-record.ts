@@ -18,6 +18,11 @@ export function makeMigrationUpdate(doc: Record<string, any>, now = new Date()) 
     phone: doc.phone, whatsapp: doc.whatsapp, instagramUrl: doc.instagramUrl,
     website: doc.website, email: doc.email, placeId: doc.placeId, googleMapsUrl: doc.googleMapsUrl,
     countryCode: doc.countryCode,
+    country: doc.country,
+    city: doc.city,
+    state: doc.state,
+    address: doc.address,
+    callingCode: doc.callingCode,
   });
   const createdAt = doc.createdAt ? new Date(doc.createdAt) : (doc._id?.getTimestamp?.() ?? now);
   const score = scoreLead({ phone: identity.phoneE164, whatsapp: identity.whatsappE164, instagram: identity.instagramHandle,
@@ -35,6 +40,7 @@ export function makeMigrationUpdate(doc: Record<string, any>, now = new Date()) 
       phoneE164: identity.phoneE164,
       whatsappE164: identity.whatsappE164,
       phoneKeys: identity.phoneKeys,
+      phoneNeedsReview: identity.phoneNeedsReview,
       instagramHandle: identity.instagramHandle,
       websiteDomain: identity.websiteDomain,
       domain: identity.domain,

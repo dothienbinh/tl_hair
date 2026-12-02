@@ -94,10 +94,11 @@ export class ReportsService {
         { $group: {
           _id: null,
           missing: { $sum: { $cond: [{ $and: [
-            { $eq: [{ $ifNull: ['$phone', ''] }, ''] }, { $eq: [{ $ifNull: ['$whatsapp', ''] }, ''] },
+            { $eq: [{ $ifNull: ['$phoneE164', ''] }, ''] }, { $eq: [{ $ifNull: ['$whatsappE164', ''] }, ''] },
             { $eq: [{ $ifNull: ['$instagramUrl', ''] }, ''] }, { $eq: [{ $ifNull: ['$instagramHandle', ''] }, ''] },
             { $eq: [{ $ifNull: ['$website', ''] }, ''] },
           ] }, 1, 0] } },
+          phoneNeedsReview: { $sum: { $cond: [{ $eq: ['$phoneNeedsReview', true] }, 1, 0] } },
           low: { $sum: { $cond: [{ $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, 1, 0] } },
           medium: { $sum: { $cond: [{ $and: [{ $gte: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }] }, 1, 0] } },
           high: { $sum: { $cond: [{ $gte: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }, 1, 0] } },
@@ -133,7 +134,7 @@ export class ReportsService {
       this.assetsService.list({}),
     ]);
     const crawl = crawlTotals[0] ?? { runs: 0, received: 0, added: 0, duplicates: 0, errors: 0 };
-    const quality = contactQuality[0] ?? { missing: 0, low: 0, medium: 0, high: 0 };
+    const quality = contactQuality[0] ?? { missing: 0, phoneNeedsReview: 0, low: 0, medium: 0, high: 0 };
     const people = Object.fromEntries(contactPeople.map((row) => [String(row._id), row.count]));
     const templateCounts = new Map<string, { used: number; replies: number }>();
     for (const row of templateMetrics) {
@@ -181,7 +182,7 @@ export class ReportsService {
       revenue: revenue.map((row) => ({ currency: String(row._id), total: row.total, orders: row.orders })),
       averageTimeToCloseHours: typeof close[0]?.avg === 'number' ? Math.round(close[0].avg * 100) / 100 : null,
       crawl: { runs: crawl.runs, received: crawl.received, added: crawl.added, duplicates: crawl.duplicates, errors: crawl.errors },
-      contactQuality: { missing: quality.missing, scoreBands: [
+      contactQuality: { missing: quality.missing, phoneNeedsReview: quality.phoneNeedsReview, scoreBands: [
         { band: 'Dưới 40', count: quality.low }, { band: '40–69', count: quality.medium }, { band: '70 trở lên', count: quality.high },
       ] },
       contactChannels: contactChannels.map((row) => ({ channel: String(row._id ?? 'other'), count: row.count })),

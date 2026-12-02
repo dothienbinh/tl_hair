@@ -131,6 +131,7 @@ export class LeadsService {
         potentialScore,
         country: this.blank(input.country),
         city: this.blank(input.city),
+        market: this.blank(input.market),
         state: this.blank(input.state),
         type: categoryLabel ?? customerType,
         customerType,
@@ -358,9 +359,10 @@ export class LeadsService {
     return { drafted: drafted.length, leads: drafted };
   }
 
-  async findAll(filter: { status?: string; limit?: number }, actor: Actor) {
+  async findAll(filter: { status?: string; limit?: number; phoneReview?: boolean }, actor: Actor) {
     await this.expireHolds();
-    const query = filter.status ? { status: filter.status, ...(filter.status === 'new' ? { doNotContact: { $ne: true } } : {}) } : {};
+    const query: Record<string, unknown> = filter.status ? { status: filter.status, ...(filter.status === 'new' ? { doNotContact: { $ne: true } } : {}) } : {};
+    if (filter.phoneReview) query.phoneNeedsReview = true;
     const request = this.leadModel.find(query).sort(filter.status === 'new' ? { potentialScore: -1, score: -1, createdAt: 1 } : { createdAt: -1 });
     if (filter.limit && filter.limit > 0) request.limit(filter.limit);
     const leads = await request.exec();
@@ -442,19 +444,24 @@ export class LeadsService {
     }
     const alternates: Array<{ kind: string; value: string }> = [];
     const primary = {
-      phone: lead.phone || contact.phone,
-      whatsapp: lead.whatsapp || contact.whatsapp,
+      phone: lead.phoneNeedsReview && contact.phone ? contact.phone : (lead.phone || contact.phone),
+      whatsapp: lead.phoneNeedsReview && contact.whatsapp ? contact.whatsapp : (lead.whatsapp || contact.whatsapp),
       instagramUrl: lead.instagramUrl || contact.instagramUrl || contact.instagram,
       website: lead.website || contact.website,
       email: lead.email || contact.email,
       placeId: lead.placeId || contact.placeId,
       mapsUrl: contact.mapsUrl,
       countryCode: lead.countryCode,
+      country: lead.country,
+      city: lead.city,
+      state: lead.state,
+      address: lead.address,
+      callingCode: lead.callingCode,
     };
     const alternate = (kind: string, current?: string, incoming?: string) => {
       if (current?.trim() && incoming?.trim() && current.trim().toLowerCase() !== incoming.trim().toLowerCase()) alternates.push({ kind, value: incoming.trim() });
     };
-    alternate('phone', lead.phone, contact.phone);
+    if (!lead.phoneNeedsReview) alternate('phone', lead.phone, contact.phone);
     alternate('whatsapp', lead.whatsapp, contact.whatsapp);
     alternate('ig', lead.instagramUrl, contact.instagramUrl ?? contact.instagram);
     alternate('website', lead.website, contact.website);
@@ -470,7 +477,7 @@ export class LeadsService {
     const related = hits.filter((item) => relatedFields(item, identity).length > 0);
 
     const update = this.identityUpdate(identity);
-    if (!lead.phone) this.putRaw(update, 'phone', contact.phone);
+    if (!lead.phone || lead.phoneNeedsReview) this.putRaw(update, 'phone', contact.phone);
     if (!lead.whatsapp) this.putRaw(update, 'whatsapp', contact.whatsapp);
     if (!lead.instagramUrl) this.putRaw(update, 'instagramUrl', contact.instagramUrl ?? contact.instagram);
     if (!lead.website) this.putRaw(update, 'website', contact.website);
@@ -487,6 +494,7 @@ export class LeadsService {
     }
     await this.linkRelated(lead, related, identity);
     for (const item of alternates) await this.leadContactModel.create({ leadId: id, kind: item.kind, value: item.value, source: actor.kind, createdBy: actor.id });
+    await this.duplicateLinkModel.deleteMany({ $or: [{ leadA: id }, { leadB: id }] }).exec();
     for (const duplicate of matches) {
       const [leadA, leadB] = [id, duplicate._id.toString()].sort();
       await this.duplicateLinkModel.updateOne({ leadA, leadB }, { $set: { leadA, leadB, matchedOn: this.matchesDuplicate(duplicate, incomingIdentity, nameKey, duplicateRules).matchedOn }, $setOnInsert: { createdAt: new Date() } }, { upsert: true }).exec();
@@ -497,7 +505,8 @@ export class LeadsService {
       facebookPath: identity.facebookPath, facebook: lead.facebook, customerType: lead.customerType, type: lead.type,
     }));
     await this.leadModel.updateOne({ _id: lead._id }, { $set: { score, potentialScore: score } }).exec();
-    return this.view(id, actor);
+    const result = await this.view(id, actor);
+    return { ...result, warnings: identity.phoneNeedsReview ? ['SĐT cần kiểm tra'] : [] };
   }
 
   private async findByPlaceId(placeId: string) {
@@ -810,7 +819,9 @@ export class LeadsService {
     const placeId = lead.placeId || input.placeId;
     const mapsUrl = lead.googleMapsUrl || input.mapsUrl;
     const countryCode = lead.countryCode || input.countryCode;
-    const identity = inspectIdentity({ phone, whatsapp, instagramUrl, website, email, placeId, mapsUrl, countryCode });
+    const identity = inspectIdentity({ phone, whatsapp, instagramUrl, website, email, placeId, mapsUrl, countryCode,
+      country: lead.country || input.country, city: lead.city || input.city, state: lead.state || input.state,
+      address: lead.address || input.address, callingCode: lead.callingCode || input.callingCode });
     if (identity.errors.length) return filled;
     if ((await this.findMatches(identity, id)).length) return filled;
 
@@ -946,6 +957,7 @@ export class LeadsService {
       ...(identity.phoneKeys.length ? { phoneKeys: identity.phoneKeys } : {}),
       dedupeKeys: identity.dedupeKeys,
       dedupeConflict: false,
+      phoneNeedsReview: identity.phoneNeedsReview,
     };
   }
 
@@ -954,6 +966,7 @@ export class LeadsService {
       dedupeKeys: identity.dedupeKeys,
       dedupeConflict: false,
       hasPlaceId: Boolean(identity.placeId),
+      phoneNeedsReview: identity.phoneNeedsReview,
     };
     const $unset: Record<string, 1> = {};
     const put = (key: string, value?: string) => {

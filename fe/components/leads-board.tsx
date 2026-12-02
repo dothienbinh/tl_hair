@@ -34,6 +34,7 @@ export function LeadsBoard() {
   const [status, setStatus] = useState(readStatus(params.get('status')));
   const [source, setSource] = useState('all');
   const [country, setCountry] = useState('all');
+  const [phoneReview, setPhoneReview] = useState(false);
   const [chip, setChip] = useState<Chip>(readChip(params.get('chip')));
   const [tab, setTab] = useState(params.get('tab') === 'imports' ? 'imports' : 'customers');
   const [selected, setSelected] = useState<string[]>([]);
@@ -49,7 +50,7 @@ export function LeadsBoard() {
 
   const load = useCallback(async () => {
     try {
-      const result = await getLeads();
+      const result = await getLeads(phoneReview);
       setLeads(result.data);
       setError('');
     } catch (cause) {
@@ -57,7 +58,7 @@ export function LeadsBoard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [phoneReview]);
 
   useEffect(() => {
     void load();
@@ -197,6 +198,10 @@ export function LeadsBoard() {
                 <option value="all">Thị trường</option>
                 {countries.map((item) => <option value={item} key={item}>{countryName(item)}</option>)}
               </select>
+              <select className="select select--auto" aria-label="SĐT cần kiểm tra" value={phoneReview ? '1' : 'all'} onChange={(event) => { setPhoneReview(event.target.value === '1'); setPage(1); }}>
+                <option value="all">Mọi SĐT</option>
+                <option value="1">SĐT cần kiểm tra</option>
+              </select>
             </div>
             <div className="toolbar toolbar--chips">
               <div className="chips">
@@ -245,7 +250,7 @@ export function LeadsBoard() {
                           <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span></td>
                           <td>{when.tone === 'none' ? <span className="subtle">—</span> : <span className={`due ${when.tone === 'overdue' ? 'due--overdue' : when.tone === 'today' ? 'due--today' : ''}`}>{when.label}</span>}</td>
                           <td><SourceText source={lead.source} /></td>
-                          <td><ContactDots lead={lead} /></td>
+                          <td><span>{lead.phone || lead.whatsapp || '—'}</span>{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
                         </tr>
                       );
                     })}

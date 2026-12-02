@@ -27,6 +27,7 @@ export type ChannelLead = {
   phoneKeys?: string[];
   whatsapp?: string;
   whatsappE164?: string;
+  phoneNeedsReview?: boolean;
   callingCode?: string;
   instagramUrl?: string;
   instagramHandle?: string;
@@ -87,7 +88,7 @@ function digits(value: string) {
 }
 
 function phoneHref(lead: ChannelLead) {
-  const raw = (lead.phone || lead.phoneE164 || lead.phoneKeys?.[0] || '').trim();
+  const raw = (lead.phoneE164 || '').trim();
   if (!raw) return '';
   const callingCode = digits(lead.callingCode ?? '');
   const phoneNumber = digits(raw);
@@ -101,7 +102,8 @@ function whatsappHref(lead: ChannelLead) {
   const raw = (lead.whatsapp || lead.whatsappE164 || '').trim();
   if (!raw) return '';
   if (/^(https?:\/\/|wa\.me\/)/i.test(raw)) return withProtocol(raw);
-  const number = digits(`${raw.startsWith('+') ? '' : lead.callingCode ?? ''}${raw}`);
+  const normalized = (lead.whatsappE164 || '').trim();
+  const number = digits(normalized);
   return number ? `https://wa.me/${number}` : '';
 }
 

@@ -32,7 +32,8 @@ export class SystemRecordService {
       const result = await this.leads.ingest({
         businessName: name,
         customerType: this.value(raw, 'customerType', 'type', 'categoryName'),
-        country: this.value(raw, 'country'), city: this.value(raw, 'city'),
+        country: this.value(raw, 'country'), market: this.value(raw, 'market'), countryCode: this.value(raw, 'countryCode'), callingCode: this.value(raw, 'callingCode'),
+        state: this.value(raw, 'state'), city: this.value(raw, 'city'),
         address: this.value(raw, 'address'), website: this.value(raw, 'website'),
         placeId: this.value(raw, 'placeId'), phone: this.value(raw, 'phone'), whatsapp: this.value(raw, 'whatsapp'),
         instagram: this.value(raw, 'instagram', 'instagramUrl'), facebook: this.value(raw, 'facebook'), email: this.value(raw, 'email'),
@@ -130,7 +131,7 @@ export class SystemRecordService {
     const all = await this.leads.findAll({}, actor);
     return all.filter((lead) => [...requested].some((key) => {
       if (key === 'ig') return !lead.instagramHandle && !lead.instagramUrl;
-      if (key === 'phone') return !lead.phone;
+      if (key === 'phone') return !lead.phoneE164;
       return !lead[key];
     }));
   }

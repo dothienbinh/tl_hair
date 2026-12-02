@@ -17,7 +17,7 @@ describe('report aggregates', () => {
       revenue: [{ currency: 'USD', total: 120, orders: 1 }],
       averageTimeToCloseHours: 12,
       crawl: { runs: 0, received: 0, added: 0, duplicates: 0, errors: 0 },
-      contactQuality: { missing: 0, scoreBands: [] },
+      contactQuality: { missing: 0, phoneNeedsReview: 2, scoreBands: [] },
       contactChannels: [],
       lostReasons: [],
       templatePerformance: [],
@@ -27,9 +27,9 @@ describe('report aggregates', () => {
     expect(report.replyRate).toBe(0.25);
     expect(report.leadsByDay[0].count).toBe(2);
     const serialized = JSON.stringify(report);
-    expect(serialized).not.toContain('phone');
     expect(serialized).not.toContain('@');
     expect(serialized).not.toContain('+84');
+    expect(report.contactQuality.phoneNeedsReview).toBe(2);
     expect(Object.keys(report).sort()).toEqual([
       'averageTimeToCloseHours',
       'contactChannels',

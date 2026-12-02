@@ -33,6 +33,44 @@ function createService(lead: Record<string, any>) {
 }
 
 describe('sales lead workflow', () => {
+  it('stores an unparseable enrichment phone and reports a review warning', async () => {
+    const lead = { _id: { toString: () => 'lead-phone' }, businessName: 'Salon', status: 'new', country: 'United States' };
+    const service = createService(lead);
+    service.leadModel.updateOne = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.duplicateLinkModel.deleteMany = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(0);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-phone', phone: 'not a number', phoneNeedsReview: true });
+
+    const result = await service.enrich('lead-phone', { phone: 'not a number' }, admin);
+
+    expect(result.warnings).toEqual(['SĐT cần kiểm tra']);
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      $set: expect.objectContaining({ phone: 'not a number', phoneNeedsReview: true }),
+    }));
+    expect(service.leadModel.updateOne).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the review flag and recomputes score after a valid manual phone fix', async () => {
+    const lead = { _id: { toString: () => 'lead-phone' }, businessName: 'Salon', status: 'new', country: 'United States', phone: 'bad', phoneNeedsReview: true };
+    const service = createService(lead);
+    service.leadModel.updateOne = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.duplicateLinkModel.deleteMany = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(30);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-phone', phone: '(559) 431-7394', phoneNeedsReview: false });
+
+    const result = await service.enrich('lead-phone', { phone: '(559) 431-7394' }, admin);
+
+    expect(result.warnings).toEqual([]);
+    expect(service.scorePotential).toHaveBeenCalledWith(expect.objectContaining({ phone: '+15594317394' }));
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      $set: expect.objectContaining({ phone: '(559) 431-7394', phoneE164: '+15594317394', phoneNeedsReview: false }),
+    }));
+  });
+
   it('lets Sales claim an unowned new lead and creates a 24-hour hold', async () => {
     const now = new Date('2026-12-02T02:00:00.000Z');
     const lead: Record<string, any> = { _id: { toString: () => 'lead-1' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
