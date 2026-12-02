@@ -26,25 +26,17 @@ export const statusLabels: Record<string, string> = {
   completed: 'Hoàn tất',
 };
 
-export const LEAD_STATUSES = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'quoted', 'sample', 'won', 'lost', 'archived'] as const;
-
 /** Mirrors be/src/common/constants.ts so the status menu only offers a legal next step. */
 const TRANSITIONS: Record<string, readonly string[]> = {
-  new: ['qualified', 'lost', 'archived'],
-  qualified: ['assigned', 'lost', 'archived'],
-  assigned: ['contacted', 'lost', 'archived'],
-  contacted: ['replied', 'lost', 'archived'],
-  replied: ['interested', 'lost', 'archived'],
-  interested: ['quoted', 'lost', 'archived'],
-  quoted: ['sample', 'won', 'lost', 'archived'],
-  sample: ['won', 'lost', 'archived'],
-  won: ['archived'],
-  lost: ['archived'],
-  archived: [],
-  drafted: ['qualified', 'assigned', 'lost', 'archived'],
-  approved: ['qualified', 'assigned', 'lost', 'archived'],
-  converted: ['won', 'lost', 'archived'],
+  new: ['contacted', 'replied', 'lost'],
+  contacted: ['replied', 'interested', 'won', 'lost'],
+  replied: ['interested', 'won', 'lost'],
+  interested: ['won', 'lost'],
+  won: [],
+  lost: [],
 };
+
+export const LEAD_STATUSES = ['new', 'contacted', 'replied', 'interested', 'won', 'lost'] as const;
 
 export const pipeline: LeadStatus[] = [...LEAD_STATUSES];
 
@@ -85,8 +77,8 @@ export function scopeLabel(scope: string) {
 }
 
 export function statusChoices(current: string, isAdmin: boolean) {
-  if (isAdmin) return [...LEAD_STATUSES];
-  return [current, ...(TRANSITIONS[current] ?? [])].filter((status, index, all) => all.indexOf(status) === index);
+  const choices = isAdmin ? [...LEAD_STATUSES] : [current, ...(TRANSITIONS[current] ?? [])];
+  return choices.filter((status, index, all) => all.indexOf(status) === index && (LEAD_STATUSES as readonly string[]).includes(status));
 }
 
 export function sourceLabel(source?: string) {

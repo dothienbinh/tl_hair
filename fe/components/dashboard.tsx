@@ -8,7 +8,7 @@ import { countryName, formatNumber, initials, isThisWeek, leadSeenAt, LEAD_STATU
 import { AppShell } from './app-shell';
 import { LoadingPanel } from './ui';
 
-const funnelStatuses = LEAD_STATUSES.filter((status) => status !== 'archived');
+const funnelStatuses = LEAD_STATUSES;
 
 export function Dashboard() {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -35,7 +35,7 @@ export function Dashboard() {
   const total = funnelStatuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
   const tasks = [...overdue, ...today];
   const weekSource = topSource(weekLeads);
-  const replyBase = ['contacted', 'replied', 'interested', 'quoted', 'sample', 'won'].reduce((sum, status) => sum + (counts[status] ?? 0), 0);
+  const replyBase = ['contacted', 'replied', 'interested', 'won'].reduce((sum, status) => sum + (counts[status] ?? 0), 0);
   const replyPct = replyBase ? Math.round(((counts.replied ?? 0) / replyBase) * 100) : 0;
 
   return (

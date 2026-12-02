@@ -157,16 +157,6 @@ export class AuthService implements OnModuleInit {
     return this.users.find().sort({ createdAt: 1 }).exec();
   }
 
-  async listAssignees() {
-    const users = await this.users.find({ active: true }).sort({ name: 1 }).exec();
-    return users.map((user) => ({
-      id: user._id.toString(),
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    }));
-  }
-
   async createUser(input: CreateUserDto, actor: Actor) {
     if (!['admin', 'sales_lead', 'viewer'].includes(input.role)) {
       throw new BadRequestException('Người dùng chỉ có thể mang vai trò Admin, Sales hoặc Chỉ xem');
@@ -272,15 +262,6 @@ export class AuthService implements OnModuleInit {
     if (!key) throw new NotFoundException('API key not found');
     if (!key.revokedAt) await this.revokeApiKey(id, actor);
     return this.createApiKey({ name: key.name, role: key.role, scopes: key.scopes }, actor);
-  }
-
-  async resolveAssignee(assignedTo: string) {
-    const value = assignedTo.trim();
-    if (!value) throw new BadRequestException('assignedTo is required');
-    const query = value.includes('@') ? { email: value.toLowerCase() } : { _id: value };
-    const user = await this.users.findOne({ ...query, active: true }).exec();
-    if (!user) throw new BadRequestException('assignedTo must be an active user id or email');
-    return { id: user._id.toString(), label: user.name };
   }
 
   private async seedAdmin() {

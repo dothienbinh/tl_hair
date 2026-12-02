@@ -674,7 +674,7 @@ export class LeadsService {
       lead.holdClaimedAt = undefined;
       if (lead.status === 'new' || lead.status === 'assigned') lead.status = 'contacted';
     }
-    if (direction === 'inbound' && ['new', 'contacted'].includes(lead.status)) lead.status = 'replied';
+    if (direction === 'inbound' && ['new', 'assigned', 'contacted'].includes(lead.status)) lead.status = 'replied';
     if (direction === 'inbound') {
       await this.followUpModel.updateMany({ leadId: leadKey, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
       lead.nextFollowUpAt = undefined;

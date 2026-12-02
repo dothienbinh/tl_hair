@@ -56,6 +56,7 @@ import {
 import { categoryLabel, countryName, formatMoney, scopeLabel, sourceLabel } from "../lib/presentation";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
+import { LostReasonDialog } from "./lost-reason-dialog";
 
 const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost"];
 const SALES_TRANSITIONS: Record<string, string[]> = {
@@ -426,9 +427,7 @@ export function SystemLeadDetail() {
   const [orderProduct, setOrderProduct] = useState("");
   const [orderTotal, setOrderTotal] = useState("");
   const [orderCurrency, setOrderCurrency] = useState("USD");
-  const [reason, setReason] = useState("");
-  const [reasonNote, setReasonNote] = useState("");
-  const [lostReasons, setLostReasons] = useState(["Không phản hồi", "Không có nhu cầu", "Giá không phù hợp", "Đã có nhà cung cấp", "Sai đối tượng", "Khác"]);
+  const [lostDialogOpen, setLostDialogOpen] = useState(false);
   const [dncReasons, setDncReasons] = useState(["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
   const [error, setError] = useState("");
   const [dncReason, setDncReason] = useState("");
@@ -447,7 +446,6 @@ export function SystemLeadDetail() {
         setMessages(m);
         setHistory(h);
         setOrders(orderRows);
-        setLostReasons((settings.lostReasons?.items as string[] | undefined) ?? ["Không phản hồi", "Không có nhu cầu", "Giá không phù hợp", "Đã có nhà cung cấp", "Sai đối tượng", "Khác"]);
         setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
         const first = counter.channels[0];
         if (first) setLimits({ used: first.used, limit: first.limit });
@@ -465,20 +463,21 @@ export function SystemLeadDetail() {
   const admin = session?.role === "admin";
   const canSell = admin || session?.role === "sales_lead";
   async function changeStatus(next: string) {
-    const lostReason = next === "lost" ? reason.trim() : undefined;
-    if (next === "lost" && !lostReason) {
-      setError("Nhập lý do Không thành trước khi lưu.");
-      return;
-    }
+    if (!lead) return;
+    if (next === "lost" && lead.status !== "lost") { setLostDialogOpen(true); return; }
     try {
-      await updateLeadStatus(id, { status: next, lostReason, lostReasonNote: reasonNote.trim() || undefined });
-      setReason("");
-      setReasonNote("");
+      await updateLeadStatus(id, { status: next });
       setError("");
       await load();
     } catch {
       setError("Không thể cập nhật trạng thái.");
     }
+  }
+  async function saveLost(reason: string, note?: string) {
+    await updateLeadStatus(id, { status: "lost", lostReason: reason, lostReasonNote: note });
+    setLostDialogOpen(false);
+    setError("");
+    await load();
   }
   async function toggleDnc() {
     try {
@@ -617,22 +616,6 @@ export function SystemLeadDetail() {
               <small className="disabled-reason">
                 Chỉ Admin được mở lại khách Không thành.
               </small>
-            )}
-            {lead.status !== "lost" && (
-              <div className="reason-form">
-                <select value={reason} aria-label="Lý do Không thành" onChange={(e) => setReason(e.target.value)}>
-                  <option value="">Chọn lý do Không thành</option>
-                  {lostReasons.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
-                {reason === "Khác" && <input placeholder="Ghi chú lý do (bắt buộc)" value={reasonNote} onChange={(e) => setReasonNote(e.target.value)} />}
-                <button
-                  className="outline-button danger-button"
-                  disabled={!canSell || !reason.trim() || (reason === "Khác" && !reasonNote.trim())}
-                  onClick={() => void changeStatus("lost")}
-                >
-                  Chuyển Không thành
-                </button>
-              </div>
             )}
             <div className="reason-form">
               <select
@@ -789,6 +772,7 @@ export function SystemLeadDetail() {
           ) : null}
         </div>
       </div>
+      {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
     </AppShell>
   );
 }

@@ -77,7 +77,7 @@ Khu lưu trữ (Media)
 - Badge "Đã dùng · Post" đổi thành "Đã đăng · Tên người · ngày". Khi admin bật Cho phép đăng trùng thì hiện thêm số lần đăng.
 - Lưới ảnh cắt vuông, bấm vào ảnh thì mở bản xem lớn.
 Nội dung & Reels
-- Chưa có trong nghiệp vụ mới đã chốt. Đề xuất ẩn khỏi sidebar tới khi chốt lại.
+- Anh Bính đã chốt 02/12: ẩn khỏi sidebar, bàn sau.
 Báo cáo
 - 3 phần: Nguồn khách, Hiệu quả tiếp cận (chỉ số toàn hệ thống), Media.
 Cài đặt

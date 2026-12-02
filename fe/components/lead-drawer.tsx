@@ -6,8 +6,9 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { getLead, getLeadMessages, getStatusHistory, updateLeadStatus, type Lead, type LeadMessage, type StatusEvent } from '../lib/api';
 import { channelLinks, type ChannelLink } from '../lib/channels';
-import { displayAddress, displayNote, formatClock, formatDay, initials, leadSubtitle, relativeFollowUp, sourceLabel, statusChoices, statusLabel } from '../lib/presentation';
+import { displayAddress, displayNote, formatClock, formatDay, leadSubtitle, relativeFollowUp, sourceLabel, statusChoices, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
+import { LostReasonDialog } from './lost-reason-dialog';
 
 export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: () => void; onUpdated: (lead: Lead) => void }) {
   const session = useSession();
@@ -15,6 +16,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
   const [lead, setLead] = useState<Lead | null>(null);
   const [events, setEvents] = useState<Array<{ at: string; kind: 'message' | 'status'; message?: LeadMessage; status?: StatusEvent }>>([]);
   const [error, setError] = useState('');
+  const [lostDialogOpen, setLostDialogOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -44,23 +46,28 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
 
   async function changeStatus(next: string) {
     if (!lead || next === lead.status) return;
-    let lostReason: string | undefined;
-    if (next === 'lost' && lead.status !== 'lost') {
-      const reason = window.prompt('Lý do không thành?');
-      if (!reason?.trim()) return;
-      lostReason = reason.trim();
-    }
-    if (next === 'assigned' && !lead.assignedTo) {
-      setError('Chọn người phụ trách trên trang chi tiết trước khi chuyển sang Đã giao.');
-      return;
-    }
+    if (next === 'lost' && lead.status !== 'lost') { setLostDialogOpen(true); return; }
     try {
-      const updated = await updateLeadStatus(lead._id, { status: next, assignedTo: lead.assignedTo, lostReason });
+      const updated = await updateLeadStatus(lead._id, { status: next });
       setLead(updated);
       onUpdated(updated);
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không đổi được trạng thái.');
+    }
+  }
+
+  async function saveLost(reason: string, note?: string) {
+    if (!lead) return;
+    try {
+      const updated = await updateLeadStatus(lead._id, { status: 'lost', lostReason: reason, lostReasonNote: note });
+      setLead(updated);
+      onUpdated(updated);
+      setError('');
+      setLostDialogOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không đổi được trạng thái.');
+      throw cause;
     }
   }
 
@@ -93,8 +100,6 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
                     </select>
                   ) : <span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>}
                 </dd>
-                <dt>Phụ trách</dt>
-                <dd>{lead.assignedToLabel ? <span className="owner"><span className="avatar avatar--sm">{initials(lead.assignedToLabel)}</span>{lead.assignedToLabel}</span> : <span className="unassigned">Chưa giao</span>}</dd>
                 <dt>Nhắc lại</dt>
                 <dd>{lead.nextFollowUpAt ? <span className={`due ${when.tone === 'overdue' ? 'due--overdue' : when.tone === 'today' ? 'due--today' : ''}`}>{formatDay(lead.nextFollowUpAt).slice(0, 5)} · {when.label.toLowerCase()}</span> : <span className="subtle">—</span>}</dd>
                 <dt>Nguồn</dt>
@@ -139,6 +144,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
           <Link className="btn btn--secondary" href={`/leads/${encodeURIComponent(id)}?compose=1`}><PenLine size={16} />Ghi lại trao đổi</Link>
         </div>
       </aside>
+      {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
     </>
   );
 }

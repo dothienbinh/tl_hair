@@ -291,3 +291,16 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex-shrink: 0; }
   .grid-4 { grid-template-columns: 1fr; }
   .funnel { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Shared Không thành reason dialog */
+.lost-dialog-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:rgba(15,23,42,.45);font:14px/1.5 Arial,sans-serif}
+.lost-dialog{width:min(100%,440px);padding:24px;border:1px solid var(--border,#E5E8EE);border-radius:12px;background:#fff;box-shadow:0 8px 28px rgba(15,23,42,.16);color:var(--text,#0F172A)}
+.lost-dialog h2{margin:0 0 20px;font:700 20px/1.25 Georgia,serif}
+.lost-dialog__field{display:grid;gap:8px;margin:0 0 16px;font:600 13px Arial,sans-serif;color:var(--text-2,#475569)}
+.lost-dialog__field select,.lost-dialog__field textarea{width:100%;padding:9px 10px;border:1px solid var(--border,#E5E8EE);border-radius:8px;background:#fff;color:var(--text,#0F172A);font:14px/1.5 Arial,sans-serif}
+.lost-dialog__field textarea{resize:vertical}
+.lost-dialog__actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+.lost-dialog__actions button{min-height:36px;padding:0 14px;border-radius:8px;font:600 14px Arial,sans-serif;cursor:pointer}
+.lost-dialog__cancel{border:1px solid var(--border,#E5E8EE);background:#fff;color:var(--text,#0F172A)}
+.lost-dialog__confirm{border:1px solid var(--primary,#2F6FDE);background:var(--primary,#2F6FDE);color:#fff}
+.lost-dialog__confirm:disabled,.lost-dialog__cancel:disabled{opacity:.55;cursor:default}
+.lost-dialog__error{margin:0;color:var(--danger,#DC2626);font-size:13px}

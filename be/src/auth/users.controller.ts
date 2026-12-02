@@ -13,13 +13,6 @@ import type { Actor } from './roles';
 export class UsersController {
   constructor(private readonly auth: AuthService) {}
 
-  @Get('assignees')
-  @Roles('admin', 'sales_lead')
-  @Scopes('leads:update_status')
-  assignees() {
-    return this.auth.listAssignees();
-  }
-
   @Get()
   list() {
     return this.auth.listUsers();

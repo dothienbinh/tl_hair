@@ -37,7 +37,7 @@ export function MissingContacts() {
                 </tbody>
               </table>
             </div>
-          ) : <EmptyState title="Không còn lead new/qualified thiếu liên hệ" body="Lead finder bổ sung WhatsApp hoặc Instagram khi trạng thái còn new hoặc qualified." />}
+          ) : <EmptyState title="Không còn khách Mới thiếu liên hệ" body="Lead finder bổ sung WhatsApp hoặc Instagram khi trạng thái còn Mới." />}
         </section>
       </div>
     </AppShell>

@@ -27,8 +27,6 @@ export type Lead = {
   messageDraft?: string;
   note?: string;
   email?: string;
-  assignedTo?: string;
-  assignedToLabel?: string;
   ownerId?: string;
   ownerLabel?: string;
   holdBy?: string;
@@ -155,13 +153,6 @@ export type SessionUser = {
   name: string;
   role: "admin" | "sales_lead" | "lead_finder" | "viewer" | "reporter";
   mustChangePassword?: boolean;
-};
-
-export type Assignee = {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
 };
 
 export type ApiKeySummary = {
@@ -530,7 +521,6 @@ export function updateLeadStatus(
   id: string,
   body: {
     status: string;
-    assignedTo?: string;
     nextFollowUpAt?: string;
     lostReason?: string;
     lostReasonNote?: string;
@@ -547,10 +537,6 @@ export function scheduleFollowUp(id: string, nextFollowUpAt: string | null) {
     method: "PATCH",
     body: JSON.stringify({ nextFollowUpAt }),
   });
-}
-
-export function getAssignees() {
-  return request<Assignee[]>("/users/assignees");
 }
 
 export function getUsers() {

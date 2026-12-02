@@ -6,17 +6,16 @@ import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import {
   addCommercial,
   ApiError,
-  getAssignees,
   getLead,
   getLeadMessages,
   getOrders,
   getQuotes,
+  getSystemSettings,
   getStatusHistory,
   logLeadMessage,
   scheduleFollowUp,
   setDoNotContact,
   updateLeadStatus,
-  type Assignee,
   type CommercialDoc,
   type Lead,
   type LeadMessage,
@@ -43,6 +42,7 @@ import {
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { contactLinks } from './lead-drawer';
+import { LostReasonDialog } from './lost-reason-dialog';
 
 type Tab = 'activity' | 'commercial' | 'info';
 type NoteKind = 'outbound' | 'inbound' | 'note';
@@ -58,7 +58,7 @@ export function LeadDetail({ id }: { id: string }) {
   const [history, setHistory] = useState<StatusEvent[]>([]);
   const [quotes, setQuotes] = useState<CommercialDoc[]>([]);
   const [orders, setOrders] = useState<CommercialDoc[]>([]);
-  const [assignees, setAssignees] = useState<Assignee[]>([]);
+  const [lostDialogOpen, setLostDialogOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
   const [kind, setKind] = useState<NoteKind>('outbound');
@@ -90,11 +90,6 @@ export function LeadDetail({ id }: { id: string }) {
 
   useEffect(() => { loadActivity(); }, [id]);
 
-  useEffect(() => {
-    if (!canSell) return;
-    void getAssignees().then(setAssignees).catch(() => setAssignees([]));
-  }, [canSell]);
-
   if (!lead) {
     return (
       <AppShell title="Khách hàng">
@@ -112,14 +107,9 @@ export function LeadDetail({ id }: { id: string }) {
 
   async function saveStatus(status: string) {
     if (!lead) return;
-    const lostReason = status === 'lost' && lead.status !== 'lost' ? window.prompt('Lý do không thành?')?.trim() : undefined;
-    if (status === 'lost' && lead.status !== 'lost' && !lostReason) return;
-    if (status === 'assigned' && !lead.assignedTo) {
-      setNotice('Chọn người phụ trách trước khi chuyển sang Đã giao.');
-      return;
-    }
+    if (status === 'lost' && lead.status !== 'lost') { setLostDialogOpen(true); return; }
     try {
-      setLead(await updateLeadStatus(lead._id, { status, lostReason, assignedTo: lead.assignedTo }));
+      setLead(await updateLeadStatus(lead._id, { status }));
       setNotice('');
       loadActivity();
     } catch (cause) {
@@ -127,13 +117,16 @@ export function LeadDetail({ id }: { id: string }) {
     }
   }
 
-  async function saveOwner(assignedTo: string) {
-    if (!lead || !assignedTo) return;
+  async function saveLost(reason: string, note?: string) {
+    if (!lead) return;
     try {
-      setLead(await updateLeadStatus(lead._id, { status: lead.status, assignedTo }));
+      setLead(await updateLeadStatus(lead._id, { status: 'lost', lostReason: reason, lostReasonNote: note }));
       setNotice('');
-    } catch {
-      setNotice('Không đổi được người phụ trách.');
+      setLostDialogOpen(false);
+      loadActivity();
+    } catch (cause) {
+      setNotice('Không đổi được trạng thái.');
+      throw cause;
     }
   }
 
@@ -217,15 +210,6 @@ export function LeadDetail({ id }: { id: string }) {
                     {statusChoices(lead.status, isAdmin).map((status) => <option value={status} key={status}>{statusLabel(status)}</option>)}
                   </select>
                 ) : <span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>}
-              </label>
-              <label className="field">
-                <span className="field__label">Người phụ trách</span>
-                {canSell ? (
-                  <select className="select" value={lead.assignedTo ?? ''} onChange={(event) => void saveOwner(event.target.value)}>
-                    <option value="">Chưa giao</option>
-                    {ownerOptions(assignees, lead).map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}
-                  </select>
-                ) : <span>{lead.assignedToLabel || 'Chưa giao'}</span>}
               </label>
               <div className="field">
                 <span className="field__label">Ngày nhắc lại</span>
@@ -337,6 +321,7 @@ export function LeadDetail({ id }: { id: string }) {
           </form>
         </div>
       )}
+      {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
     </AppShell>
   );
 }
@@ -388,6 +373,18 @@ function DocList({ title, rows }: { title: string; rows: CommercialDoc[] }) {
 }
 
 function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; isAdmin: boolean; canSell: boolean; onLead: (lead: Lead) => void; onError: (message: string) => void }) {
+  const [dncReasons, setDncReasons] = useState(['Khách yêu cầu không liên hệ', 'Thông tin không phù hợp', 'Khác']);
+  const [dncDialogOpen, setDncDialogOpen] = useState(false);
+  const [dncReason, setDncReason] = useState('');
+  useEffect(() => {
+    void getSystemSettings().then((settings) => {
+      const configured = settings.dncReasons?.items;
+      if (Array.isArray(configured) && configured.length) {
+        const items = configured.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()));
+        if (items.length) setDncReasons(items);
+      }
+    }).catch(() => undefined);
+  }, []);
   const facts = [
     ['Loại khách', lead.type?.trim() ? categoryLabel(lead.type) : categoryLabel(lead.customerType)],
     ['Quốc gia', countryName(lead.countryCode || lead.country)],
@@ -404,10 +401,20 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
 
   async function toggleDnc() {
     const next = !lead.doNotContact;
-    const reason = next ? window.prompt('Lý do không liên hệ?')?.trim() : undefined;
-    if (next && !reason) return;
+    if (next) { setDncDialogOpen(true); return; }
     try {
-      onLead(await setDoNotContact(lead._id, next, reason));
+      onLead(await setDoNotContact(lead._id, false));
+    } catch {
+      onError('Không cập nhật được.');
+    }
+  }
+
+  async function saveDnc() {
+    if (!dncReason) return;
+    try {
+      onLead(await setDoNotContact(lead._id, true, dncReason));
+      setDncDialogOpen(false);
+      setDncReason('');
     } catch {
       onError('Không cập nhật được.');
     }
@@ -429,6 +436,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
       )}
       {lead.doNotContact && <p>Không liên hệ{lead.doNotContactReason ? `: ${lead.doNotContactReason}` : ''}.</p>}
       {canSell && <button className="btn btn--secondary btn--sm" type="button" onClick={() => void toggleDnc()}>{lead.doNotContact ? 'Bỏ đánh dấu không liên hệ' : 'Đánh dấu không liên hệ'}</button>}
+      {dncDialogOpen && <div className="lost-dialog-backdrop"><section className="lost-dialog" role="dialog" aria-modal="true" aria-labelledby="dnc-dialog-title"><h2 id="dnc-dialog-title">Lý do Không liên hệ</h2><label className="lost-dialog__field"><span>Lý do</span><select value={dncReason} onChange={(event) => setDncReason(event.target.value)}><option value="">Chọn lý do</option>{dncReasons.map((item) => <option value={item} key={item}>{item}</option>)}</select></label><div className="lost-dialog__actions"><button className="lost-dialog__cancel" type="button" onClick={() => setDncDialogOpen(false)}>Hủy</button><button className="lost-dialog__confirm" type="button" disabled={!dncReason} onClick={() => void saveDnc()}>Xác nhận</button></div></section></div>}
       {lead.website && <a className="link text-sm" href={withProtocol(lead.website)} target="_blank" rel="noreferrer"><Globe size={14} />Mở website</a>}
     </div>
   );
@@ -458,7 +466,7 @@ function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent
       icon: <span className="tl-icon"><StickyNote size={14} /></span>,
       body: (
         <>
-          <div className="tl-head"><b>{lead.assignedToLabel || 'Nhân viên'}</b> ghi chú<span className="tl-time">{formatClock(lead.updatedAt || lead.createdAt)}</span></div>
+          <div className="tl-head"><b>Nhân viên</b> ghi chú<span className="tl-time">{formatClock(lead.updatedAt || lead.createdAt)}</span></div>
           <div className="bubble bubble--note">{displayNote(savedNote)}</div>
         </>
       ),
@@ -487,13 +495,6 @@ function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent
     });
   }
   return items.sort((a, b) => Date.parse(b.at || '0') - Date.parse(a.at || '0'));
-}
-
-function ownerOptions(assignees: Assignee[], lead: Lead) {
-  if (lead.assignedTo && !assignees.some((person) => person.id === lead.assignedTo)) {
-    return [{ id: lead.assignedTo, name: lead.assignedToLabel || 'Người phụ trách', email: '', role: '' }, ...assignees];
-  }
-  return assignees;
 }
 
 function FollowUpDate({ value, tone, onCommit }: { value: string; tone: string; onCommit: (isoDay: string) => void }) {

@@ -6,10 +6,6 @@ export class UpdateLeadStatusDto {
   status: (typeof LEAD_STATUSES)[number];
 
   @IsOptional()
-  @IsString()
-  assignedTo?: string;
-
-  @IsOptional()
   @IsISO8601()
   nextFollowUpAt?: string;
 

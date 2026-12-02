@@ -9,7 +9,7 @@ import { LoadingPanel } from './ui';
 
 type Range = '7' | '30' | 'month';
 
-const funnelStatuses = LEAD_STATUSES.filter((status) => status !== 'archived');
+const funnelStatuses = LEAD_STATUSES;
 
 export function ReportsView() {
   const [range, setRange] = useState<Range>('30');

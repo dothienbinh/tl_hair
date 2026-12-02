@@ -1,10 +1,10 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Globe, Mail, MessageCircle, Phone, Plus, RefreshCw, Search, Upload, UserRoundPlus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Globe, Mail, MessageCircle, Phone, Plus, RefreshCw, Search, Upload } from 'lucide-react';
 import { IgIcon } from './ig-icon';
 import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ApiError, createLead, getAssignees, getLeads, updateLeadStatus, type Assignee, type Lead } from '../lib/api';
+import { ApiError, createLead, getLeads, updateLeadStatus, type Lead } from '../lib/api';
 import { lacksUsableContact } from '../lib/channels';
 import { LEAD_STATUSES, countryName, isOpenLead, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
@@ -12,15 +12,14 @@ import { AppShell } from './app-shell';
 import { ImportHistory } from './import-history';
 import { LeadDrawer, SourceText, contactLinks } from './lead-drawer';
 import { LoadingPanel, Toast } from './ui';
+import { LostReasonDialog } from './lost-reason-dialog';
 
-type Chip = 'all' | 'unassigned' | 'due' | 'missing' | 'mine';
+type Chip = 'all' | 'due' | 'missing';
 
 const chips: { id: Chip; label: string }[] = [
   { id: 'all', label: 'Tất cả' },
-  { id: 'unassigned', label: 'Chưa giao' },
   { id: 'due', label: 'Cần nhắc' },
   { id: 'missing', label: 'Thiếu liên hệ' },
-  { id: 'mine', label: 'Của tôi' },
 ];
 
 export function LeadsBoard() {
@@ -31,7 +30,6 @@ export function LeadsBoard() {
   const isAdmin = session?.role === 'admin';
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
-  const [assignees, setAssignees] = useState<Assignee[]>([]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState(readStatus(params.get('status')));
   const [source, setSource] = useState('all');
@@ -44,7 +42,8 @@ export function LeadsBoard() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [bulk, setBulk] = useState<'owner' | 'status' | null>(null);
+  const [bulk, setBulk] = useState<'status' | null>(null);
+  const [lostDialogOpen, setLostDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
@@ -62,7 +61,6 @@ export function LeadsBoard() {
 
   useEffect(() => {
     void load();
-    if (canUpdate) void getAssignees().then(setAssignees).catch(() => setAssignees([]));
   }, [load, canUpdate]);
 
   useEffect(() => {
@@ -84,19 +82,15 @@ export function LeadsBoard() {
 
   const counts = useMemo(() => ({
     all: narrowed.length,
-    unassigned: narrowed.filter((lead) => !lead.assignedTo).length,
     due: narrowed.filter((lead) => needsAttention(lead)).length,
     missing: narrowed.filter((lead) => lacksUsableContact(lead)).length,
-    mine: narrowed.filter((lead) => lead.assignedTo === session?.id).length,
-  }), [narrowed, session?.id]);
+  }), [narrowed]);
 
   const filtered = useMemo(() => narrowed.filter((lead) => {
-    if (chip === 'unassigned') return !lead.assignedTo;
-    if (chip === 'mine') return lead.assignedTo === session?.id;
     if (chip === 'due') return needsAttention(lead);
     if (chip === 'missing') return lacksUsableContact(lead);
     return true;
-  }), [narrowed, chip, session?.id]);
+  }), [narrowed, chip]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -135,22 +129,16 @@ export function LeadsBoard() {
     setNotice(failed ? `Đã cập nhật ${ok} khách. ${failed} khách không đổi được.` : `Đã cập nhật ${ok} khách.`);
   }
 
-  async function applyOwner(assignedTo: string) {
-    await runBulk((lead) => updateLeadStatus(lead._id, { status: lead.status, assignedTo }));
+  async function applyStatus(next: string) {
+    if (next === 'lost' && leads.some((lead) => selected.includes(lead._id) && lead.status !== 'lost')) { setLostDialogOpen(true); return; }
+    await applyStatusConfirmed(next);
   }
 
-  async function applyStatus(next: string) {
-    const chosen = leads.filter((lead) => selected.includes(lead._id));
-    let lostReason: string | undefined;
-    if (next === 'lost' && chosen.some((lead) => lead.status !== 'lost')) {
-      const reason = window.prompt('Lý do không thành?');
-      if (!reason?.trim()) return;
-      lostReason = reason.trim();
-    }
+  async function applyStatusConfirmed(next: string, lostReason?: string, lostReasonNote?: string) {
     await runBulk((lead) => {
-      if (next === 'assigned' && !lead.assignedTo) throw new Error('missing owner');
-      return updateLeadStatus(lead._id, { status: next, assignedTo: lead.assignedTo, lostReason });
+      return updateLeadStatus(lead._id, { status: next, lostReason, lostReasonNote });
     });
+    setLostDialogOpen(false);
   }
 
   async function addLead(event: FormEvent<HTMLFormElement>) {
@@ -223,10 +211,6 @@ export function LeadsBoard() {
               <div className="bulkbar">
                 <span>Đã chọn {selected.length} khách</span>
                 <span style={{ position: 'relative' }}>
-                  <button className="btn btn--secondary btn--sm" type="button" disabled={busy} onClick={() => setBulk(bulk === 'owner' ? null : 'owner')}><UserRoundPlus size={14} />Giao cho…</button>
-                  {bulk === 'owner' && <div className="menu" style={{ top: '110%', bottom: 'auto' }}>{assignees.map((person) => <button className="menu__item" type="button" key={person.id} onClick={() => void applyOwner(person.id)}>{person.name}</button>)}</div>}
-                </span>
-                <span style={{ position: 'relative' }}>
                   <button className="btn btn--secondary btn--sm" type="button" disabled={busy} onClick={() => setBulk(bulk === 'status' ? null : 'status')}><RefreshCw size={14} />Đổi trạng thái</button>
                   {bulk === 'status' && <div className="menu" style={{ top: '110%', bottom: 'auto', minWidth: 180 }}>{LEAD_STATUSES.map((item) => <button className="menu__item" type="button" key={item} onClick={() => void applyStatus(item)}>{statusLabel(item)}</button>)}</div>}
                 </span>
@@ -243,7 +227,6 @@ export function LeadsBoard() {
                       {!canUpdate && <th />}
                       <th>Tên khách</th>
                       <th>Trạng thái</th>
-                      <th>Phụ trách</th>
                       <th>Nhắc lại</th>
                       <th>Nguồn</th>
                       <th>Liên hệ</th>
@@ -260,7 +243,6 @@ export function LeadsBoard() {
                           </td>
                           <td className="cell-name"><b>{lead.businessName}</b><span>{place || '—'}</span></td>
                           <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span></td>
-                          <td>{lead.assignedToLabel ? <span className="owner"><span className="avatar avatar--sm">{initialsSafe(lead.assignedToLabel)}</span>{lead.assignedToLabel}</span> : <span className="unassigned">Chưa giao</span>}</td>
                           <td>{when.tone === 'none' ? <span className="subtle">—</span> : <span className={`due ${when.tone === 'overdue' ? 'due--overdue' : when.tone === 'today' ? 'due--today' : ''}`}>{when.label}</span>}</td>
                           <td><SourceText source={lead.source} /></td>
                           <td><ContactDots lead={lead} /></td>
@@ -283,6 +265,7 @@ export function LeadsBoard() {
             )}
           </section>
         )}
+        {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={(reason, note) => applyStatusConfirmed('lost', reason, note)} />}
       </div>
       {openId && <LeadDrawer id={openId} onClose={() => setOpenId(null)} onUpdated={(lead) => setLeads((current) => current.map((item) => item._id === lead._id ? lead : item))} />}
       {creating && (
@@ -316,12 +299,8 @@ function ContactDots({ lead }: { lead: Lead }) {
   return <span className="contacts">{items.map((item) => <span className="contact-dot" title={item.title} key={item.key}>{item.icon}</span>)}</span>;
 }
 
-function initialsSafe(value: string) {
-  return value.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
-}
-
 function readChip(value: string | null): Chip {
-  if (value === 'unassigned' || value === 'due' || value === 'missing' || value === 'mine') return value;
+  if (value === 'due' || value === 'missing') return value;
   return 'all';
 }
 
