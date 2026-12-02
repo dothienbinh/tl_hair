@@ -59,6 +59,30 @@ export function isSuitableCustomerType(...values: Array<string | undefined | nul
     || /\b(hair|extension|supplier|wholesale|wholesaler|vendor|wig|beauty supply)\b/.test(normalized);
 }
 
+export function scoreInputFromRecord(doc: {
+  phoneE164?: string | null;
+  whatsappE164?: string | null;
+  instagramHandle?: string | null;
+  websiteDomain?: string | null;
+  email?: string | null;
+  address?: string | null;
+  facebookPath?: string | null;
+  facebook?: string | null;
+  customerType?: string | null;
+  type?: string | null;
+}): ScoreInput {
+  return {
+    phone: doc.phoneE164 ?? undefined,
+    whatsapp: doc.whatsappE164 ?? undefined,
+    instagram: doc.instagramHandle ?? undefined,
+    website: doc.websiteDomain ?? undefined,
+    email: doc.email ?? undefined,
+    address: doc.address ?? undefined,
+    facebook: doc.facebookPath || doc.facebook || undefined,
+    suitableCustomerType: isSuitableCustomerType(doc.customerType, doc.type),
+  };
+}
+
 export function scoreLead(input: ScoreInput, weights = DEFAULT_SCORE_WEIGHTS) {
   const score = (input.phone || input.whatsapp ? weights.phoneWhatsapp : 0)
     + (input.instagram ? weights.instagram : 0)

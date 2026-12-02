@@ -1,4 +1,4 @@
-import { assertStatusTransition, duplicateMatch, firstContactCountInVietnamDay, holdExpired, isSuitableCustomerType, normalizeMatchName, scoreLead, shouldAutoLose } from './rules';
+import { assertStatusTransition, duplicateMatch, firstContactCountInVietnamDay, holdExpired, isSuitableCustomerType, normalizeMatchName, scoreInputFromRecord, scoreLead, shouldAutoLose } from './rules';
 
 describe('system record rules', () => {
   it('normalizes names for duplicate comparison', () => {
@@ -50,5 +50,9 @@ describe('system record rules', () => {
     expect(() => assertStatusTransition('new', 'lost', 'sales_lead')).toThrow('Bắt buộc nhập lý do');
     expect(() => assertStatusTransition('lost', 'new', 'sales_lead')).toThrow('Chỉ Admin');
     expect(() => assertStatusTransition('lost', 'new', 'admin')).not.toThrow();
+  });
+  it('does not award the phone weight until a number is normalized to E.164', () => {
+    expect(scoreLead(scoreInputFromRecord({ phoneE164: undefined, instagramHandle: 'salon', websiteDomain: 'salon.vn' }))).toBe(40);
+    expect(scoreLead(scoreInputFromRecord({ phoneE164: '+84901234567', instagramHandle: 'salon', websiteDomain: 'salon.vn' }))).toBe(70);
   });
 });

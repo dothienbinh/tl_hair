@@ -127,6 +127,24 @@ describe('system-of-record migration', () => {
   });
 });
 
+  it('recomputes the potential score when it backfills a missing phoneE164', () => {
+    const plan = planLeadMigration({
+      _id: 'unnormalized',
+      status: 'new',
+      phone: '0901234567',
+      instagramUrl: 'salon.name',
+      website: 'example.com',
+      address: 'Hanoi',
+      email: 'a@b.vn',
+      source: 'manual',
+      score: 40,
+      potentialScore: 40,
+    }, emptySeen());
+    expect(plan.set.phoneE164).toBe('+84901234567');
+    expect(plan.set.potentialScore).toBe(90);
+    expect(plan.set.score).toBe(90);
+  });
+
 describe('lead rules', () => {
   it('follows the six-status flow and permits scoped lead finders to enrich existing leads', () => {
     expect(canTransition('new', 'contacted')).toBe(true);

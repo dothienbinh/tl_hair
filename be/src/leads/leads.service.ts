@@ -21,7 +21,7 @@ import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { hasUsableChannel } from './contact-presence';
 import { firstContactLimit, isFirstContactChannel } from './first-contact';
-import { DEFAULT_DUPLICATE_RULES, DEFAULT_SCORE_WEIGHTS, isSuitableCustomerType, normalizeMatchName, scoreLead, type ScoreInput } from '../system-record/rules';
+import { DEFAULT_DUPLICATE_RULES, DEFAULT_SCORE_WEIGHTS, isSuitableCustomerType, normalizeMatchName, scoreInputFromRecord, scoreLead, type ScoreInput } from '../system-record/rules';
 import { CommercialDocumentRecord } from './schemas/commercial.schema';
 import { CrawlHistory } from './schemas/crawl-history.schema';
 import { CrawlSettings } from './schemas/crawl-settings.schema';
@@ -491,10 +491,11 @@ export class LeadsService {
       const [leadA, leadB] = [id, duplicate._id.toString()].sort();
       await this.duplicateLinkModel.updateOne({ leadA, leadB }, { $set: { leadA, leadB, matchedOn: this.matchesDuplicate(duplicate, incomingIdentity, nameKey, duplicateRules).matchedOn }, $setOnInsert: { createdAt: new Date() } }, { upsert: true }).exec();
     }
-    const score = await this.scorePotential({ phone: lead.phone || contact.phone, whatsapp: lead.whatsapp || contact.whatsapp,
-      instagram: lead.instagramUrl || contact.instagramUrl || contact.instagram, website: lead.website || contact.website,
-      email: lead.email || contact.email, address: lead.address, facebook: lead.facebook,
-      suitableCustomerType: isSuitableCustomerType(lead.customerType, lead.type) });
+    const score = await this.scorePotential(scoreInputFromRecord({
+      phoneE164: identity.phoneE164, whatsappE164: identity.whatsappE164, instagramHandle: identity.instagramHandle,
+      websiteDomain: identity.websiteDomain, email: identity.email ?? lead.email ?? contact.email, address: lead.address,
+      facebookPath: identity.facebookPath, facebook: lead.facebook, customerType: lead.customerType, type: lead.type,
+    }));
     await this.leadModel.updateOne({ _id: lead._id }, { $set: { score, potentialScore: score } }).exec();
     return this.view(id, actor);
   }
@@ -875,7 +876,19 @@ export class LeadsService {
       update.$set.businessName = input.businessName;
       filled.push('name');
     }
-    if (!filled.length) return filled;
+    const phoneChanged = this.phoneIdentityChanged(lead, identity);
+    if (phoneChanged) {
+      const score = await this.scorePotential(scoreInputFromRecord({
+        phoneE164: identity.phoneE164, whatsappE164: identity.whatsappE164, instagramHandle: identity.instagramHandle,
+        websiteDomain: identity.websiteDomain, email: identity.email ?? lead.email, address: (typeof update.$set.address === 'string' ? update.$set.address : lead.address),
+        facebookPath: identity.facebookPath, facebook: lead.facebook,
+        customerType: (update.$set.customerType as string | undefined) ?? lead.customerType,
+        type: (update.$set.type as string | undefined) ?? lead.type,
+      }));
+      update.$set.score = score;
+      update.$set.potentialScore = score;
+    }
+    if (!filled.length && !phoneChanged) return filled;
     await this.leadModel.updateOne({ _id: lead._id }, this.compactUpdate(update)).exec();
     return filled;
   }
@@ -1025,6 +1038,11 @@ export class LeadsService {
     compare('placeId', lead.placeId, identity.placeId);
     compare('domain', lead.websiteDomain, identity.websiteDomain);
     return { duplicate: matched.length >= Math.max(2, rules.minimumMatches) && matched.length > comparable.length / 2, matchedOn: matched, comparableCount: comparable.length };
+  }
+
+  private phoneIdentityChanged(lead: LeadDocument, identity: LeadIdentity) {
+    return (identity.phoneE164 ?? undefined) !== (lead.phoneE164 ?? undefined)
+      || (identity.whatsappE164 ?? undefined) !== (lead.whatsappE164 ?? undefined);
   }
 
   private async scorePotential(input: ScoreInput) {
