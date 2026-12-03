@@ -6,7 +6,7 @@ import { ApiError, createApiKey, createUser, getApiKeys, getUsers, resetUserPass
 import { scopeLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
-import { LoadingPanel } from './ui';
+import { LoadingPanel, Pagination, useListPagination } from './ui';
 
 const ROLES = [
   { id: 'admin', label: 'Quản trị' },
@@ -42,6 +42,8 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
   const [role, setRole] = useState('lead_finder');
   const [scopes, setScopes] = useState<string[]>(ROLE_SCOPES.lead_finder);
   const [loading, setLoading] = useState(true);
+  const usersPagination = useListPagination(users);
+  const keysPagination = useListPagination(keys);
 
   const load = useCallback(async () => {
     const [nextUsers, nextKeys] = await Promise.all([getUsers(), getApiKeys()]);
@@ -143,7 +145,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
           <table className="table table--plain">
             <thead><tr><th>Tên</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th /></tr></thead>
             <tbody>
-              {users.map((user) => (
+              {usersPagination.pageItems.map((user) => (
                 <tr key={user._id}>
                   <td>{user.name}</td>
                   <td>{user.email}</td>
@@ -163,6 +165,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
             </tbody>
           </table>
         </div>
+        <Pagination page={usersPagination.currentPage} pageSize={usersPagination.pageSize} total={users.length} onPageChange={usersPagination.setPage} onPageSizeChange={usersPagination.setPageSize} />
       </section>
       <section className="card">
         <div className="card__header">
@@ -174,7 +177,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
           <table className="table table--plain">
             <thead><tr><th>Tên</th><th>Tiền tố</th><th>Vai trò</th><th>Quyền</th><th /></tr></thead>
             <tbody>
-              {keys.map((key) => (
+              {keysPagination.pageItems.map((key) => (
                 <tr key={key.id}>
                   <td>{key.name}{key.revokedAt ? ' · đã thu hồi' : ''}</td>
                   <td><code>{key.prefix}</code></td>
@@ -186,6 +189,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
             </tbody>
           </table>
         </div>
+        <Pagination page={keysPagination.currentPage} pageSize={keysPagination.pageSize} total={keys.length} onPageChange={keysPagination.setPage} onPageSizeChange={keysPagination.setPageSize} />
       </section>
       </>}
       {inviteOpen && (

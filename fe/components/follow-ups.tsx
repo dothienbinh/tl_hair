@@ -3,9 +3,10 @@
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { getFollowUpsDue, getLeads, type Lead } from '../lib/api';
+import { getAllLeads, getFollowUpsDue, type Lead } from '../lib/api';
 import { initials, isOpenLead, relativeFollowUp, statusLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
+import { Pagination, useListPagination } from './ui';
 
 export function FollowUps() {
   const [overdue, setOverdue] = useState<Lead[]>([]);
@@ -14,7 +15,7 @@ export function FollowUps() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    Promise.all([getFollowUpsDue(), getLeads()]).then(([due, leads]) => {
+    Promise.all([getFollowUpsDue(), getAllLeads()]).then(([due, leads]) => {
       setOverdue(due.overdue);
       setToday(due.today);
       const dueIds = new Set([...due.overdue, ...due.today].map((lead) => lead._id));
@@ -37,12 +38,14 @@ export function FollowUps() {
 }
 
 function Group({ title, leads, empty }: { title: string; leads: Lead[]; empty: string }) {
+  const pagination = useListPagination(leads);
   return (
     <section className="card">
       <div className="card__header"><h2 className="card__title">{title}</h2>{leads.length > 0 && <span className="muted text-sm">{leads.length}</span>}</div>
       {leads.length ? (
+        <>
         <ul className="list">
-          {leads.map((lead) => {
+          {pagination.pageItems.map((lead) => {
             const due = relativeFollowUp(lead.nextFollowUpAt);
             const place = [lead.city, lead.country].filter(Boolean).join(', ');
             return (
@@ -61,6 +64,8 @@ function Group({ title, leads, empty }: { title: string; leads: Lead[]; empty: s
             );
           })}
         </ul>
+        <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={leads.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+        </>
       ) : <p className="card__body muted">{empty}</p>}
     </section>
   );

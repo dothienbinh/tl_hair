@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getAssets, getContent, runAction, type ContentItem, type StoredAsset } from '../lib/api';
 import { formatDate } from '../lib/presentation';
 import { AppShell } from './app-shell';
-import { EmptyState, Pagination, SectionTitle, StatusBadge, Toast } from './ui';
+import { EmptyState, Pagination, SectionTitle, StatusBadge, Toast, useListPagination } from './ui';
 
 export function ContentHub() {
   const [posts, setPosts] = useState<ContentItem[]>([]); const [reels, setReels] = useState<ContentItem[]>([]); const [isDemo, setIsDemo] = useState(false); const [notice, setNotice] = useState(''); const [demoNoticeDismissed, setDemoNoticeDismissed] = useState(false); const [busy, setBusy] = useState<string | null>(null);
@@ -276,11 +276,8 @@ function ContentColumn({ title, hint, items, type, busy, action, onDelete, onPre
   onDelete: (item: ContentItem, type: 'post' | 'reel') => void;
   onPreview: (src: string, kind: 'image' | 'video', title: string) => void;
 }) {
-  const [page, setPage] = useState(1);
-  const pageSize = 30;
-  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const pageItems = items.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pagination = useListPagination(items);
+  const { currentPage, pageSize, pageItems, setPage } = pagination;
   const deletableStatuses = type === 'post'
     ? ['draft', 'pending_review', 'failed']
     : ['draft', 'pending_review', 'rendered', 'failed'];
@@ -310,7 +307,7 @@ function ContentColumn({ title, hint, items, type, busy, action, onDelete, onPre
           </div>
         </article>)}
       </div>
-      <Pagination page={currentPage} pageSize={pageSize} total={items.length} onPageChange={setPage} />
+      <Pagination page={currentPage} pageSize={pageSize} total={items.length} onPageChange={setPage} onPageSizeChange={pagination.setPageSize} />
     </> : <EmptyState title={`Chưa có ${title}`} body="Tạo nội dung mới để bắt đầu quy trình duyệt." />}
   </section>;
 }

@@ -51,8 +51,8 @@ export class LeadsController {
   @Get('crawl-history')
   @Roles('admin', 'sales_lead', 'viewer')
   @Scopes('leads:read')
-  getCrawlHistory(@Query('limit') limit?: string) {
-    return this.leads.getCrawlHistory(limit === undefined ? 50 : Number(limit));
+  getCrawlHistory(@Query('limit') limit?: string, @Query('skip') skip?: string) {
+    return this.leads.getCrawlHistory(limit === undefined ? 50 : Number(limit), skip === undefined ? 0 : Number(skip));
   }
 
   @Get('check')
@@ -79,8 +79,8 @@ export class LeadsController {
   @Get('missing-contact')
   @Roles('admin', 'sales_lead', 'lead_finder')
   @Scopes('leads:read')
-  missingContact(@Query('missing') missing: string | undefined, @CurrentActor() actor: Actor) {
-    return this.leads.missingContact(actor, missing ?? 'any');
+  missingContact(@Query('missing') missing: string | undefined, @Query('limit') limit: string | undefined, @Query('skip') skip: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.missingContact(actor, missing ?? 'any', limit === undefined ? 200 : Number(limit), skip === undefined ? 0 : Number(skip));
   }
 
   @Get('first-contact-limits')
@@ -221,6 +221,13 @@ export class LeadsController {
   @Scopes('leads:enrich')
   updateContact(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
     return this.leads.enrich(id, body, actor);
+  }
+
+  @Patch(':id/contact-details')
+  @Roles('admin')
+  @Scopes('leads:enrich')
+  updateContactDetails(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.updateContactDetails(id, body, actor);
   }
 
   @Patch(':id/enrich')

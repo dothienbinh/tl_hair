@@ -61,9 +61,10 @@ export class SystemRecordService {
     return { id: run._id.toString(), received: run.received, added, duplicates, errors };
   }
 
-  listCrawls(limit = 50) {
+  listCrawls(limit = 50, skip = 0) {
     const safe = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 50;
-    return this.runs.find().sort({ createdAt: -1 }).limit(safe).select('-rawFile').lean().exec();
+    const offset = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
+    return this.runs.find().sort({ createdAt: -1 }).skip(offset).limit(safe).select('-rawFile').lean().exec();
   }
 
   async raw(id: string) {

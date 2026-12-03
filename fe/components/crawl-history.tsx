@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getCrawlHistory, type CrawlHistory } from '../lib/api';
 import { formatDate, formatNumber, statusLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
+import { Pagination, useListPagination } from './ui';
 
 export function CrawlHistoryBoard() {
   const [history, setHistory] = useState<CrawlHistory[]>([]);
   const [isDemo, setIsDemo] = useState(false);
   const [error, setError] = useState('');
+  const pagination = useListPagination(history);
   const load = useCallback(async () => {
     try {
       const result = await getCrawlHistory();
@@ -43,7 +45,7 @@ export function CrawlHistoryBoard() {
       </section>
       <section className="card">
         {history.length ? <div className="table-wrap"><table className="table table--plain"><thead><tr><th>Thời gian</th><th>Từ khóa</th><th>Trạng thái</th><th>Kết quả</th><th>Khách mới</th><th>Đã có</th></tr></thead><tbody>
-          {history.map((item) => <tr key={item._id}>
+          {pagination.pageItems.map((item) => <tr key={item._id}>
             <td>{formatDate(item.startedAt)}</td>
             <td className="cell-wrap">{item.searchStringsArray.length ? item.searchStringsArray.join(' · ') : 'Từ khóa mặc định'}</td>
             <td><span className={`badge badge--${item.status}`}>{statusLabel(item.status)}</span></td>
@@ -51,7 +53,7 @@ export function CrawlHistoryBoard() {
             <td>{formatNumber(item.newLeads)}</td>
             <td>{formatNumber(item.existingLeads)}</td>
           </tr>)}
-        </tbody></table></div> : <p className="card__body muted">Chưa có lần thu thập nào.</p>}
+        </tbody></table><Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={history.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} /></div> : <p className="card__body muted">Chưa có lần thu thập nào.</p>}
       </section>
     </div>
   </AppShell>;

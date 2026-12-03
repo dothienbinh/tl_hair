@@ -262,9 +262,10 @@ export class LeadsService implements OnModuleInit {
     }
   }
 
-  async getCrawlHistory(limit = 50) {
+  async getCrawlHistory(limit = 50, skip = 0) {
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 50;
-    return this.crawlHistoryModel.find().sort({ startedAt: -1 }).limit(safeLimit).exec();
+    const safeSkip = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
+    return this.crawlHistoryModel.find().sort({ startedAt: -1 }).skip(safeSkip).limit(safeLimit).exec();
   }
 
   async getCrawlSettings() {
@@ -418,7 +419,7 @@ export class LeadsService implements OnModuleInit {
     };
   }
 
-  async missingContact(actor: Actor, missing = 'any') {
+  async missingContact(actor: Actor, missing = 'any', limit = 200, skip = 0) {
     if (!['any', 'whatsapp', 'instagram'].includes(missing)) {
       throw new BadRequestException('missing must be any, whatsapp, or instagram');
     }
@@ -428,7 +429,9 @@ export class LeadsService implements OnModuleInit {
       : missing === 'instagram'
         ? { $and: [blank('instagramUrl'), blank('instagramHandle')] }
         : { $and: [blank('whatsapp'), blank('whatsappE164'), blank('phoneE164'), blank('instagramUrl'), blank('instagramHandle'), blank('website')] };
-    const leads = await this.leadModel.find(query).sort({ businessName: 1 }).limit(200).lean().exec();
+    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 200;
+    const safeSkip = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
+    const leads = await this.leadModel.find(query).sort({ businessName: 1 }).skip(safeSkip).limit(safeLimit).lean().exec();
     return leads.map((lead) => ({
       ...this.present(lead, actor),
       missingWhatsapp: !lead.whatsapp?.trim() && !lead.whatsappE164?.trim(),
@@ -538,6 +541,22 @@ export class LeadsService implements OnModuleInit {
     await this.leadModel.updateOne({ _id: lead._id }, { $set: { score, potentialScore: score } }).exec();
     const result = await this.view(id, actor);
     return { ...result, warnings: identity.phoneNeedsReview ? ['SĐT cần kiểm tra'] : [] };
+  }
+
+  async updateContactDetails(id: string, contact: UpdateLeadContactDto, actor: Actor) {
+    if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được chỉnh sửa thông tin liên hệ');
+    const lead = await this.findOne(id);
+    const fields = ['phone', 'whatsapp', 'instagramUrl', 'website', 'email', 'facebook', 'address', 'street'] as const;
+    for (const field of fields) {
+      const value = contact[field];
+      if (value === undefined) continue;
+      const normalized = value.trim();
+      (lead as unknown as Record<string, unknown>)[field] = normalized || undefined;
+    }
+    if (contact.phone !== undefined) lead.phoneNeedsReview = false;
+    await lead.save();
+    await this.audit.record({ action: 'lead.contact.update', actor, targetType: 'lead', targetId: id });
+    return this.presentWithDuplicates(lead, actor);
   }
 
   private async findByPlaceId(placeId: string) {

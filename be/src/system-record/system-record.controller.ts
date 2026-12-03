@@ -73,8 +73,8 @@ export class SystemRecordController {
   @Get('crawl-runs')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  listCrawls(@Query('limit') limit?: string) {
-    return this.records.listCrawls(limit ? Number(limit) : 50);
+  listCrawls(@Query('limit') limit?: string, @Query('skip') skip?: string) {
+    return this.records.listCrawls(limit ? Number(limit) : 50, skip ? Number(skip) : 0);
   }
 
   @Get('crawl-runs/:id/raw')

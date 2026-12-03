@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ApiError,
   claimLead,
@@ -15,6 +15,7 @@ import {
   createUser,
   getApiKeys,
   getAssets,
+  getAllLeads,
   getCrawlDuplicates,
   getCrawlRaw,
   getCrawlRecords,
@@ -28,6 +29,7 @@ import {
   getStatusHistory,
   getSystemNotes,
   getSystemSettings,
+  updateLeadContactDetails,
   getUsers,
   logLeadMessage,
   markAssetPosted,
@@ -62,6 +64,8 @@ import { LostReasonDialog } from "./lost-reason-dialog";
 import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
 import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
 import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
+
+import { Pagination, useListPagination } from "./ui";
 
 const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost"];
 const SALES_TRANSITIONS: Record<string, string[]> = {
@@ -249,7 +253,6 @@ export function SystemLeads() {
   const [duplicateOnly, setDuplicateOnly] = useState(searchParams.get("duplicate") === "1");
   const [sort, setSort] = useState(searchParams.get("sort") ?? "score");
   const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
-  const [hasMore, setHasMore] = useState((readCache<{ leads: Lead[] }>("leads")?.value?.leads.length ?? 0) === 100);
   const [error, setError] = useState("");
   const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(() => readCache<{ leads: Lead[]; counter: { channels: Array<{ used: number; limit: number }> } }>("leads")?.value?.counter.channels[0]);
   const restoredScrollKey = useRef<string | null>(null);
@@ -262,10 +265,9 @@ export function SystemLeads() {
     router.replace(nextUrl, { scroll: false });
   };
   const load = () =>
-    cachedRequest("leads", () => Promise.all([getLeads(false, { status: status === "all" ? undefined : status }), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
+    cachedRequest("leads", () => Promise.all([getAllLeads(false, { status: status === "all" ? undefined : status }), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
       onValue: ({ leads: rows, counter }) => {
         setLeads(rows);
-        setHasMore(rows.length === 100);
         setLoaded(true);
         const first = counter.channels[0];
         if (first) setLimits({ used: first.used, limit: first.limit });
@@ -360,6 +362,8 @@ export function SystemLeads() {
           .includes(query.toLowerCase()),
     )
     .sort((a, b) => status === "new" ? compareNewQueue(a, b) : sort === "name" ? new Intl.Collator("vi").compare(a.businessName, b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : scoreValue(b) - scoreValue(a));
+  const pagination = useListPagination(filtered);
+  useEffect(() => { pagination.setPage(1); }, [filterUrl]);
   const canClaim = session?.role === "admin" || session?.role === "sales_lead";
   async function claim(lead: Lead) {
     try {
@@ -374,15 +378,6 @@ export function SystemLeads() {
           : "Không thể nhận khách này. Vui lòng tải lại để kiểm tra quyền giữ.",
       );
     }
-  }
-  async function loadMore() {
-    try {
-      const next = await getLeads(false, { skip: leads.length, status: status === "all" ? undefined : status });
-      const combined = [...leads, ...next.data];
-      setLeads(combined);
-      writeCache("leads", { leads: combined, counter: { channels: limits ? [limits] : [] } });
-      setHasMore(next.data.length === 100);
-    } catch { setError("Không tải thêm được khách hàng."); }
   }
   return (
     <AppShell
@@ -447,7 +442,7 @@ export function SystemLeads() {
             </thead>
             <tbody>
               {!loaded && Array.from({ length: 6 }, (_, index) => <tr key={`loading-${index}`} className="skeleton-row">{[35,14,7,8,12,12,12].map((width, cell) => <td key={cell}><span className="skeleton skeleton--line" style={{ width: `${Math.max(width * 1.5, 52)}px` }} /></td>)}</tr>)}
-              {filtered.map((lead) => (
+              {pagination.pageItems.map((lead) => (
                 <tr key={lead._id}>
                   <td>
                     <Link
@@ -523,7 +518,7 @@ export function SystemLeads() {
             <p className="screen-card subtle">Không có khách phù hợp bộ lọc.</p>
           )}
         </div>
-        {loaded && hasMore && <button className="outline-button" type="button" onClick={() => void loadMore()}>Tải thêm khách hàng</button>}
+        {filtered.length > 0 && <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={filtered.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />}
       </div>
     </AppShell>
   );
@@ -563,6 +558,9 @@ export function SystemLeadDetail() {
   >("instagram");
   const [entryText, setEntryText] = useState("");
   const [limits, setLimits] = useState<{ used: number; limit: number }>();
+  const [contactEditorOpen, setContactEditorOpen] = useState(false);
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactDraft, setContactDraft] = useState({ phone: "", whatsapp: "", instagramUrl: "", email: "", website: "", facebook: "", address: "", street: "" });
   const load = () =>
     cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id)])
       .then(([l, m, h, counter, settings, orderRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows })), {
@@ -598,6 +596,21 @@ export function SystemLeadDetail() {
       await load();
     } catch {
       setError("Không thể cập nhật trạng thái.");
+    }
+  }
+  async function saveContactDetails(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setContactSaving(true);
+    try {
+      const updated = await updateLeadContactDetails(id, contactDraft);
+      setLead(updated);
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach");
+      setContactEditorOpen(false);
+      setError("");
+    } catch {
+      setError("Không lưu được thông tin liên hệ.");
+    } finally {
+      setContactSaving(false);
     }
   }
   async function saveLost(reason: string, note?: string) {
@@ -702,7 +715,14 @@ export function SystemLeadDetail() {
         </section>
         <div className="screen-grid cols-2">
           <section className="screen-card">
-            <h2>Liên hệ</h2>
+            <div className="contact-section-heading">
+              <h2>Liên hệ</h2>
+              {admin && !contactEditorOpen && <button className="outline-button" type="button" onClick={() => { setContactDraft({ phone: lead.phone ?? "", whatsapp: lead.whatsapp ?? "", instagramUrl: lead.instagramUrl ?? lead.instagramHandle ?? "", email: lead.email ?? "", website: lead.website ?? "", facebook: lead.facebook ?? "", address: lead.address ?? "", street: lead.street ?? "" }); setContactEditorOpen(true); }}>Chỉnh sửa</button>}
+            </div>
+            {contactEditorOpen && admin && <form className="lead-contact-edit" onSubmit={(event) => void saveContactDetails(event)}>
+              {([["phone", "Số điện thoại"], ["whatsapp", "WhatsApp"], ["instagramUrl", "Instagram"], ["email", "Email"], ["website", "Website"], ["facebook", "Facebook"], ["address", "Địa chỉ"], ["street", "Đường"]] as const).map(([key, label]) => <label key={key}><span>{label}</span><input value={contactDraft[key]} onChange={(event) => setContactDraft((draft) => ({ ...draft, [key]: event.target.value }))} /></label>)}
+              <div className="contact-edit-actions"><button className="primary-button" type="submit" disabled={contactSaving}>{contactSaving ? "Đang lưu…" : "Lưu thay đổi"}</button><button className="outline-button" type="button" disabled={contactSaving} onClick={() => setContactEditorOpen(false)}>Hủy</button></div>
+            </form>}
             <Contact
               label="Instagram"
               value={lead.instagramUrl || lead.instagramHandle}
@@ -930,12 +950,12 @@ export function SystemOutreach() {
   const [loaded, setLoaded] = useState(Boolean(outreachCache));
   const load = () =>
     cachedRequest("outreach", () => Promise.all([
-      getLeads(), getLeads(false, { status: "new" }),
+      getAllLeads(),
       import("../lib/api").then((a) => a.getFollowUpsDue()),
       getMessageTemplates(),
       getFirstContactLimits(),
       import("../lib/api").then((a) => a.getLeadCounts()),
-    ]).then(([l, newQueue, d, t, k, counts]) => ({ leads: [...l.data, ...newQueue.data], due: [...d.overdue, ...d.today], templates: t, limits: k.channels[0], counts })), {
+    ]).then(([l, d, t, k, counts]) => ({ leads: l.data, due: [...d.overdue, ...d.today], templates: t, limits: k.channels[0], counts })), {
       onValue: ({ leads: leadRows, due: dueRows, templates: templateRows, limits: x, counts }) => {
         setLeads(leadRows);
         setDue(dueRows);
@@ -1087,6 +1107,7 @@ function TaskGroup({
   newLeadQueue?: boolean;
   loaded?: boolean;
 }) {
+  const pagination = useListPagination(rows);
   return (
     <section className="screen-card task-group">
       <h2>{title}</h2>
@@ -1095,7 +1116,7 @@ function TaskGroup({
       {loaded && rows.length === 0 && (
         <p className="subtle">Chưa có khách trong nhóm này.</p>
       )}
-      {rows.map((lead) => {
+      {pagination.pageItems.map((lead) => {
         const ownedByAnother = Boolean((lead.ownerId && lead.ownerId !== currentUserId) || (lead.holdBy && lead.holdBy !== currentUserId));
         const actionsDisabled = readOnly || ownedByAnother;
         return (
@@ -1168,6 +1189,7 @@ function TaskGroup({
         </div>
         );
       })}
+      <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={rows.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
     </section>
   );
 }
@@ -1186,6 +1208,8 @@ export function SystemCrawlHistory() {
     }>
   >([]);
   const [error, setError] = useState("");
+  const pagination = useListPagination(runs);
+  const duplicatePagination = useListPagination(dups);
   useEffect(() => {
     void getCrawlRecords()
       .then((rows) => { setRuns(rows); setLoaded(true); })
@@ -1248,7 +1272,7 @@ export function SystemCrawlHistory() {
             </thead>
             <tbody>
               {!loaded && Array.from({ length: 5 }, (_, index) => <tr key={`crawl-loading-${index}`} className="skeleton-row">{[7,15,8,8,8,8,12].map((width, cell) => <td key={cell}><span className="skeleton skeleton--line" style={{ width: `${width * 5}px` }} /></td>)}</tr>)}
-              {runs.map((run) => (
+              {pagination.pageItems.map((run) => (
                 <tr key={run._id}>
                   <td>{dateText(run.createdAt)}</td>
                   <td>
@@ -1280,6 +1304,7 @@ export function SystemCrawlHistory() {
             <p className="screen-card subtle">Chưa có lượt crawl.</p>
           )}
         </div>
+        <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={runs.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
         {selected && (
           <div
             className="modal-backdrop"
@@ -1300,7 +1325,7 @@ export function SystemCrawlHistory() {
                   Đóng
                 </button>
               </div>
-              {dups.map((d, i) => (
+              {duplicatePagination.pageItems.map((d, i) => (
                 <div className="history-row" key={`${d.leadId}-${i}`}>
                   <div>
                     <strong>
@@ -1326,6 +1351,7 @@ export function SystemCrawlHistory() {
               {dups.length === 0 && (
                 <p className="subtle">Không có bản ghi trùng.</p>
               )}
+              <Pagination page={duplicatePagination.currentPage} pageSize={duplicatePagination.pageSize} total={dups.length} onPageChange={duplicatePagination.setPage} onPageSizeChange={duplicatePagination.setPageSize} />
             </section>
           </div>
         )}
@@ -1371,6 +1397,8 @@ export function SystemAssets() {
     }
   }
   const admin = session?.role === "admin";
+  const visibleAssets = assets.filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach");
+  const pagination = useListPagination(visibleAssets);
   return (
     <AppShell title="Khu lưu trữ">
       <div className="page-body">
@@ -1398,22 +1426,20 @@ export function SystemAssets() {
         <div className="tabs">
           <button
             className={tab === "social" ? "is-active" : ""}
-            onClick={() => setTab("social")}
+            onClick={() => { setTab("social"); pagination.setPage(1); }}
           >
             Đăng mạng xã hội
           </button>
           <button
             className={tab === "customer" ? "is-active" : ""}
-            onClick={() => setTab("customer")}
+            onClick={() => { setTab("customer"); pagination.setPage(1); }}
           >
             Gửi khách
           </button>
         </div>
         <div className="media-square-grid">
           {!loaded && Array.from({ length: 6 }, (_, index) => <div key={`media-loading-${index}`} className="skeleton media-square" />)}
-          {assets
-            .filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach")
-            .map((a) => (
+          {pagination.pageItems.map((a) => (
               <article className="media-card" key={a.filename}>
                 <div className="media-square" onClick={() => setLightbox(a)}>
                   {a.kind === "image" ? (
@@ -1449,6 +1475,7 @@ export function SystemAssets() {
               </article>
             ))}
         </div>
+        <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={visibleAssets.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
         {loaded && assets.filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach").length === 0 && (
           <section className="screen-card subtle">
             {tab === "social" ? "Thư viện chưa có media." : "Chưa có media trong thư viện Gửi khách."}
@@ -2141,8 +2168,11 @@ function CatalogSettings({
     { key: "lostReasons", title: "Lý do Không thành", defaults: ["Không phản hồi", "Không có nhu cầu", "Giá không phù hợp", "Đã có nhà cung cấp", "Sai đối tượng", "Khác"] },
     { key: "dncReasons", title: "Lý do Không liên hệ", defaults: ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"] },
   ];
-  return <section className="screen-card">
-    <h2>Danh mục dùng trong quy trình</h2>
+  return <section className="screen-card catalog-settings">
+    <div className="catalog-settings__intro">
+      <h2>Danh mục dùng trong quy trình</h2>
+      <p>Quản lý các lựa chọn dùng trong hồ sơ khách hàng và quy trình chăm sóc. Mỗi dòng là một mục riêng.</p>
+    </div>
     <div className="catalog-editors">
       {catalogs.map(({ key, title, defaults }) => <CatalogEditor key={key} settingKey={key} title={title} initial={(settings[key]?.items as string[] | undefined) ?? defaults} onSave={onSave} />)}
     </div>
@@ -2163,9 +2193,9 @@ function CatalogEditor({
   const [text, setText] = useState(initial.join("\n"));
   useEffect(() => setText(initial.join("\n")), [initial]);
   return <label className="catalog-editor">
-    <span>{title}</span>
-    <textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} aria-label={title} />
-    <small>Mỗi mục trên một dòng.</small>
+    <span className="catalog-editor__title">{title}</span>
+    <textarea rows={7} value={text} onChange={(event) => setText(event.target.value)} aria-label={title} />
+    <small>Mỗi mục trên một dòng. Các mục trùng sẽ được gộp khi lưu.</small>
     <button type="button" className="outline-button" onClick={() => void onSave(settingKey, { items: [...new Set(text.split("\n").map((item) => item.trim()).filter(Boolean))] })}>Lưu danh mục</button>
   </label>;
 }

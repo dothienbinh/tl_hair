@@ -1,17 +1,17 @@
 'use client';
 
-import { ChevronLeft, ChevronRight, Globe, Mail, MessageCircle, Phone, Plus, RefreshCw, Search, Upload } from 'lucide-react';
+import { Globe, Mail, MessageCircle, Phone, Plus, RefreshCw, Search, Upload } from 'lucide-react';
 import { IgIcon } from './ig-icon';
 import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ApiError, createLead, getLeads, updateLeadStatus, type Lead } from '../lib/api';
+import { ApiError, createLead, getAllLeads, updateLeadStatus, type Lead } from '../lib/api';
 import { lacksUsableContact } from '../lib/channels';
 import { LEAD_STATUSES, countryName, isOpenLead, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { ImportHistory } from './import-history';
 import { LeadDrawer, SourceText, contactLinks } from './lead-drawer';
-import { LoadingPanel, Toast } from './ui';
+import { LoadingPanel, Pagination, Toast, useListPagination } from './ui';
 import { LostReasonDialog } from './lost-reason-dialog';
 
 type Chip = 'all' | 'due' | 'missing';
@@ -45,12 +45,10 @@ export function LeadsBoard() {
   const [creating, setCreating] = useState(false);
   const [bulk, setBulk] = useState<'status' | null>(null);
   const [lostDialogOpen, setLostDialogOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const pageSize = 20;
 
   const load = useCallback(async () => {
     try {
-      const result = await getLeads(phoneReview);
+      const result = await getAllLeads(phoneReview);
       setLeads(result.data);
       setError('');
     } catch (cause) {
@@ -93,13 +91,10 @@ export function LeadsBoard() {
     return true;
   }), [narrowed, chip]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const pageLeads = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pagination = useListPagination(filtered);
+  const { currentPage, pageSize, pageItems: pageLeads, setPage } = pagination;
   const pageIds = pageLeads.map((lead) => lead._id);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
-  const firstItem = filtered.length ? (currentPage - 1) * pageSize + 1 : 0;
-  const lastItem = Math.min(currentPage * pageSize, filtered.length);
 
   function remember(nextChip: Chip, nextTab: string) {
     const url = new URL(window.location.href);
@@ -258,16 +253,7 @@ export function LeadsBoard() {
                 </table>
               </div>
             ) : <p className="empty">Không có khách nào khớp bộ lọc.</p>}
-            {filtered.length > 0 && (
-              <div className="table-footer">
-                <span>Hiển thị {firstItem}–{lastItem} trên {filtered.length} khách</span>
-                <div className="pagination">
-                  <button className="page-btn" type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={16} /></button>
-                  <button className="page-btn is-active" type="button">{currentPage}</button>
-                  <button className="page-btn" type="button" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRight size={16} /></button>
-                </div>
-              </div>
-            )}
+            {filtered.length > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} onPageSizeChange={pagination.setPageSize} />}
           </section>
         )}
         {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={(reason, note) => applyStatusConfirmed('lost', reason, note)} />}

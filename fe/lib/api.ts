@@ -288,11 +288,22 @@ function parseError(body: string, status: number) {
 }
 
 export async function getLeads(phoneReview = false, options: { skip?: number; limit?: number; status?: string } = {}): Promise<ApiResult<Lead[]>> {
-  const params = new URLSearchParams({ limit: String(options.limit ?? 100) });
+  const params = new URLSearchParams({ limit: String(options.limit ?? 200) });
   if (options.skip) params.set('skip', String(options.skip));
   if (phoneReview) params.set('phoneReview', '1');
   if (options.status) params.set('status', options.status);
   return { data: await request<Lead[]>(`/leads?${params}`), isDemo: false };
+}
+
+export async function getAllLeads(phoneReview = false, options: { status?: string } = {}): Promise<ApiResult<Lead[]>> {
+  const data: Lead[] = [];
+  const limit = 200;
+  for (let skip = 0; ; skip += limit) {
+    const page = await getLeads(phoneReview, { ...options, skip, limit });
+    data.push(...page.data);
+    if (page.data.length < limit) break;
+  }
+  return { data, isDemo: false };
 }
 
 export function getLeadCounts(): Promise<{ statuses: Record<string, number>; total: number; held: number; replied: number }> {
@@ -320,8 +331,15 @@ export async function getLead(id: string): Promise<ApiResult<Lead>> {
 }
 
 export async function getCrawlHistory(): Promise<ApiResult<CrawlHistory[]>> {
+  const data: CrawlHistory[] = [];
+  const limit = 200;
+  for (let skip = 0; ; skip += limit) {
+    const page = await request<CrawlHistory[]>(`/leads/crawl-history?limit=${limit}&skip=${skip}`);
+    data.push(...page);
+    if (page.length < limit) break;
+  }
   return {
-    data: await request<CrawlHistory[]>("/leads/crawl-history?limit=100"),
+    data,
     isDemo: false,
   };
 }
@@ -369,8 +387,16 @@ export const updateMessageTemplate = (
     method: "PATCH",
     body: JSON.stringify(body),
   });
-export const getCrawlRecords = (limit = 100) =>
-  request<CrawlRecord[]>(`/api/crawl-runs?limit=${limit}`);
+export async function getCrawlRecords(limit = 200) {
+  const size = Math.min(Math.max(Math.floor(limit) || 200, 1), 200);
+  const records: CrawlRecord[] = [];
+  for (let skip = 0; ; skip += size) {
+    const page = await request<CrawlRecord[]>(`/api/crawl-runs?limit=${size}&skip=${skip}`);
+    records.push(...page);
+    if (page.length < size) break;
+  }
+  return records;
+}
 export const getCrawlDuplicates = (id: string) =>
   request<
     Array<{
@@ -458,6 +484,13 @@ export async function updateLeadContact(
     "PATCH",
     contact,
   );
+}
+
+export async function updateLeadContactDetails(
+  id: string,
+  contact: { phone: string; whatsapp: string; instagramUrl: string; email: string; website: string; facebook: string; address: string; street: string },
+): Promise<Lead> {
+  return runAction<Lead>(`/leads/${encodeURIComponent(id)}/contact-details`, "PATCH", contact);
 }
 
 export function getApiUrl() {
@@ -661,14 +694,27 @@ export type ImportResultRow = {
   enriched?: string[];
 };
 
-export function getImports() {
-  return request<ImportSummary[]>("/imports?limit=100");
+export async function getImports() {
+  const rows: ImportSummary[] = [];
+  const limit = 200;
+  for (let skip = 0; ; skip += limit) {
+    const page = await request<ImportSummary[]>(`/imports?limit=${limit}&skip=${skip}`);
+    rows.push(...page);
+    if (page.length < limit) break;
+  }
+  return rows;
 }
 
-export function getImport(id: string) {
-  return request<ImportSummary & { results: ImportResultRow[] }>(
-    `/imports/${encodeURIComponent(id)}?limit=1000`,
-  );
+export async function getImport(id: string) {
+  const limit = 200;
+  const first = await request<ImportSummary & { results: ImportResultRow[]; offset?: number }>(`/imports/${encodeURIComponent(id)}?offset=0&limit=${limit}`);
+  const results = [...first.results];
+  for (let offset = limit; first.results.length === limit; offset += limit) {
+    const page = await request<{ results: ImportResultRow[] }>(`/imports/${encodeURIComponent(id)}?offset=${offset}&limit=${limit}`);
+    results.push(...page.results);
+    if (page.results.length < limit) break;
+  }
+  return { ...first, results };
 }
 
 export function getImportRaw(id: string) {
@@ -686,10 +732,15 @@ export function getFollowUpsDue() {
   return request<{ today: Lead[]; overdue: Lead[] }>("/leads/follow-ups/due");
 }
 
-export function getMissingContacts() {
-  return request<
-    Array<Lead & { missingWhatsapp: boolean; missingInstagram: boolean }>
-  >("/leads/missing-contact");
+export async function getMissingContacts() {
+  const rows: Array<Lead & { missingWhatsapp: boolean; missingInstagram: boolean }> = [];
+  const limit = 200;
+  for (let skip = 0; ; skip += limit) {
+    const page = await request<Array<Lead & { missingWhatsapp: boolean; missingInstagram: boolean }>>(`/leads/missing-contact?limit=${limit}&skip=${skip}`);
+    rows.push(...page);
+    if (page.length < limit) break;
+  }
+  return rows;
 }
 
 export type LeadMessage = {

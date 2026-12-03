@@ -83,9 +83,10 @@ export class ImportsService {
     return this.process(run, raw, actor, 'import.reprocess');
   }
 
-  async list(limit?: string) {
+  async list(limit?: string, offset?: string) {
     const size = this.limit(limit, 50, 200);
-    const runs = await this.runs.find().sort({ createdAt: -1 }).limit(size).lean().exec();
+    const skip = Math.max(Math.floor(Number(offset) || 0), 0);
+    const runs = await this.runs.find().sort({ createdAt: -1 }).skip(skip).limit(size).lean().exec();
     return runs.map((run) => this.summary(run));
   }
 

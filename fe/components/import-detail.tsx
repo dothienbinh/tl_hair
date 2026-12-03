@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { getImport, getImportRaw, reprocessImport, type ImportResultRow, type ImportSummary } from '../lib/api';
 import { formatDay, sourceLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
+import { Pagination, useListPagination } from './ui';
 
 const outcomeLabel: Record<string, string> = {
   added: 'Thêm',
@@ -18,6 +19,8 @@ export function ImportDetail({ id }: { id: string }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const resultRows = item?.results ?? [];
+  const pagination = useListPagination(resultRows);
 
   function load() {
     return getImport(id).then(setItem).catch(() => setError('Không tìm thấy lần nhập này.'));
@@ -96,7 +99,7 @@ export function ImportDetail({ id }: { id: string }) {
                 <table className="table table--plain">
                   <thead><tr><th>Kết quả</th><th>Khách</th><th>Ghi chú</th></tr></thead>
                   <tbody>
-                    {item.results.map((row) => (
+                    {pagination.pageItems.map((row) => (
                       <tr key={row.index}>
                         <td>{outcomeLabel[row.outcome] ?? 'Khác'}</td>
                         <td>{row.leadId ? <Link href={`/leads/${encodeURIComponent(row.leadId)}`}>{row.name || 'Mở khách'}</Link> : (row.name || '—')}</td>
@@ -106,6 +109,7 @@ export function ImportDetail({ id }: { id: string }) {
                   </tbody>
                 </table>
               </div>
+              <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={resultRows.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
             </section>
           </>
         )}

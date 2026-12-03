@@ -6,6 +6,7 @@ import { deleteAsset, getAssets, markAssetPosted, mediaSrc, type AssetFolderYear
 import { formatDay } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
+import { Pagination, useListPagination } from './ui';
 
 type PostedFilter = 'all' | 'unposted' | 'posted';
 
@@ -68,6 +69,7 @@ export function AssetLibrary() {
     const name = `${asset.originalName} ${asset.filename}`.toLowerCase();
     return !query.trim() || name.includes(query.trim().toLowerCase());
   });
+  const pagination = useListPagination(visible);
 
   async function handleUpload(files: FileList | null) {
     if (!files?.length) return;
@@ -154,13 +156,13 @@ export function AssetLibrary() {
         <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
           <div className="chips">
             {([['all', 'Tất cả'], ['unposted', 'Chưa đăng'], ['posted', 'Đã đăng']] as const).map(([id, label]) => (
-              <button className={`chip ${posted === id ? 'is-active' : ''}`} type="button" key={id} onClick={() => setPosted(id)}>{label}</button>
+              <button className={`chip ${posted === id ? 'is-active' : ''}`} type="button" key={id} onClick={() => { setPosted(id); pagination.setPage(1); }}>{label}</button>
             ))}
           </div>
           <span className="spacer" />
           <label className="search" style={{ width: 260 }}>
             <Search size={16} />
-            <input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm tên tệp…" />
+            <input className="input" value={query} onChange={(event) => { setQuery(event.target.value); pagination.setPage(1); }} placeholder="Tìm tên tệp…" />
           </label>
           <select
             className="select select--auto"
@@ -170,6 +172,7 @@ export function AssetLibrary() {
               const [nextYear, nextMonth] = event.target.value.split('/');
               setYear(nextYear ?? '');
               setMonth(nextMonth ?? '');
+              pagination.setPage(1);
             }}
           >
             <option value="">Mọi tháng</option>
@@ -177,8 +180,9 @@ export function AssetLibrary() {
           </select>
         </div>
         {visible.length ? (
+          <>
           <div className="media-grid">
-            {visible.map((asset) => {
+            {pagination.pageItems.map((asset) => {
               const key = `${asset.folder}/${asset.filename}`;
               return (
                 <article className="card media-card" key={key} style={{ position: 'relative' }}>
@@ -208,6 +212,8 @@ export function AssetLibrary() {
               );
             })}
           </div>
+          <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={visible.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+          </>
         ) : <p className="muted">Không có tệp nào khớp bộ lọc.</p>}
       </div>
       {assetToDelete && (
