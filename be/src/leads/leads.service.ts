@@ -420,7 +420,9 @@ export class LeadsService implements OnModuleInit {
       { $addFields: { _statusOrder: { $indexOfArray: [['new', 'contacted', 'replied', 'interested', 'won', 'lost'], '$status'] } } },
       { $sort: { _statusOrder: 1, createdAt: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }, { $project: { _statusOrder: 0 } },
     ]).exec();
-    const items = await this.presentListWithDuplicates(rows, actor);
+    const items: Array<Record<string, any>> = await this.presentListWithDuplicates(rows, actor);
+    const contacts = await this.secondaryContactsFor(items.map((item) => String(item._id)));
+    for (const item of items) item.secondaryContacts = contacts.get(String(item._id)) ?? [];
     return { items, total, page, limit };
   }
 
@@ -494,6 +496,7 @@ export class LeadsService implements OnModuleInit {
     await this.expireHolds();
     const lead = await this.findOne(id);
     const presented = await this.presentWithDuplicates(lead, actor) as Record<string, unknown>;
+    presented.secondaryContacts = (await this.secondaryContactsFor([id])).get(id) ?? [];
     const updatedBy = presented.lastUpdatedBy as { actorType?: string; actorId?: string; actorLabel?: string } | undefined;
     if (updatedBy) updatedBy.actorLabel = await this.resolveStoredActorLabel(updatedBy.actorType, updatedBy.actorId, updatedBy.actorLabel);
     const queueIds = new Set((await this.currentQueue(actor)).leads.map((item) => String(item._id)));
@@ -807,8 +810,8 @@ export class LeadsService implements OnModuleInit {
     }
     const direction = canonicalDirection(input.direction);
     if (!direction) throw new BadRequestException('Chiều tin nhắn không hợp lệ');
+    if (lead.doNotContact) throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
     if (direction === 'inbound') {
-      if (lead.doNotContact) throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
       const holder = lead.ownerId ?? (lead.holdUntil && lead.holdUntil > occurredAt ? lead.holdBy : undefined);
       if (holder && holder !== actor.id) throw new ForbiddenException('Khách đang được giữ bởi nhân viên khác');
       if (!holder) {
@@ -818,9 +821,6 @@ export class LeadsService implements OnModuleInit {
       this.markUpdated(lead, actor, actorLabel);
     } else {
       this.assertOwner(lead, actor);
-    }
-    if (direction === 'outbound' && lead.doNotContact) {
-      throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
     }
     const leadKey = lead._id.toString();
     const priorOutbound = direction === 'outbound'
@@ -911,6 +911,7 @@ export class LeadsService implements OnModuleInit {
 
   async setDoNotContact(id: string, input: DoNotContactDto, actor: Actor) {
     const lead = await this.findOne(id);
+    if (!input.doNotContact && actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được gỡ cờ Không liên hệ');
     this.assertOwner(lead, actor);
     if (input.doNotContact && !input.reason?.trim()) {
       throw new BadRequestException('Cần nhập lý do Không liên hệ');
@@ -919,7 +920,6 @@ export class LeadsService implements OnModuleInit {
       const reasons = await this.settingList('dncReasons', []);
       if (reasons.length && !reasons.includes(input.reason.trim())) throw new BadRequestException('Lý do Không liên hệ không nằm trong danh mục Cài đặt');
     }
-    if (!input.doNotContact && actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được gỡ cờ Không liên hệ');
     const reason = input.reason?.trim();
     if (input.doNotContact) {
       const outboundCount = await this.messageModel.countDocuments({ leadId: id, direction: { $in: ['sent', 'outbound'] } }).exec();
@@ -1173,6 +1173,20 @@ export class LeadsService implements OnModuleInit {
       });
       return { ...this.present(lead, actor), duplicateMatches };
     });
+  }
+
+  private async secondaryContactsFor(leadIds: string[]) {
+    const contactsByLead = new Map<string, Array<{ type: string; value: string; source: string; createdAt: Date | string | undefined }>>();
+    if (!leadIds.length) return contactsByLead;
+    const contacts = await this.leadContactModel.find({ leadId: { $in: leadIds } })
+      .select('leadId kind value source createdAt').sort({ createdAt: 1 }).lean().exec();
+    for (const contact of contacts as Array<Record<string, any>>) {
+      const leadId = String(contact.leadId);
+      const list = contactsByLead.get(leadId) ?? [];
+      list.push({ type: contact.kind, value: contact.value, source: contact.source, createdAt: contact.createdAt });
+      contactsByLead.set(leadId, list);
+    }
+    return contactsByLead;
   }
 
   private mapsDetails(input: IngestLead) {

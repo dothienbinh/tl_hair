@@ -1,10 +1,16 @@
+import { replyRateForLeads } from './reply-rate';
+
 export type Report = {
   range: { from: string; to: string };
   leadsByDay: { date: string; source: string; country: string; count: number }[];
   statusCounts: { status: string; count: number }[];
   messagesSent: number;
   replies: number;
-  replyRate: number | null;
+  replyRate: number;
+  replyRateDefinition?: string;
+  scoreDistributionInRange?: { range: string; count: number }[];
+  scoreDistribution?: { range: string; count: number }[];
+  scoreDistributionDefinition?: string;
   mediaPosted: number;
   importsByDay: { date: string; runs: number; added: number; duplicate: number; error: number; cost: number }[];
   revenue: { currency: string; total: number; orders: number }[];
@@ -55,7 +61,7 @@ export function buildReport(facts: ReportFacts): Report {
     statusCounts: facts.statusCounts.map((row) => ({ status: row.status, count: row.count })),
     messagesSent: facts.messagesSent,
     replies: facts.replies,
-    replyRate: facts.contactedLeads > 0 ? Math.round((facts.repliedLeads / facts.contactedLeads) * 10000) / 10000 : null,
+    replyRate: Math.round(replyRateForLeads(facts.contactedLeads, facts.repliedLeads) * 10000) / 10000,
     mediaPosted: facts.mediaPosted,
     importsByDay: facts.importsByDay.map((row) => ({
       date: row.date,

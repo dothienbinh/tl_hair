@@ -13,6 +13,7 @@ import { User } from '../auth/schemas/user.schema';
 import { CrawlRun, MessageTemplate, Setting } from '../system-record/schemas';
 import { buildReport } from './report';
 import { leadSeenAtExpression } from './seen-at';
+import { replyRateForLeads } from './reply-rate';
 
 @Injectable()
 export class ReportsService {
@@ -32,19 +33,34 @@ export class ReportsService {
 
   async stats() {
     const { start, end } = zonedDayRange();
-    const [funnel, scores, firstContactSent, heldReservations, setting] = await Promise.all([
+    const [funnel, scores, replyRows, firstContactSent, heldReservations, setting] = await Promise.all([
       this.leads.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
-      this.leads.aggregate([{ $group: { _id: { $switch: { branches: [
+      this.leads.aggregate([{ $match: { createdAt: { $gte: start, $lt: end } } }, { $group: { _id: { $switch: { branches: [
         { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, then: '0-39' },
         { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }, then: '40-69' },
       ], default: '70-100' } }, count: { $sum: 1 } } }]).exec(),
+      this.messages.aggregate([
+        { $match: { occurredAt: { $gte: start, $lt: end }, direction: { $in: ['sent', 'outbound', 'reply', 'inbound'] } } },
+        { $group: { _id: '$leadId', contacted: { $max: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, 1, 0] } }, replied: { $max: { $cond: [{ $in: ['$direction', ['reply', 'inbound']] }, 1, 0] } } } },
+      ]).exec(),
       this.messages.countDocuments({ firstContact: true, occurredAt: { $gte: start, $lt: end } }).exec(),
       this.leads.countDocuments({ holdClaimedAt: { $gte: start, $lt: end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec(),
       this.settings.findOne({ key: 'firstContactLimit' }).lean().exec(),
     ]);
     const limit = typeof setting?.value?.value === 'number' ? setting.value.value : 20;
     const used = firstContactSent + heldReservations;
-    return { funnel: funnel.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })), quota: { used, limit, remaining: Math.max(limit - used, 0) }, scoreDistribution: scores.map((row) => ({ range: row._id, count: row.count })) };
+    const contacted = replyRows.filter((row) => row.contacted > 0).length;
+    const replied = replyRows.filter((row) => row.contacted > 0 && row.replied > 0).length;
+    const scoreDistributionInRange = scores.map((row) => ({ range: row._id, count: row.count }));
+    return {
+      funnel: funnel.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })),
+      quota: { used, limit, remaining: Math.max(limit - used, 0) },
+      replyRate: replyRateForLeads(contacted, replied),
+      replyRateDefinition: 'replyRate là số lead đã nhận ít nhất một tin đến chia cho số lead có ít nhất một tin gửi đầu tiên trong khoảng ngày; mỗi lead chỉ tính một lần, không vượt quá 1.',
+      scoreDistributionInRange,
+      scoreDistribution: scoreDistributionInRange,
+      scoreDistributionDefinition: 'scoreDistributionInRange đếm lead được tạo trong khoảng ngày theo dải điểm tiềm năng; scoreDistribution là alias cũ đã deprecated và giữ cùng dữ liệu.',
+    };
   }
 
   async botReport(from?: string, to?: string) {
@@ -82,7 +98,19 @@ export class ReportsService {
     const limit = typeof setting?.value?.value === 'number' ? setting.value.value : 20;
     const actorNames = new Map<string, string>();
     for (const row of [...sentActors, ...todaySentActors, ...droppedActors]) if (row._id && row.name) actorNames.set(String(row._id), String(row.name));
-    const bySales = [...actorIds].filter(Boolean).map((id) => ({ id, name: names.get(id) ?? actorNames.get(id) ?? 'Bot sales', quota: { used: (todaySent.get(id) ?? 0) + (held.get(id) ?? 0), limit, remaining: Math.max(limit - (todaySent.get(id) ?? 0) - (held.get(id) ?? 0), 0) }, firstContacts: sent.get(id) ?? 0, replies: replies.get(id) ?? 0, won: won.get(id)?.count ?? 0, orderValue: won.get(id)?.orderValue ?? 0, droppedBeforeMessage: dropped.get(id) ?? 0 }));
+    const salesLeadRows = await this.messages.aggregate([
+      { $match: { occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['sent', 'outbound', 'reply', 'inbound'] } } },
+      { $group: {
+        _id: '$leadId',
+        salesId: { $max: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, '$actorId', null] } },
+        contacted: { $max: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, 1, 0] } },
+        replied: { $max: { $cond: [{ $in: ['$direction', ['reply', 'inbound']] }, 1, 0] } },
+      } },
+      { $match: { contacted: 1, salesId: { $ne: null } } },
+      { $group: { _id: '$salesId', contacted: { $sum: 1 }, replied: { $sum: '$replied' } } },
+    ]).exec();
+    const salesReplyRates = new Map(salesLeadRows.map((row) => [String(row._id), replyRateForLeads(Number(row.contacted), Number(row.replied))]));
+    const bySales = [...actorIds].filter(Boolean).map((id) => ({ id, name: names.get(id) ?? actorNames.get(id) ?? 'Bot sales', quota: { used: (todaySent.get(id) ?? 0) + (held.get(id) ?? 0), limit, remaining: Math.max(limit - (todaySent.get(id) ?? 0) - (held.get(id) ?? 0), 0) }, firstContacts: sent.get(id) ?? 0, replies: replies.get(id) ?? 0, replyRate: salesReplyRates.get(id) ?? replyRateForLeads(0, 0), won: won.get(id)?.count ?? 0, orderValue: won.get(id)?.orderValue ?? 0, droppedBeforeMessage: dropped.get(id) ?? 0 }));
     const counts = new Map(events.map((row) => [String(row._id), Number(row.count)]));
     const statuses = ['new', 'contacted', 'replied', 'interested', 'won', 'lost'];
     const snapshot = new Map(report.statusCounts.map((row) => [row.status, row.count]));
@@ -96,7 +124,10 @@ export class ReportsService {
       funnel,
       funnelDefinition: 'funnel là ảnh chụp trạng thái hiện tại của toàn bộ khách; funnelInRange đếm các sự kiện chuyển trạng thái trong khoảng ngày.',
       funnelInRange,
-      scoreDistribution: report.contactQuality.scoreBands.map((row) => ({ range: row.band, count: row.count })),
+      replyRateDefinition: 'replyRate là số lead đã nhận ít nhất một tin đến chia cho số lead có ít nhất một tin gửi đầu tiên trong khoảng ngày; mỗi lead chỉ tính một lần, không vượt quá 1.',
+      scoreDistributionInRange: report.scoreDistributionInRange,
+      scoreDistribution: report.scoreDistribution,
+      scoreDistributionDefinition: report.scoreDistributionDefinition,
       messagesByChannel: ['instagram', 'whatsapp'].map((channel) => ({ channel, sent: messageRows.find((row) => row._id.channel === channel && row._id.direction === 'sent')?.count ?? 0, received: messageRows.find((row) => row._id.channel === channel && row._id.direction === 'received')?.count ?? 0 })),
       won: { count: counts.get('won') ?? 0, orderValue: report.revenue },
       crawlRunsByDay: dailyCrawl.map((row) => ({ date: row._id, runs: row.runs, received: row.received, added: row.added, duplicates: row.duplicates, errors: row.errors })),
@@ -185,15 +216,11 @@ export class ReportsService {
       ]).exec(),
       this.messages.aggregate([
         { $match: { occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['outbound', 'sent', 'inbound', 'reply'] } } },
-        {
-          $group: {
-            _id: {
-              leadId: '$leadId',
-              direction: { $cond: [{ $in: ['$direction', ['outbound', 'sent']] }, 'sent', 'replied'] },
-            },
-          },
-        },
-        { $group: { _id: '$_id.direction', count: { $sum: 1 } } },
+        { $group: {
+          _id: '$leadId',
+          contacted: { $max: { $cond: [{ $in: ['$direction', ['outbound', 'sent']] }, 1, 0] } },
+          replied: { $max: { $cond: [{ $in: ['$direction', ['inbound', 'reply']] }, 1, 0] } },
+        } },
       ]).exec(),
       this.leads.aggregate([
         { $match: { status: 'lost', updatedAt: { $gte: range.start, $lt: range.end } } },
@@ -209,7 +236,8 @@ export class ReportsService {
     ]);
     const crawl = crawlTotals[0] ?? { runs: 0, received: 0, added: 0, duplicates: 0, errors: 0 };
     const quality = contactQuality[0] ?? { missing: 0, phoneNeedsReview: 0, low: 0, medium: 0, high: 0 };
-    const people = Object.fromEntries(contactPeople.map((row) => [String(row._id), row.count]));
+    const contactedLeadCount = contactPeople.filter((row) => row.contacted > 0).length;
+    const repliedLeadCount = contactPeople.filter((row) => row.contacted > 0 && row.replied > 0).length;
     const templateCounts = new Map<string, { used: number; replies: number }>();
     for (const row of templateMetrics) {
       const id = String(row._id.templateId);
@@ -233,9 +261,29 @@ export class ReportsService {
       { $match: { 'droppedBeforeMessage.at': { $gte: range.start, $lt: range.end } } },
       { $group: { _id: '$droppedBeforeMessage.actor', name: { $first: '$droppedBeforeMessage.actorLabel' }, count: { $sum: 1 } } },
     ]).exec();
+    const salesLeadRows = await this.messages.aggregate([
+      { $match: { occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['sent', 'outbound', 'reply', 'inbound'] } } },
+      { $group: {
+        _id: '$leadId',
+        salesId: { $max: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, '$actorId', null] } },
+        contacted: { $max: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, 1, 0] } },
+        replied: { $max: { $cond: [{ $in: ['$direction', ['reply', 'inbound']] }, 1, 0] } },
+      } },
+      { $match: { contacted: 1, salesId: { $ne: null } } },
+      { $group: { _id: '$salesId', contacted: { $sum: 1 }, replied: { $sum: '$replied' } } },
+    ]).exec();
+    const replyRatesBySales = new Map(salesLeadRows.map((row) => [String(row._id), replyRateForLeads(Number(row.contacted), Number(row.replied))]));
     const userRows = await this.users.find({ _id: { $in: droppedRows.map((row) => row._id).filter(Boolean) } }).select('_id name').lean().exec();
     const userNames = new Map(userRows.map((user) => [String(user._id), user.name]));
-    const droppedBySales = droppedRows.map((row) => ({ id: String(row._id), name: userNames.get(String(row._id)) ?? row.name ?? 'Bot sales', droppedBeforeMessage: Number(row.count) }));
+    const droppedBySales = droppedRows.map((row) => ({ id: String(row._id), name: userNames.get(String(row._id)) ?? row.name ?? 'Bot sales', droppedBeforeMessage: Number(row.count), replyRate: replyRatesBySales.get(String(row._id)) ?? replyRateForLeads(0, 0) }));
+    const scoreRows = await this.leads.aggregate([
+      { $match: { createdAt: { $gte: range.start, $lt: range.end } } },
+      { $group: { _id: { $switch: { branches: [
+        { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, then: '0-39' },
+        { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }, then: '40-69' },
+      ], default: '70-100' } }, count: { $sum: 1 } } },
+    ]).exec();
+    const scoreDistributionInRange = scoreRows.map((row) => ({ range: String(row._id), count: Number(row.count) }));
     const report = buildReport({
       from: range.start.toISOString(),
       to: range.end.toISOString(),
@@ -248,8 +296,8 @@ export class ReportsService {
       statusCounts: statusCounts.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })),
       messagesSent,
       replies,
-      contactedLeads: people.sent ?? 0,
-      repliedLeads: people.replied ?? 0,
+      contactedLeads: contactedLeadCount,
+      repliedLeads: repliedLeadCount,
       mediaPosted,
       importsByDay: importsByDay.map((row) => ({
         date: String(row._id),
@@ -274,6 +322,14 @@ export class ReportsService {
       doNotContact: dncCount,
       mediaLibraries: [...libraryCounts].map(([library, counts]) => ({ library, total: counts.total, posted: counts.posted, unposted: counts.total - counts.posted })),
     });
-    return { ...report, bySales: droppedBySales, droppedBeforeMessage: droppedBySales.reduce((sum, row) => sum + row.droppedBeforeMessage, 0) };
+    return {
+      ...report,
+      replyRateDefinition: 'replyRate là số lead đã nhận ít nhất một tin đến chia cho số lead có ít nhất một tin gửi đầu tiên trong khoảng ngày; mỗi lead chỉ tính một lần, không vượt quá 1.',
+      scoreDistributionInRange,
+      scoreDistribution: scoreDistributionInRange,
+      scoreDistributionDefinition: 'scoreDistributionInRange đếm lead được tạo trong khoảng ngày theo dải điểm tiềm năng; scoreDistribution là alias cũ đã deprecated và giữ cùng dữ liệu.',
+      bySales: droppedBySales,
+      droppedBeforeMessage: droppedBySales.reduce((sum, row) => sum + row.droppedBeforeMessage, 0),
+    };
   }
 }

@@ -48,6 +48,9 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .lead-contact-edit .contact-edit-actions{grid-column:1/-1;display:flex;gap:8px;margin-top:3px}
 @media(max-width:900px){.catalog-editors{grid-template-columns:1fr}}
 @media(max-width:720px){.catalog-settings{padding:18px}.catalog-editor{padding:15px}.lead-contact-edit{grid-template-columns:1fr}.lead-contact-edit .contact-edit-actions{grid-column:auto}.exchange-form{padding:12px}.exchange-form>.action-row{grid-template-columns:1fr}.exchange-form>.outline-button{width:100%;justify-self:stretch}}
+.archive-media-grid{align-content:start;grid-auto-rows:max-content}
+.archive-media-grid .media-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px}
+.archive-media-grid .media-card>strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .data-table.leads-table{width:100%;min-width:0;table-layout:fixed}
 .table-wrap .data-table.leads-table th,.table-wrap .data-table.leads-table td{overflow:hidden;padding:8px 10px;text-overflow:ellipsis;white-space:nowrap}
 .leads-table tbody tr{height:52px}

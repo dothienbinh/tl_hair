@@ -20,6 +20,32 @@ async function loginAsAdmin(page: Page) {
   await expect(page).toHaveURL('/');
 }
 
+test('reports navigation and direct route follow report role permission', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Địa chỉ email').fill('sales@example.test');
+  await page.getByLabel('Mật khẩu').fill('test-password');
+  await page.getByRole('button', { name: 'Đăng nhập' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('link', { name: 'Báo cáo', exact: true })).toHaveCount(0);
+
+  let reportsRequests = 0;
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.port === '3000' && url.pathname === '/reports') reportsRequests += 1;
+  });
+  await page.goto('/reports');
+  await expect(page.getByRole('heading', { name: 'Bạn không có quyền xem Báo cáo' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Quay lại Tổng quan' })).toHaveAttribute('href', '/');
+  await expect.poll(() => reportsRequests).toBe(0);
+
+  await page.goto('/login');
+  await page.getByLabel('Địa chỉ email').fill('admin@example.test');
+  await page.getByLabel('Mật khẩu').fill('test-password');
+  await page.getByRole('button', { name: 'Đăng nhập' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('link', { name: 'Báo cáo', exact: true })).toBeVisible();
+});
+
 test('sidebar DOM stays mounted and visible on every screen switch', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Địa chỉ email').fill('admin@example.test');

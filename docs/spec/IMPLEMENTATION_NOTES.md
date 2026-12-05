@@ -117,9 +117,9 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 
 | Bot | Method / path | Scope | Request | Response |
 |---|---|---|---|---|
-| Tìm khách | `POST /api/crawl-runs` | `crawl:write` | `{records: object[], criteria?, rawFile?}`; nhận header Sheet gốc hoặc camelCase | `{id, received, added, duplicates, suspected, errors, results:[{row,status,leadId?,matchedLeadId?,criteria?,reason?}]}`; trạng thái từng dòng: `added`, `duplicate`, `suspected_duplicate`, `error` |
-| Tìm khách | `GET /api/leads?missing=ig,phone&page=1&limit=50&search=...&status=new` | `leads:enrich` | Query phân trang; limit tối đa 100 | `{items, total, page, limit}`; thông tin lead gồm `placeId`, city, country, website và trường hiện có |
-| Tìm khách | `GET /api/leads/{id}` | `leads:enrich` hoặc `outreach:write` | — | Chi tiết lead; scope tìm khách được đọc, không có quyền đọc hội thoại |
+| Tìm khách | `POST /api/crawl-runs` | `crawl:write` | `{records: object[], criteria?, rawFile?}`; nhận header Sheet gốc hoặc camelCase | `{id, received, added, addedClean, duplicates, suspected, errors, results:[{row,status,leadId?,matchedLeadId?,criteria?,reason?}]}`; trạng thái từng dòng: `added`, `duplicate`, `suspected_duplicate`, `error` |
+| Tìm khách | `GET /api/leads?missing=ig,phone&page=1&limit=50&search=...&status=new` | `leads:enrich` | Query phân trang; limit tối đa 100 | `{items, total, page, limit}`; thông tin lead gồm `placeId`, city, country, website, `secondaryContacts:[{type,value,source,createdAt}]` và trường hiện có |
+| Tìm khách | `GET /api/leads/{id}` | `leads:enrich` hoặc `outreach:write` | — | Chi tiết lead; `secondaryContacts:[{type,value,source,createdAt}]`; scope tìm khách được đọc, không có quyền đọc hội thoại |
 | Tìm khách | `PATCH /api/leads/{id}/contacts` | `leads:enrich` | Một hoặc nhiều trường liên hệ | Lead đã cập nhật, `conflicts:[{field,existing,incoming}]`, `warnings` |
 | Tìm khách | `PATCH /api/leads/by-place/{placeId}/contacts` | `leads:enrich` | Như endpoint enrich theo id | Như endpoint enrich theo id |
 | Grok Bot | `GET /api/stats?from=YYYY-MM-DD&to=YYYY-MM-DD` | `stats:read` | Ngày theo `Asia/Ho_Chi_Minh`; mặc định hôm nay | Báo cáo tổng hợp gồm funnel snapshot 6 trạng thái, `funnelInRange`, tin theo kênh, reply rate, lost reasons, doanh thu, leads/imports/crawl theo ngày, phân bố điểm, quota và `bySales`; không trả dữ liệu liên hệ hoặc tên khách |
@@ -138,6 +138,8 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 
 **Báo cáo:** `funnel` là snapshot trạng thái hiện tại của toàn bộ lead; `funnelInRange` đếm sự kiện trạng thái phát sinh trong khoảng ngày được yêu cầu. `bySales` chỉ mang id và tên hiển thị nhân sự/khóa sales cùng số liệu tổng hợp. “Bỏ trước khi nhắn” được lưu theo actor và thời điểm, không bao gồm hội thoại hay định danh khách.
 
+**Đếm crawl:** `suspected` là tập con của `added`: dòng `suspected_duplicate` vẫn tạo lead mới và nằm trong `added`; `addedClean = added - suspected` chỉ đếm lead mới không bị đánh dấu nghi trùng.
+
 ### Product designer v8
 
 - Báo cáo định dạng ngày nguồn bằng helper dùng chung thành `dd/mm/yyyy`; chuỗi ngày thuần `YYYY-MM-DD` được giữ đúng ngày lịch, không bị lệch theo múi giờ. Bốn chỉ số tổng hợp nằm trên một hàng gọn, chuyển thành lưới 2×2 ở màn hình hẹp; phần nguồn khách và cột hiệu quả/media được kéo giãn cân bằng.
@@ -145,3 +147,12 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 - Nhật ký trao đổi tách “Khách đã trả lời”/“Chưa trả lời” thành pill có khoảng cách riêng với tiêu đề mục.
 - Dòng cập nhật gần nhất và nhãn kênh trong chi tiết khách dùng chữ 13px màu `#5B6475`.
 - Frontend unit test kiểm tra `2026-11-07` hiển thị thành `07/11/2026`.
+
+### SE-fix-2
+
+- Điều hướng áp dụng chung mapping role theo quyền backend: Tổng quan và Khách hàng (`admin`, `sales_lead`, `lead_finder`, `viewer`); Lịch sử crawl (`admin`, `sales_lead`, `lead_finder`, `viewer`, theo `GET /api/crawl-runs`); Khu lưu trữ (`admin`, `sales_lead`, `viewer`, theo `GET /assets`); Báo cáo (`admin`, `reporter`, theo `GET /reports` trong `ReportsController`); Cài đặt (`admin`, do màn hình gọi API quản trị người dùng, API keys và ghi chú admin-only). Mapping nằm trong `fe/lib/nav-permissions.js` và có unit test.
+- `/reports` kiểm tra cùng quyền phía client trước khi gọi API; các role không được phép nhận thẻ “Bạn không có quyền xem Báo cáo” cùng liên kết về Tổng quan.
+- Thẻ ảnh khu lưu trữ dùng cột flex, khoảng cách 8px, đệm 12px và căn hàng lưới từ đầu; tên tệp một dòng có ellipsis và hiện đầy đủ qua `title` khi hover.
+- `replyRate` là số lead có ít nhất một tin đến/chia cho số lead có ít nhất một tin gửi đầu tiên trong khoảng ngày; mỗi lead chỉ tính một lần, rate bằng 0 khi không có lead được liên hệ và luôn nằm trong 0..1. Top-level, từng `bySales` và màn hình Báo cáo dùng cùng cách tính.
+- `scoreDistributionInRange` đếm lead được tạo trong khoảng ngày theo dải điểm tiềm năng. `scoreDistribution` giữ cùng dữ liệu như alias tương thích đã deprecated; cả hai đi kèm `scoreDistributionDefinition` giải thích phạm vi và trạng thái alias.
+- Retest bot: chi tiết lead và các mục `GET /api/leads?missing=...` trả `secondaryContacts` từ LeadContact; danh sách dùng một truy vấn theo tập lead. Crawl dùng chung parser địa chỉ của sheet mapper, suy quốc gia từ `callingCode` hoặc địa chỉ khi thiếu Country Code. Thông báo class-validator mặc định được dịch sang tiếng Việt toàn cục, giữ nguyên cấu trúc 400; luật xác thực và đăng nhập không đổi.

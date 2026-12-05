@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import type { Actor } from '../auth/roles';
 import { LeadsService } from '../leads/leads.service';
 import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
+import { parseCityStateCountry } from '../imports/mappers/sheet';
 import { CrawlDuplicate, CrawlRun, MessageTemplate, Setting, SystemNote } from './schemas';
 
 @Injectable()
@@ -45,14 +46,16 @@ export class SystemRecordService {
         }
         const countryCode = this.value(row, 'countryCode');
         const callingCode = this.value(row, 'callingCode') ?? (typeof row.callingCode === 'number' && Number.isFinite(row.callingCode) ? String(Math.trunc(row.callingCode)) : undefined);
-        const inferredCountry = !countryCode && callingCode ? this.callingCountry(callingCode) : undefined;
+        const address = this.value(row, 'address');
+        const addressParts = parseCityStateCountry(address);
+        const inferredCountry = !countryCode ? this.callingCountry(callingCode ?? '') ?? addressParts.country : undefined;
         const result = await this.leads.ingest({
           businessName: name,
           customerType: this.value(row, 'customerType', 'type', 'categoryName'), type: this.value(row, 'categoryName'),
           country: this.value(row, 'country') ?? inferredCountry, market: this.value(row, 'market'), countryCode: countryCode ?? inferredCountry, callingCode,
-          state: this.value(row, 'state') ?? this.addressParts(this.value(row, 'address')).state,
-          city: this.value(row, 'city') ?? this.addressParts(this.value(row, 'address')).city,
-          address: this.value(row, 'address'), street: this.value(row, 'street'),
+          state: this.value(row, 'state') ?? addressParts.state,
+          city: this.value(row, 'city') ?? addressParts.city,
+          address, street: this.value(row, 'street'),
           website: this.value(row, 'website', 'domain', 'websiteDomain'), placeId: this.value(row, 'placeId'), phone: this.value(row, 'phone'), whatsapp: this.value(row, 'whatsapp'),
           instagram: this.value(row, 'instagram', 'instagramUrl'), facebook: this.value(row, 'facebook'), email: this.value(row, 'email'),
           mapsUrl: this.value(row, 'mapsUrl', 'googleMapsUrl', 'url'), source: this.value(row, 'source') ?? 'crawl',
@@ -80,7 +83,8 @@ export class SystemRecordService {
     run.errorCount = errors;
     await run.save();
     await this.audit.record({ action: 'crawl.run', actor, targetType: 'crawl_run', targetId: run._id.toString(), metadata: { received: input.records.length, added, duplicates, errors } });
-    return { id: run._id.toString(), received: run.received, added, duplicates, suspected: results.filter((item) => item.status === 'suspected_duplicate').length, errors, results };
+    const suspected = results.filter((item) => item.status === 'suspected_duplicate').length;
+    return { id: run._id.toString(), received: run.received, added, addedClean: added - suspected, duplicates, suspected, errors, results };
   }
 
   listCrawls(limit = 50, skip = 0) {
@@ -192,12 +196,6 @@ export class SystemRecordService {
   private callingCountry(value: string) {
     const code = value.replace(/^\+/, '').trim();
     return ({ '1': 'US', '52': 'MX', '44': 'GB', '61': 'AU', '84': 'VN' } as Record<string, string>)[code];
-  }
-
-  private addressParts(value?: string) {
-    const parts = value?.split(',').map((part) => part.trim()).filter(Boolean) ?? [];
-    if (parts.length < 3) return {};
-    return { city: parts.slice(0, -2).join(', '), state: parts.at(-2) };
   }
 
   private numeric(value: unknown) { const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN; return Number.isFinite(number) ? number : undefined; }

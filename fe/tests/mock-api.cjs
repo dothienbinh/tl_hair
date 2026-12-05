@@ -1,6 +1,6 @@
 const http = require('node:http');
 
-const user = {
+let user = {
   kind: 'user',
   id: 'playwright-admin',
   email: 'admin@example.test',
@@ -38,8 +38,22 @@ const server = http.createServer((req, res) => {
   };
 
   if (req.method === 'POST' && path === '/auth/login') {
-    req.resume();
-    return send({ user }, 200, { 'set-cookie': 'tl_session=playwright-test; Path=/; HttpOnly; SameSite=Lax' });
+    let raw = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => { raw += chunk; });
+    req.on('end', () => {
+      const email = JSON.parse(raw || '{}').email;
+      const sales = email === 'sales@example.test';
+      user = {
+        ...user,
+        id: sales ? 'playwright-sales' : 'playwright-admin',
+        email: sales ? 'sales@example.test' : 'admin@example.test',
+        name: sales ? 'Playwright Sales' : 'Playwright Admin',
+        role: sales ? 'sales_lead' : 'admin',
+      };
+      send({ user }, 200, { 'set-cookie': 'tl_session=playwright-test; Path=/; HttpOnly; SameSite=Lax' });
+    });
+    return;
   }
   if (req.method === 'GET' && path === '/auth/me') return send(user);
   if (req.method === 'POST' && path === '/auth/logout') return send({ ok: true });

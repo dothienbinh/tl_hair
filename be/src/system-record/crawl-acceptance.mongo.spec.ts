@@ -97,6 +97,11 @@ describe('crawl acceptance', () => {
       phone: "(415) 555-0171'", phoneE164: '+14155550171', countryCode: 'US', city: 'Testville',
       placeId: 'ChIJSE11OriginalAcceptance00001',
     });
+    const noCountryCode = await crawls.createCrawl({ records: [{ businessName: 'SE11 Inferred City', callingCode: 1, address: 'Testville, California, US' }] }, bot);
+    expect(noCountryCode).toMatchObject({ added: 1, addedClean: 1 });
+    expect(await leadModel.findOne({ businessName: 'SE11 Inferred City' }).lean().exec()).toMatchObject({
+      city: 'Testville', state: 'California', country: 'US', countryCode: 'US', callingCode: '1',
+    });
     const camelColumns: Record<string, unknown> = { ...camelFixture[0], title: 'SE11 Camel Columns' };
     delete camelColumns.placeId;
     const camelResult = await crawls.createCrawl({ records: [camelColumns] }, bot);
@@ -111,7 +116,7 @@ describe('crawl acceptance', () => {
     const unidentifiable = { businessName: 'SE11 Suspected Salon', city: 'Fixture City' };
     await crawls.createCrawl({ records: [unidentifiable] }, bot);
     const suspected = await crawls.createCrawl({ records: [unidentifiable] }, bot);
-    expect(suspected).toMatchObject({ added: 1, suspected: 1, results: [expect.objectContaining({ status: 'suspected_duplicate', criteria: ['name', 'city'] })] });
+    expect(suspected).toMatchObject({ added: 1, addedClean: 0, suspected: 1, results: [expect.objectContaining({ status: 'suspected_duplicate', criteria: ['name', 'city'] })] });
     expect(await leadModel.findById((suspected.results[0] as any).leadId).lean().exec()).toMatchObject({ suspectedDuplicate: true, suspectedDuplicateCriteria: ['name', 'city'] });
 
     const identifierPresent = await crawls.createCrawl({ records: [

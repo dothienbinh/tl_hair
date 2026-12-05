@@ -17,6 +17,7 @@ import { logout } from "../lib/api";
 import { APP_TZ, initials } from "../lib/presentation";
 import { readLastLeadsListUrl, subscribeToLastLeadsListUrl } from "../lib/leads-list-url";
 import { useSession } from "./session-context";
+import { canAccessNav, type NavHref } from "../lib/nav-permissions";
 
 type PageHeader = { title: string; actions?: ReactNode; heading?: ReactNode; eyebrow?: string };
 type ShellContextValue = { setHeader: (header: PageHeader) => void };
@@ -27,33 +28,28 @@ const nav = [
     href: "/",
     icon: LayoutDashboard,
     label: "Tổng quan",
-    roles: ["admin", "sales_lead", "lead_finder", "viewer"],
   },
   {
     href: "/leads",
     icon: Users,
     label: "Khách hàng",
-    roles: ["admin", "sales_lead", "lead_finder", "viewer"],
   },
   {
     href: "/crawl-history",
     icon: History,
     label: "Lịch sử crawl",
-    roles: ["admin", "sales_lead", "lead_finder", "viewer"],
   },
   {
     href: "/assets",
     icon: ImageIcon,
     label: "Khu lưu trữ",
-    roles: ["admin", "sales_lead", "viewer"],
   },
   {
     href: "/reports",
     icon: ChartIcon,
     label: "Báo cáo",
-    roles: ["admin", "reporter", "sales_lead", "viewer"],
   },
-  { href: "/settings", icon: Settings, label: "Cài đặt", roles: ["admin"] },
+  { href: "/settings", icon: Settings, label: "Cài đặt" },
 ];
 
 const roleLabels: Record<string, string> = {
@@ -120,7 +116,7 @@ function ShellFrame({
   const [leadsListUrl, setLeadsListUrl] = useState("/leads");
   const menuRef = useRef<HTMLDivElement>(null);
   const links = nav.filter(
-    (item) => !session || item.roles.includes(session.role),
+    (item) => !session || canAccessNav(session.role, item.href as NavHref),
   );
   const shellContext = useMemo(() => ({ setHeader: setPageHeader }), []);
 

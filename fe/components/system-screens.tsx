@@ -67,6 +67,7 @@ import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, write
 import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
 import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
 import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
+import { canAccessNav } from "../lib/nav-permissions";
 
 import { Pagination, useListPagination } from "./ui";
 
@@ -1532,7 +1533,7 @@ export function SystemAssets() {
                     <video src={a.url} />
                   )}
                 </div>
-                <strong>{a.originalName}</strong>
+                <strong title={a.originalName}>{a.originalName}</strong>
                 {tab === "social" && a.posted && (
                   <>
                     <div className="archive-media-statuses" aria-label="Trạng thái đăng">
@@ -1584,16 +1585,19 @@ export function SystemAssets() {
 }
 
 export function SystemReports() {
+  const session = useSession();
   const [report, setReport] = useState<Report | null>(() => readCache<Report>("reports:")?.value ?? null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(Boolean(readCache<Report>("reports:")));
   useEffect(() => {
+    if (!canAccessNav(session?.role, "/reports")) return;
     void cachedRequest("reports:", () => getReport(), { onValue: (value) => { setReport(value); setLoaded(true); } })
       .catch(() => setError("Không tải được báo cáo."));
-  }, []);
+  }, [session?.role]);
   async function apply() {
+    if (!canAccessNav(session?.role, "/reports")) return;
     try {
       const key = `reports:${from}:${to}`;
       await cachedRequest(key, () => getReport({ from, to }), { onValue: (value) => { setReport(value); setLoaded(true); } });
@@ -1604,6 +1608,12 @@ export function SystemReports() {
   return (
     <AppShell title="Báo cáo">
       <div className="page-body">
+        {!canAccessNav(session?.role, "/reports") ? (
+          <section className="screen-card">
+            <h2>Bạn không có quyền xem Báo cáo</h2>
+            <p className="subtle"><Link className="link" href="/">Quay lại Tổng quan</Link></p>
+          </section>
+        ) : <>
         {error && <p className="notice">{error}</p>}
         <div className="toolbar">
           <label>
@@ -1635,6 +1645,7 @@ export function SystemReports() {
             <Stat label="Tin đã gửi" value={report.messagesSent} />
             <Stat label="Tỷ lệ phản hồi" value={report.replyRate === null ? "—" : `${Math.round(report.replyRate * 100)}%`} />
           </div>
+          {report.replyRateDefinition && <p className="muted">{report.replyRateDefinition}</p>}
           <div className="screen-grid cols-2 reports-grid">
             <section className="screen-card">
               <h2>Nguồn khách</h2>
@@ -1675,6 +1686,7 @@ export function SystemReports() {
           </div>
           </>
         )}
+        </>}
       </div>
     </AppShell>
   );
@@ -1731,13 +1743,16 @@ export function SystemSettings() {
       })
       .catch(() => { setError("Không tải được dữ liệu cài đặt."); setLoaded(true); });
   useEffect(() => {
-    void load();
-  }, []);
-  if (session?.role !== "admin")
+    if (canAccessNav(session?.role, "/settings")) void load();
+  }, [session?.role]);
+  if (!canAccessNav(session?.role, "/settings"))
     return (
       <AppShell title="Cài đặt">
         <div className="page-body">
-          <p className="notice">Bạn không có quyền xem trang này.</p>
+          <section className="screen-card">
+            <h2>Bạn không có quyền xem Cài đặt</h2>
+            <p className="subtle"><Link className="link" href="/">Quay lại Tổng quan</Link></p>
+          </section>
         </div>
       </AppShell>
     );

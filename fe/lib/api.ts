@@ -839,7 +839,11 @@ export type Report = {
   statusCounts: { status: string; count: number }[];
   messagesSent: number;
   replies: number;
-  replyRate: number | null;
+  replyRate: number;
+  replyRateDefinition?: string;
+  scoreDistributionInRange?: { range: string; count: number }[];
+  scoreDistribution?: { range: string; count: number }[];
+  scoreDistributionDefinition?: string;
   mediaPosted: number;
   importsByDay: {
     date: string;
@@ -858,7 +862,7 @@ export type Report = {
   templatePerformance: { id: string; name: string; channel: string; used: number; replies: number; replyRate: number | null }[];
   doNotContact: number;
   mediaLibraries: { library: string; total: number; posted: number; unposted: number }[];
-  bySales?: { id: string; name: string; droppedBeforeMessage: number }[];
+  bySales?: { id: string; name: string; droppedBeforeMessage: number; replyRate?: number }[];
   droppedBeforeMessage?: number;
 };
 

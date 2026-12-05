@@ -1,9 +1,10 @@
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { static as serveStatic } from 'express';
 import { resolve } from 'node:path';
 import { AppModule } from './app.module';
+import { validationMessages } from './validation/validation-messages';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -24,6 +25,7 @@ async function bootstrap() {
     new ValidationPipe({
       whitelist: true,
       transform: true,
+      exceptionFactory: (errors) => new BadRequestException(validationMessages(errors)),
     }),
   );
 
