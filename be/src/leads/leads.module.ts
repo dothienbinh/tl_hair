@@ -13,6 +13,8 @@ import { MessageLog, MessageLogSchema } from './schemas/message-log.schema';
 import { StatusEvent, StatusEventSchema } from './schemas/status-event.schema';
 import { LeadsController } from './leads.controller';
 import { LeadsService } from './leads.service';
+import { Setting, SettingSchema } from '../system-record/schemas';
+import { FollowUp, FollowUpSchema, LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSchema, MessageTemplate, MessageTemplateSchema } from '../system-record/schemas';
 
 @Module({
   imports: [
@@ -23,6 +25,11 @@ import { LeadsService } from './leads.service';
       { name: MessageLog.name, schema: MessageLogSchema },
       { name: StatusEvent.name, schema: StatusEventSchema },
       { name: CommercialDocumentRecord.name, schema: CommercialSchema },
+      { name: Setting.name, schema: SettingSchema },
+      { name: FollowUp.name, schema: FollowUpSchema },
+      { name: LeadContact.name, schema: LeadContactSchema },
+      { name: LeadDuplicateLink.name, schema: LeadDuplicateLinkSchema },
+      { name: MessageTemplate.name, schema: MessageTemplateSchema },
     ]),
     AiModule,
     ApifyModule,

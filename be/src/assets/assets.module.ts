@@ -6,13 +6,16 @@ import { AssetsController } from './assets.controller';
 import { AssetsService } from './assets.service';
 import { MediaDelivery, MediaDeliverySchema } from './schemas/media-delivery.schema';
 import { MediaFlag, MediaFlagSchema } from './schemas/media-flag.schema';
+import { MediaPost, MediaPostSchema } from '../system-record/schemas';
+import { AuditModule } from '../audit/audit.module';
 
 @Module({
-  imports: [MongooseModule.forFeature([
+  imports: [AuditModule, MongooseModule.forFeature([
     { name: PostItem.name, schema: PostItemSchema },
     { name: ReelRender.name, schema: ReelRenderSchema },
     { name: MediaFlag.name, schema: MediaFlagSchema },
     { name: MediaDelivery.name, schema: MediaDeliverySchema },
+    { name: MediaPost.name, schema: MediaPostSchema },
   ])],
   controllers: [AssetsController],
   providers: [AssetsService],

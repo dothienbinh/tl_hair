@@ -1,0 +1,147 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const ts = require("typescript");
+const {
+  statusLabel,
+  holdHoursRemaining,
+  kpiCounterText,
+} = require("../lib/system-ui.mjs");
+const presentationSource = fs.readFileSync(path.join(__dirname, "../lib/presentation.ts"), "utf8");
+const presentationJs = ts.transpileModule(presentationSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const presentationExports = {};
+new Function("exports", "require", presentationJs)(presentationExports, require);
+
+test("maps the six system statuses to Vietnamese badges", () => {
+  assert.equal(statusLabel("new"), "Mới");
+  assert.equal(statusLabel("contacted"), "Đã liên hệ");
+  assert.equal(statusLabel("replied"), "Đã phản hồi");
+  assert.equal(statusLabel("interested"), "Quan tâm");
+  assert.equal(statusLabel("won"), "Thành công");
+  assert.equal(statusLabel("lost"), "Không thành");
+});
+
+test("computes remaining hold time in whole hours", () => {
+  const now = Date.parse("2026-12-02T00:00:00Z");
+  assert.equal(holdHoursRemaining("2026-12-02T01:01:00Z", now), 2);
+  assert.equal(holdHoursRemaining("2026-12-01T23:00:00Z", now), 0);
+});
+
+test("formats the daily first-contact limit lock text", () => {
+  assert.equal(kpiCounterText(20, 20), "Đã đạt 20/20 hôm nay");
+});
+
+test("translates customer categories and formats unknown imported values", () => {
+  const { categoryLabel } = presentationExports;
+  assert.equal(categoryLabel("Hair extensions supplier"), "Nhà cung cấp tóc nối");
+  assert.equal(categoryLabel("hair extension supplier"), "Nhà cung cấp tóc nối");
+  assert.equal(categoryLabel("Hair extension technician"), "Thợ nối tóc");
+  assert.equal(categoryLabel("hair salon"), "Salon tóc");
+  assert.equal(categoryLabel("salon"), "Salon tóc");
+  assert.equal(categoryLabel("wig shop"), "Cửa hàng tóc giả");
+  assert.equal(categoryLabel("wig_supplier"), "Nhà cung cấp tóc giả");
+  assert.equal(categoryLabel("beauty_supply_store"), "Cửa hàng vật tư làm đẹp");
+  assert.equal(categoryLabel("wholesaler/distributor"), "Nhà phân phối");
+  assert.equal(categoryLabel("barber shop"), "Tiệm cắt tóc nam");
+  assert.equal(categoryLabel("hair_tools_vendor"), "Hair Tools Vendor");
+});
+
+test("filters no-op status events and keeps real status changes", () => {
+  const { filterStatusHistory, isNoOpStatusChange } = presentationExports;
+  const events = [
+    { from: "new", to: "new", at: "migration" },
+    { from: "new", to: "contacted", at: "sent" },
+    { to: "new", at: "created" },
+    { fromStatus: "new", toStatus: "new", at: "alternate-migration" },
+    { previous: "contacted", to: "replied", at: "alternate-change" },
+  ];
+  assert.deepEqual(filterStatusHistory(events), [events[1], events[4]]);
+  assert.equal(isNoOpStatusChange({ from: "contacted", to: "contacted" }), true);
+  assert.equal(isNoOpStatusChange({ from: "contacted", to: "replied" }), false);
+});
+
+test("stores and reads the last leads list URL, defaulting to /leads", () => {
+  const helperSource = fs.readFileSync(path.join(__dirname, "../lib/leads-list-url.ts"), "utf8");
+  const helperJs = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const helperExports = {};
+  new Function("exports", "require", helperJs)(helperExports, require);
+  const storage = new Map();
+  const previousWindow = global.window;
+  global.window = {
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+    dispatchEvent: () => true,
+  };
+  try {
+    assert.equal(helperExports.readLastLeadsListUrl(), "/leads");
+    assert.equal(helperExports.saveLastLeadsListUrl("/leads?q=salon&status=contacted"), "/leads?q=salon&status=contacted");
+    assert.equal(helperExports.readLastLeadsListUrl(), "/leads?q=salon&status=contacted");
+    storage.set(helperExports.LAST_LEADS_LIST_URL_KEY, "/leads/123");
+    assert.equal(helperExports.readLastLeadsListUrl(), "/leads");
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+  }
+});
+
+test("saves and reads customer list scroll by URL, defaulting missing or invalid values to zero", () => {
+  const helperSource = fs.readFileSync(path.join(__dirname, "../lib/scroll-restore.ts"), "utf8");
+  const helperJs = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const helperExports = {};
+  new Function("exports", "require", helperJs)(helperExports, require);
+  const storage = new Map();
+  const previousWindow = global.window;
+  global.window = {
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+  };
+  try {
+    const element = { scrollTop: 428, scrollHeight: 1200, clientHeight: 600 };
+    assert.equal(helperExports.readListScroll("/leads?q=salon"), 0);
+    helperExports.saveListScroll("/leads?q=salon", element);
+    assert.equal(helperExports.readListScroll("/leads?q=salon"), 428);
+    assert.equal(helperExports.readListScroll("/leads"), 0);
+    storage.set("leads-scroll:/leads?status=new", "not-a-number");
+    assert.equal(helperExports.readListScroll("/leads?status=new"), 0);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+  }
+});
+
+test("restore does nothing when the URL has no stored scroll position", () => {
+  const helperSource = fs.readFileSync(path.join(__dirname, "../lib/scroll-restore.ts"), "utf8");
+  const helperJs = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const helperExports = {};
+  new Function("exports", "require", helperJs)(helperExports, require);
+  const previousWindow = global.window;
+  global.window = { sessionStorage: { getItem: () => null, setItem: () => assert.fail("unexpected save") } };
+  try {
+    const element = { scrollTop: 37, scrollHeight: 1200, clientHeight: 600 };
+    assert.equal(helperExports.restoreListScroll("/leads", element), false);
+    assert.equal(element.scrollTop, 37);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+  }
+});
+
+test("shows remaining first-contact quota without going below zero", () => {
+  const { remainingQuota, remainingQuotaText } = presentationExports;
+  assert.equal(remainingQuota(7, 20), 13);
+  assert.equal(remainingQuota(21, 20), 0);
+  assert.equal(remainingQuotaText(7, 20), "Còn 13 khách cần DM hôm nay");
+});

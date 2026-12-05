@@ -3,13 +3,14 @@
 import { useEffect, useState } from 'react';
 import { ApiError, getMissingContacts, type Lead } from '../lib/api';
 import { AppShell } from './app-shell';
-import { EmptyState, StatusBadge } from './ui';
+import { EmptyState, Pagination, StatusBadge, useListPagination } from './ui';
 
 type Row = Lead & { missingWhatsapp?: boolean; missingInstagram?: boolean };
 
 export function MissingContacts() {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
+  const pagination = useListPagination(rows);
 
   useEffect(() => {
     getMissingContacts().then(setRows).catch((cause) => {
@@ -22,11 +23,12 @@ export function MissingContacts() {
       <div className="page-content">
         <section className="panel list-panel">
           {error ? <EmptyState title="Không tải được" body={error} /> : rows.length ? (
+            <>
             <div className="table-wrap">
               <table>
                 <thead><tr><th>LEAD</th><th>TRẠNG THÁI</th><th>THIẾU</th><th>ĐÃ CÓ</th></tr></thead>
                 <tbody>
-                  {rows.map((lead) => (
+                  {pagination.pageItems.map((lead) => (
                     <tr key={lead._id}>
                       <td><a className="row-link" href={`/leads/${encodeURIComponent(lead._id)}`}>{lead.businessName}</a></td>
                       <td><StatusBadge status={lead.status} /></td>
@@ -37,7 +39,9 @@ export function MissingContacts() {
                 </tbody>
               </table>
             </div>
-          ) : <EmptyState title="Không còn lead new/qualified thiếu liên hệ" body="Lead finder bổ sung WhatsApp hoặc Instagram khi trạng thái còn new hoặc qualified." />}
+            <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={rows.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+            </>
+          ) : <EmptyState title="Không còn khách Mới thiếu liên hệ" body="Lead finder bổ sung WhatsApp hoặc Instagram khi trạng thái còn Mới." />}
         </section>
       </div>
     </AppShell>

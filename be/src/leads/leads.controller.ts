@@ -51,8 +51,8 @@ export class LeadsController {
   @Get('crawl-history')
   @Roles('admin', 'sales_lead', 'viewer')
   @Scopes('leads:read')
-  getCrawlHistory(@Query('limit') limit?: string) {
-    return this.leads.getCrawlHistory(limit === undefined ? 50 : Number(limit));
+  getCrawlHistory(@Query('limit') limit?: string, @Query('skip') skip?: string) {
+    return this.leads.getCrawlHistory(limit === undefined ? 50 : Number(limit), skip === undefined ? 0 : Number(skip));
   }
 
   @Get('check')
@@ -79,16 +79,31 @@ export class LeadsController {
   @Get('missing-contact')
   @Roles('admin', 'sales_lead', 'lead_finder')
   @Scopes('leads:read')
-  missingContact(@Query('missing') missing: string | undefined, @CurrentActor() actor: Actor) {
-    return this.leads.missingContact(actor, missing ?? 'any');
+  missingContact(@Query('missing') missing: string | undefined, @Query('limit') limit: string | undefined, @Query('skip') skip: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.missingContact(actor, missing ?? 'any', limit === undefined ? 200 : Number(limit), skip === undefined ? 0 : Number(skip));
   }
 
   @Get('first-contact-limits')
   @Roles('admin', 'sales_lead')
   @Scopes('messages:log')
-  firstContactLimits() {
-    return this.leads.firstContactLimits();
+  firstContactLimits(@CurrentActor() actor: Actor) {
+    return this.leads.firstContactLimits(actor);
   }
+
+  @Get('counts')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  counts() { return this.leads.statusCounts(); }
+
+  @Post(':id/claim')
+  @Roles('admin', 'sales_lead')
+  @Scopes('leads:update_status')
+  claim(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.claimLead(id, actor); }
+
+  @Post(':id/release-hold')
+  @Roles('admin')
+  @Scopes('leads:update_status')
+  releaseHold(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.releaseHold(id, actor); }
 
   @Get('export')
   @Roles('admin', 'sales_lead')
@@ -181,6 +196,12 @@ export class LeadsController {
     return this.leads.updateStatus(id, body, actor);
   }
 
+  @Patch(':id/duplicate-label')
+  @Roles('admin')
+  clearDuplicateLabel(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.clearDuplicateLabel(id, actor);
+  }
+
   @Patch(':id/follow-up')
   @Roles('admin', 'sales_lead')
   @Scopes('followups:schedule')
@@ -200,6 +221,13 @@ export class LeadsController {
   @Scopes('leads:enrich')
   updateContact(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
     return this.leads.enrich(id, body, actor);
+  }
+
+  @Patch(':id/contact-details')
+  @Roles('admin')
+  @Scopes('leads:enrich')
+  updateContactDetails(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.leads.updateContactDetails(id, body, actor);
   }
 
   @Patch(':id/enrich')
@@ -226,8 +254,8 @@ export class LeadsController {
   @Get()
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @CurrentActor() actor: Actor) {
-    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit) }, actor);
+  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @Query('skip') skip: string | undefined, @Query('phoneReview') phoneReview: string | undefined, @CurrentActor() actor: Actor) {
+    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit), skip: skip === undefined ? 0 : Number(skip), phoneReview: phoneReview === '1' }, actor);
   }
 
   private async assertValid(dto: object) {

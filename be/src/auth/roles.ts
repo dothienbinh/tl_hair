@@ -22,6 +22,9 @@ export const SCOPES = [
   'orders:write',
   'leads:do_not_contact',
   'reports:read',
+  'crawl:write',
+  'notes:read',
+  'notes:write',
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -41,7 +44,7 @@ export const ROLE_SCOPES: Record<Role, readonly Scope[]> = {
     'orders:write',
     'leads:do_not_contact',
   ],
-  lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create'],
+  lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create', 'crawl:write', 'notes:read'],
   viewer: ['leads:read', 'media:read'],
   reporter: ['reports:read'],
 };

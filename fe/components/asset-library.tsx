@@ -1,10 +1,14 @@
 'use client';
 
+import { CheckCircle2, Download, Film, Link2, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppShell } from './app-shell';
-import { EmptyState, SectionTitle, Toast } from './ui';
-import { deleteAsset, getAssets, markAssetPosted, type AssetFolderYear, type StoredAsset, uploadAsset } from '../lib/api';
+import { deleteAsset, getAssets, markAssetPosted, mediaSrc, type AssetFolderYear, type StoredAsset, uploadAsset } from '../lib/api';
+import { formatDay } from '../lib/presentation';
 import { useSession } from './auth-gate';
+import { AppShell } from './app-shell';
+import { Pagination, useListPagination } from './ui';
+
+type PostedFilter = 'all' | 'unposted' | 'posted';
 
 export function AssetLibrary() {
   const session = useSession();
@@ -13,173 +17,229 @@ export function AssetLibrary() {
   const [assets, setAssets] = useState<StoredAsset[]>([]);
   const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
-  const [day, setDay] = useState('');
+  const [query, setQuery] = useState('');
+  const [posted, setPosted] = useState<PostedFilter>('all');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [uploadProgress, setUploadProgress] = useState('');
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [menuKey, setMenuKey] = useState<string | null>(null);
   const [assetToDelete, setAssetToDelete] = useState<StoredAsset | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     try {
-      const result = await getAssets({ year, month, day });
+      const result = await getAssets({ year, month });
       setFolders(result.folders);
       setAssets(result.assets);
     } catch {
-      setNotice('Không tải được thư viện. Hãy kiểm tra API NestJS.');
+      setNotice('Không tải được media.');
     }
-  }, [year, month, day]);
+  }, [year, month]);
 
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    if (!assetToDelete || deleting) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAssetToDelete(null);
+    if (!menuKey && !assetToDelete) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuKey(null);
+        if (!deleting) setAssetToDelete(null);
+      }
+    }
+    function onPointer(event: MouseEvent) {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.media-card')) setMenuKey(null);
+    }
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onPointer);
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [assetToDelete, deleting]);
+  }, [menuKey, assetToDelete, deleting]);
 
-  const availableMonths = useMemo(
-    () => folders.find((item) => item.year === year)?.months ?? [],
-    [folders, year],
-  );
-  const availableDays = useMemo(
-    () => availableMonths.find((item) => item.month === month)?.days ?? [],
-    [availableMonths, month],
-  );
+  const months = useMemo(() => folders.flatMap((folder) => folder.months.map((item) => ({
+    value: `${folder.year}/${item.month}`,
+    label: `Tháng ${Number(item.month)}/${folder.year}`,
+  }))).sort((a, b) => b.value.localeCompare(a.value)), [folders]);
+
+  const visible = assets.filter((asset) => {
+    if (posted === 'posted' && !asset.posted) return false;
+    if (posted === 'unposted' && asset.posted) return false;
+    const name = `${asset.originalName} ${asset.filename}`.toLowerCase();
+    return !query.trim() || name.includes(query.trim().toLowerCase());
+  });
+  const pagination = useListPagination(visible);
 
   async function handleUpload(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true);
     setNotice('');
     let uploaded = 0;
-    const errors: string[] = [];
-    const selectedFiles = Array.from(files);
-    for (const [index, file] of selectedFiles.entries()) {
-      setUploadProgress(`Đang tải ${index + 1}/${selectedFiles.length}: ${file.name}`);
+    for (const file of Array.from(files)) {
       try {
         await uploadAsset(file);
         uploaded += 1;
-      } catch (error) {
-        errors.push(error instanceof Error ? `${file.name}: ${error.message}` : file.name);
+      } catch {
+        setNotice(`Không tải được ${file.name}.`);
       }
     }
-    setUploadProgress('');
     setBusy(false);
-    setNotice(errors.length
-      ? `Đã tải ${uploaded}/${selectedFiles.length} tệp. ${errors[0]}`
-      : `Đã tải lên ${uploaded} tài nguyên.`);
+    if (uploaded) setNotice(`Đã tải lên ${uploaded} tệp.`);
     if (inputRef.current) inputRef.current.value = '';
-    if (year || month || day) {
-      setYear(''); setMonth(''); setDay('');
+    if (year || month) {
+      setYear('');
+      setMonth('');
     } else {
       await load();
     }
   }
 
-  async function copyUrl(url: string) {
+  async function togglePosted(asset: StoredAsset) {
+    setMenuKey(null);
     try {
-      await navigator.clipboard.writeText(url);
-      setNotice('Đã sao chép URL công khai của tài nguyên.');
-    } catch {
-      setNotice('Trình duyệt không cho phép sao chép URL. Hãy mở tài nguyên để lấy liên kết.');
-    }
-  }
-
-  async function removeAsset(asset: StoredAsset) {
-    const key = `${asset.folder}/${asset.filename}`;
-    setDeleting(key);
-    try {
-      await deleteAsset(asset);
-      setAssetToDelete(null);
-      setNotice('Đã xóa tài nguyên khỏi máy chủ.');
+      await markAssetPosted(asset, !asset.posted, asset.posted ? undefined : { channel: 'instagram' });
       await load();
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Không xóa được tài nguyên.');
-    } finally {
-      setDeleting(null);
+    } catch {
+      setNotice('Không cập nhật được.');
     }
   }
 
-  const folderPath = [year, month, day].filter(Boolean).join(' / ') || 'Tất cả thư mục';
+  async function copyUrl(asset: StoredAsset) {
+    setMenuKey(null);
+    try {
+      const path = mediaSrc(asset.url);
+      await navigator.clipboard.writeText(path.startsWith('/') ? `${window.location.origin}${path}` : path);
+      setNotice('Đã sao chép liên kết.');
+    } catch {
+      setNotice('Không sao chép được liên kết.');
+    }
+  }
 
-  return <AppShell eyebrow="Thư viện media" title="Khu lưu trữ">
-    <div className="page-content">
-      <Toast message={notice} onClose={() => setNotice('')} />
-      <section className="content-hero asset-hero">
-        <div>
-          <p className="eyebrow">MEDIA LIBRARY</p>
-          <h2>Thư viện ảnh và video.</h2>
-          <p>Đánh dấu đã đăng khi nội dung đã được đưa lên bên ngoài hệ thống.</p>
-        </div>
-        {canManage && <div className="asset-upload-actions">
+  function download(asset: StoredAsset) {
+    setMenuKey(null);
+    const link = document.createElement('a');
+    link.href = mediaSrc(asset.url);
+    link.download = asset.originalName || asset.filename;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.click();
+  }
+
+  async function removeAsset() {
+    if (!assetToDelete) return;
+    setDeleting(true);
+    try {
+      await deleteAsset(assetToDelete);
+      setAssetToDelete(null);
+      setNotice('Đã xóa tệp.');
+      await load();
+    } catch {
+      setNotice('Không xóa được tệp.');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <AppShell
+      title="Media"
+      actions={canManage ? (
+        <>
           <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden onChange={(event) => void handleUpload(event.target.files)} />
-          <button className="primary-button" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? 'Đang tải lên…' : '＋ Tải ảnh / video'}</button>
-          <small>{uploadProgress || 'JPG, PNG, WebP, MP4 hoặc MOV · tối đa 512 MB/tệp'}</small>
-        </div>}
-      </section>
+          <button className="btn btn--primary" type="button" disabled={busy} onClick={() => inputRef.current?.click()}><Upload size={16} />{busy ? 'Đang tải lên…' : 'Tải lên'}</button>
+        </>
+      ) : undefined}
+    >
+      <div className="page-body">
+        {notice && <p className="text-sm" role="status">{notice}</p>}
+        <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div className="chips">
+            {([['all', 'Tất cả'], ['unposted', 'Chưa đăng'], ['posted', 'Đã đăng']] as const).map(([id, label]) => (
+              <button className={`chip ${posted === id ? 'is-active' : ''}`} type="button" key={id} onClick={() => { setPosted(id); pagination.setPage(1); }}>{label}</button>
+            ))}
+          </div>
+          <span className="spacer" />
+          <label className="search" style={{ width: 260 }}>
+            <Search size={16} />
+            <input className="input" value={query} onChange={(event) => { setQuery(event.target.value); pagination.setPage(1); }} placeholder="Tìm tên tệp…" />
+          </label>
+          <select
+            className="select select--auto"
+            aria-label="Tháng"
+            value={year && month ? `${year}/${month}` : ''}
+            onChange={(event) => {
+              const [nextYear, nextMonth] = event.target.value.split('/');
+              setYear(nextYear ?? '');
+              setMonth(nextMonth ?? '');
+              pagination.setPage(1);
+            }}
+          >
+            <option value="">Mọi tháng</option>
+            {months.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
+          </select>
+        </div>
+        {visible.length ? (
+          <>
+          <div className="media-grid">
+            {pagination.pageItems.map((asset) => {
+              const key = `${asset.folder}/${asset.filename}`;
+              return (
+                <article className="card media-card" key={key} style={{ position: 'relative' }}>
+                  <div className="media-card__thumb" style={asset.kind === 'image' ? undefined : { background: '#D5E0DD' }}>
+                    <MediaThumb asset={asset} />
+                    <span className={asset.posted ? 'badge badge--won' : 'badge badge--plain badge--plain-white'}>{asset.posted ? 'Đã đăng' : 'Chưa đăng'}</span>
+                    <button className="btn btn--icon btn--sm btn--secondary" type="button" title="Thao tác" aria-label="Thao tác" onClick={() => setMenuKey(menuKey === key ? null : key)}><MoreHorizontal size={16} /></button>
+                  </div>
+                  {menuKey === key && (
+                    <div className="menu" style={{ top: 44, right: 8, left: 'auto', bottom: 'auto', minWidth: 200 }}>
+                      {canManage && <button className="menu__item" type="button" onClick={() => void togglePosted(asset)}><CheckCircle2 size={16} />{asset.posted ? 'Bỏ đánh dấu đã đăng' : 'Đánh dấu đã đăng'}</button>}
+                      <button className="menu__item" type="button" onClick={() => void copyUrl(asset)}><Link2 size={16} />Sao chép liên kết</button>
+                      <button className="menu__item" type="button" onClick={() => download(asset)}><Download size={16} />Tải xuống</button>
+                      {canManage && (
+                        <>
+                          <div className="menu__sep" />
+                          <button className="menu__item menu__item--danger" type="button" onClick={() => { setMenuKey(null); setAssetToDelete(asset); }}><Trash2 size={16} />Xóa</button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <div className="media-card__meta">
+                    <b>{asset.originalName || asset.filename}</b>
+                    <span className="muted text-xs">{formatDay(asset.createdAt)} · {formatSize(asset.size)}</span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={visible.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+          </>
+        ) : <p className="muted">Không có tệp nào khớp bộ lọc.</p>}
+      </div>
+      {assetToDelete && (
+        <div className="overlay" style={{ display: 'grid', placeItems: 'center', padding: 24 }} onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setAssetToDelete(null); }}>
+          <div className="card dialog" role="dialog" aria-modal="true">
+            <h2>Xóa tệp?</h2>
+            <p>{assetToDelete.originalName}</p>
+            <p className="muted text-sm">Tệp sẽ bị xóa và không hoàn tác được.</p>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button className="btn btn--secondary" type="button" disabled={deleting} onClick={() => setAssetToDelete(null)}>Hủy</button>
+              <button className="btn btn--primary" type="button" disabled={deleting} onClick={() => void removeAsset()}>{deleting ? 'Đang xóa…' : 'Xóa'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}
 
-      <section className="panel asset-browser">
-        <div className="asset-browser-heading">
-          <SectionTitle title="Thư viện tài nguyên" hint={`Thư mục đang xem: ${folderPath}`} />
-          <div className="asset-filters">
-            <select aria-label="Lọc theo năm" value={year} onChange={(event) => { setYear(event.target.value); setMonth(''); setDay(''); }}>
-              <option value="">Tất cả năm</option>
-              {folders.map((folder) => <option value={folder.year} key={folder.year}>{folder.year}</option>)}
-            </select>
-            <select aria-label="Lọc theo tháng" value={month} disabled={!year} onChange={(event) => { setMonth(event.target.value); setDay(''); }}>
-              <option value="">Tất cả tháng</option>
-              {availableMonths.map((folder) => <option value={folder.month} key={folder.month}>{folder.month}</option>)}
-            </select>
-            <select aria-label="Lọc theo ngày" value={day} disabled={!month} onChange={(event) => setDay(event.target.value)}>
-              <option value="">Tất cả ngày</option>
-              {availableDays.map((folderDay) => <option value={folderDay} key={folderDay}>{folderDay}</option>)}
-            </select>
-          </div>
-        </div>
-        {assets.length ? <div className="asset-grid">{assets.map((asset) => <article className="asset-card" key={`${asset.folder}/${asset.filename}`}>
-          <a className="asset-preview" href={asset.url} target="_blank" rel="noreferrer" aria-label={`Mở ${asset.originalName}`}>
-            {asset.kind === 'image' ? <img src={asset.url} alt={asset.originalName} /> : <video src={asset.url} muted preload="metadata" />}
-            <span className="asset-type-flag">{asset.kind === 'image' ? 'Ảnh' : 'Video'}</span>
-            {asset.posted && <span className="asset-used-flag">Đã đăng</span>}
-            {!asset.posted && asset.isUsed && <span className="asset-used-flag">Đã dùng{asset.usedIn.length ? ` · ${asset.usedIn.map((item) => item === 'post' ? 'Post' : 'Reel').join(', ')}` : ''}</span>}
-          </a>
-          <div className="asset-card-info">
-            <strong title={asset.originalName}>{asset.originalName}</strong>
-            <small>{asset.folder} · {formatSize(asset.size)}</small>
-            {asset.posted && <small>{[asset.channel, asset.postedAt ? new Date(asset.postedAt).toLocaleString('vi-VN') : '', asset.postUrl].filter(Boolean).join(' · ') || 'Đã đăng'}</small>}
-            {!!asset.sentToLeadIds?.length && <small>Đã gửi cho {asset.sentToLeadIds.length} lead</small>}
-            <div className="asset-card-actions"><button className="outline-button" type="button" onClick={() => void copyUrl(asset.url)}>Sao chép URL</button>{canManage && <button className="outline-button" type="button" onClick={() => {
-              const posted = !asset.posted;
-              const postUrl = posted ? window.prompt('URL bài đã đăng (có thể bỏ trống)') ?? undefined : undefined;
-              const channelRaw = posted ? window.prompt('Kênh: instagram, whatsapp hoặc other', 'instagram')?.trim().toLowerCase() : undefined;
-              const channel = channelRaw === 'instagram' || channelRaw === 'whatsapp' || channelRaw === 'other' ? channelRaw : undefined;
-              void markAssetPosted(asset, posted, posted ? { postUrl: postUrl || undefined, channel } : undefined).then(load).catch((cause) => setNotice(cause instanceof Error ? cause.message : 'Không cập nhật được cờ đã đăng.'));
-            }}>{asset.posted ? 'Bỏ đã đăng' : 'Đánh dấu đã đăng'}</button>}{canManage && <button className="asset-delete-button" type="button" disabled={Boolean(deleting)} onClick={() => setAssetToDelete(asset)}>Xóa</button>}</div>
-          </div>
-        </article>)}</div> : <EmptyState title="Chưa có tài nguyên trong thư mục này" body="Tải ảnh hoặc video lên để lưu vào Khu lưu trữ và dùng URL cho nội dung." />}
-      </section>
-      <section className="panel publishing-note"><span className="content-icon">↗</span><div><strong>Đăng bài nằm ngoài ứng dụng</strong><p>Ứng dụng không tự đăng Instagram. Sau khi đăng thủ công hoặc bằng bot, đánh dấu tài nguyên là đã đăng.</p></div></section>
-    </div>
-    {assetToDelete && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setAssetToDelete(null); }}>
-      <section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-asset-title" aria-describedby="delete-asset-description">
-        <span className="confirm-modal-icon" aria-hidden="true">!</span>
-        <h2 id="delete-asset-title">Xóa tài nguyên?</h2>
-        <p className="confirm-modal-file">{assetToDelete.originalName}</p>
-        <p id="delete-asset-description">File sẽ bị xóa khỏi máy chủ. Nội dung đang dùng URL này sẽ không tải được ảnh/video nữa.</p>
-        <div className="confirm-modal-actions">
-          <button className="outline-button" type="button" disabled={Boolean(deleting)} onClick={() => setAssetToDelete(null)}>Hủy</button>
-          <button className="confirm-delete-button" type="button" disabled={Boolean(deleting)} onClick={() => void removeAsset(assetToDelete)}>{deleting ? 'Đang xóa…' : 'Xóa vĩnh viễn'}</button>
-        </div>
-      </section>
-    </div>}
-  </AppShell>;
+function MediaThumb({ asset }: { asset: StoredAsset }) {
+  const [failed, setFailed] = useState(false);
+  if (asset.kind !== 'image' || failed) return <span className="media-card__ph"><Film size={36} /></span>;
+  return <img src={mediaSrc(asset.url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setFailed(true)} />;
 }
 
 function formatSize(size: number) {
-  if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size < 1024 * 1024) return `${new Intl.NumberFormat('vi-VN').format(Math.max(1, Math.round(size / 1024)))} KB`;
+  return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(size / (1024 * 1024))} MB`;
 }

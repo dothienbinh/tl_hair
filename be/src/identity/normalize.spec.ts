@@ -1,17 +1,33 @@
-import { normalizeEmail, normalizeInstagram, normalizePhone, normalizeWebsite } from './normalize';
+import { inferPhoneRegion, normalizeEmail, normalizeInstagram, normalizePhone, normalizeWebsite, phoneRegion } from './normalize';
 import { maskEmail, maskLead, maskPhone } from './privacy';
 
 describe('dedupe normalization', () => {
-  it('normalizes a Vietnam number without a country code to E.164', () => {
-    expect(normalizePhone('0901 234 567')).toBe('+84901234567');
-    expect(normalizePhone('0912345678')).toBe('+84912345678');
+  it('uses the lead market and never defaults a local number to Vietnam', () => {
+    expect(normalizePhone('0901 234 567', 'VN')).toBe('+84901234567');
+    expect(normalizePhone('0912345678', 'VN')).toBe('+84912345678');
+    expect(normalizePhone('0901234567')).toBeUndefined();
+  });
+
+  it('infers country names, Vietnamese aliases, ISO codes, and address suffixes', () => {
+    expect(phoneRegion('Mỹ')).toBe('US');
+    expect(phoneRegion('Việt Nam')).toBe('VN');
+    expect(phoneRegion('Mexico')).toBe('MX');
+    expect(phoneRegion('Canada')).toBe('CA');
+    expect(phoneRegion('Anh')).toBe('GB');
+    expect(phoneRegion('Úc')).toBe('AU');
+    expect(phoneRegion('United States')).toBe('US');
+    expect(phoneRegion('GB')).toBe('GB');
+    expect(phoneRegion('Fresno, CA')).toBe('US');
+    expect(inferPhoneRegion({ state: 'CA' })).toBe('US');
+    expect(normalizePhone('(559) 431-7394', 'US')).toBe('+15594317394');
+    expect(normalizePhone('55 1234 5678', 'MX')).toBe('+525512345678');
   });
 
   it('uses the given region only when the number has no + or 00 prefix', () => {
     expect(normalizePhone('(347) 858-6891', 'US')).toBe('+13478586891');
     expect(normalizePhone('(347) 858-6891', 'us')).toBe('+13478586891');
     expect(normalizePhone('+13478586891', 'VN')).toBe('+13478586891');
-    expect(normalizePhone('0901234567')).toBe('+84901234567');
+    expect(normalizePhone('0901234567', 'VN')).toBe('+84901234567');
   });
 
   it('keeps an explicit country code and does not force Vietnam', () => {

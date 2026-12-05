@@ -1,11 +1,10 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AiService } from '../ai/ai.service';
 import { ApifyService, DEFAULT_APIFY_SEARCH_STRINGS } from '../apify/apify.service';
 import { AssetsService } from '../assets/assets.service';
 import { AuditService } from '../audit/audit.service';
-import { AuthService } from '../auth/auth.service';
 import type { Actor } from '../auth/roles';
 import { canEnrichLead, canTransition, LEAD_STATUSES } from '../common/constants';
 import { zonedDateKey, zonedDayRange } from '../common/zoned-day';
@@ -20,15 +19,18 @@ import { DoNotContactDto } from './dto/do-not-contact.dto';
 import { LogMessageDto } from './dto/log-message.dto';
 import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
+import { hasUsableChannel } from './contact-presence';
 import { firstContactLimit, isFirstContactChannel } from './first-contact';
+import { normalizeLeadPage } from './lead-list-query';
+import { DEFAULT_DUPLICATE_RULES, DEFAULT_SCORE_WEIGHTS, isSuitableCustomerType, normalizeMatchName, scoreInputFromRecord, scoreLead, type ScoreInput } from '../system-record/rules';
 import { CommercialDocumentRecord } from './schemas/commercial.schema';
 import { CrawlHistory } from './schemas/crawl-history.schema';
 import { CrawlSettings } from './schemas/crawl-settings.schema';
 import { Lead, LeadDocument } from './schemas/lead.schema';
 import { MessageLog } from './schemas/message-log.schema';
 import { StatusEvent } from './schemas/status-event.schema';
-
-const DAILY_OUTREACH_SEND_LIMIT = 50;
+import { isNoOpStatusChange } from './status-history.util';
+import { FollowUp, LeadContact, LeadDuplicateLink, MessageTemplate, Setting } from '../system-record/schemas';
 
 export type IngestLead = MappedLead & {
   type?: string;
@@ -52,7 +54,7 @@ export type IngestResult =
   | { outcome: 'error'; reason: string };
 
 @Injectable()
-export class LeadsService {
+export class LeadsService implements OnModuleInit {
   constructor(
     @InjectModel(Lead.name) private readonly leadModel: Model<Lead>,
     @InjectModel(CrawlSettings.name) private readonly crawlSettingsModel: Model<CrawlSettings>,
@@ -60,12 +62,21 @@ export class LeadsService {
     @InjectModel(MessageLog.name) private readonly messageModel: Model<MessageLog>,
     @InjectModel(StatusEvent.name) private readonly statusModel: Model<StatusEvent>,
     @InjectModel(CommercialDocumentRecord.name) private readonly commercialModel: Model<CommercialDocumentRecord>,
+    @InjectModel(Setting.name) private readonly settingsModel: Model<Setting>,
+    @InjectModel(FollowUp.name) private readonly followUpModel: Model<FollowUp>,
+    @InjectModel(LeadContact.name) private readonly leadContactModel: Model<LeadContact>,
+    @InjectModel(LeadDuplicateLink.name) private readonly duplicateLinkModel: Model<LeadDuplicateLink>,
+    @InjectModel(MessageTemplate.name) private readonly templateModel: Model<MessageTemplate>,
     private readonly ai: AiService,
     private readonly apify: ApifyService,
     private readonly assets: AssetsService,
     private readonly audit: AuditService,
-    private readonly auth: AuthService,
   ) {}
+
+  async onModuleInit() {
+    // Create additive indexes only; do not drop operator-managed indexes during startup.
+    await this.leadModel.createIndexes();
+  }
 
   async importLeads(leads: CreateLeadDto[], actor?: Actor) {
     const results = [];
@@ -108,17 +119,26 @@ export class LeadsService {
     if (!name) return { outcome: 'error', reason: 'name is required' };
     const identity = inspectIdentity(input);
     if (identity.errors.length) return { outcome: 'error', reason: identity.errors[0].message };
-    const hits = await this.findMatches(identity);
-    const duplicates = hits.filter((lead) => matchedFields(lead, identity).length > 0);
-    if (duplicates.length) return this.duplicateResult(duplicates, identity);
+    const nameMatchKey = normalizeMatchName(name);
+    const hits = await this.findMatches(identity, undefined, nameMatchKey);
+    const duplicateRules = await this.getDuplicateRules();
+    const duplicates = hits.filter((lead) => this.matchesDuplicate(lead, identity, nameMatchKey, duplicateRules).duplicate);
+    if (duplicates.length) return this.duplicateResult(duplicates, identity, nameMatchKey);
     const related = hits.filter((lead) => relatedFields(lead, identity).length > 0);
     const categoryLabel = this.blank(input.type);
     const customerType = this.blank(input.customerType) ?? categoryLabel;
+    const potentialScore = await this.scorePotential({ phone: identity.phoneE164, whatsapp: identity.whatsappE164, instagram: identity.instagramHandle,
+      website: identity.websiteDomain, email: identity.email, address: input.address, facebook: input.facebook,
+      suitableCustomerType: isSuitableCustomerType(customerType, categoryLabel) });
     try {
       const created = await this.leadModel.create({
         businessName: name,
+        nameMatchKey,
+        score: potentialScore,
+        potentialScore,
         country: this.blank(input.country),
         city: this.blank(input.city),
+        market: this.blank(input.market),
         state: this.blank(input.state),
         type: categoryLabel ?? customerType,
         customerType,
@@ -134,8 +154,9 @@ export class LeadsService {
         googleMapsUrl: this.blank(input.mapsUrl) ?? this.blank(input.googleMapsUrl),
         website: this.blank(input.website),
         profileUrl: this.blank(input.profileUrl),
-        rating: input.rating,
-        reviewCount: input.reviewCount,
+        rating: input.rating ?? (input as IngestLead & { totalScore?: number }).totalScore,
+        reviewsCount: input.reviewsCount ?? input.reviewCount,
+        reviewCount: input.reviewsCount ?? input.reviewCount,
         ...this.mapsDetails(input),
         note: this.blank(input.notes) ?? this.blank(input.note),
         source: this.blank(input.source) ?? this.blank(input.sourceActor) ?? (actor?.kind === 'bot' ? 'bot' : 'manual'),
@@ -148,9 +169,9 @@ export class LeadsService {
       return { outcome: 'added', leadId: created._id.toString(), lead: created };
     } catch (error) {
       if (!this.isDuplicateKey(error)) throw error;
-      const again = (await this.findMatches(identity)).filter((lead) => matchedFields(lead, identity).length > 0);
+      const again = (await this.findMatches(identity, undefined, nameMatchKey)).filter((lead) => this.matchesDuplicate(lead, identity, nameMatchKey, duplicateRules).duplicate);
       if (!again.length) throw error;
-      return this.duplicateResult(again, identity);
+      return this.duplicateResult(again, identity, nameMatchKey);
     }
   }
 
@@ -159,12 +180,14 @@ export class LeadsService {
     const instagram = this.blank(query.instagram);
     const website = this.blank(query.website);
     const placeId = this.blank(query.placeId);
-    if (!phone && !instagram && !website && !placeId) {
-      throw new BadRequestException('Provide a phone, Instagram handle, website, or placeId to check');
+    if (!phone && !instagram && !website && !placeId && !query.businessName?.trim()) {
+      throw new BadRequestException('Provide a business name, phone, Instagram handle, website, or placeId to check');
     }
     const identity = inspectIdentity({ phone, instagram, website, placeId });
     if (identity.errors.length) throw new BadRequestException(identity.errors[0].message);
-    const matches = (await this.findMatches(identity)).filter((lead) => matchedFields(lead, identity).length > 0);
+    const nameMatchKey = normalizeMatchName(query.businessName);
+    const duplicateRules = await this.getDuplicateRules();
+    const matches = (await this.findMatches(identity, undefined, nameMatchKey)).filter((lead) => this.matchesDuplicate(lead, identity, nameMatchKey, duplicateRules).duplicate);
     return {
       normalized: {
         phone: identity.phoneE164 ?? null,
@@ -173,7 +196,10 @@ export class LeadsService {
         placeId: identity.placeId ?? null,
       },
       duplicate: matches.length > 0,
-      matches: this.summaries(matches, identity),
+      matches: matches.map((lead) => ({
+        id: lead._id.toString(), businessName: lead.businessName, status: lead.status,
+        matchedOn: this.matchesDuplicate(lead, identity, nameMatchKey).matchedOn,
+      })),
     };
   }
 
@@ -236,9 +262,10 @@ export class LeadsService {
     }
   }
 
-  async getCrawlHistory(limit = 50) {
+  async getCrawlHistory(limit = 50, skip = 0) {
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 50;
-    return this.crawlHistoryModel.find().sort({ startedAt: -1 }).limit(safeLimit).exec();
+    const safeSkip = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
+    return this.crawlHistoryModel.find().sort({ startedAt: -1 }).skip(safeSkip).limit(safeLimit).exec();
   }
 
   async getCrawlSettings() {
@@ -284,7 +311,6 @@ export class LeadsService {
       lead.priceType = qualification.priceType ?? lead.priceType;
       lead.outreachAngle = qualification.outreachAngle ?? lead.outreachAngle;
       lead.outreachEntryMethod = 'ai_scoring';
-      lead.status = 'qualified';
       lead.note = qualification.reason ?? lead.note;
       await lead.save();
       scored.push(lead);
@@ -303,7 +329,6 @@ export class LeadsService {
     lead.score = Number(qualification.score ?? lead.score ?? 0);
     lead.priceType = qualification.priceType ?? lead.priceType;
     lead.outreachAngle = qualification.outreachAngle ?? lead.outreachAngle;
-    lead.status = 'qualified';
     lead.outreachEntryMethod = 'manual_transfer';
     lead.note = qualification.reason ?? lead.note;
     await lead.save();
@@ -314,7 +339,6 @@ export class LeadsService {
     const lead = await this.leadModel.findById(leadId).exec();
     const message = await this.ai.generateOutreachMessage(lead.toObject(), channel);
     lead.messageDraft = message;
-    lead.status = 'drafted';
     await lead.save();
     return lead;
   }
@@ -329,17 +353,12 @@ export class LeadsService {
     }
 
     lead.messageDraft = messageDraft;
-    if (messageDraft.trim()) {
-      lead.status = 'drafted';
-    } else if (['drafted', 'approved'].includes(lead.status)) {
-      lead.status = 'qualified';
-    }
     await lead.save();
     return lead;
   }
 
   async draftMessagesForQualified(limit = 50, channel = 'instagram') {
-    const leads = await this.leadModel.find({ status: 'qualified' }).sort({ score: -1, createdAt: 1 }).limit(limit).exec();
+    const leads = await this.sortedNewLeads({ doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } }, limit);
     const drafted = [];
 
     for (const lead of leads) {
@@ -349,12 +368,25 @@ export class LeadsService {
     return { drafted: drafted.length, leads: drafted };
   }
 
-  async findAll(filter: { status?: string; limit?: number }, actor: Actor) {
-    const query = filter.status ? { status: filter.status } : {};
-    const request = this.leadModel.find(query).sort({ createdAt: -1 });
-    if (filter.limit && filter.limit > 0) request.limit(filter.limit);
-    const leads = await request.exec();
-    return leads.map((lead) => this.present(lead, actor));
+  async findAll(filter: { status?: string; limit?: number; skip?: number; phoneReview?: boolean }, actor: Actor) {
+    await this.expireHolds();
+    const query: Record<string, unknown> = filter.status ? { status: filter.status, ...(filter.status === 'new' ? { doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } } : {}) } : {};
+    if (filter.phoneReview) query.phoneNeedsReview = true;
+    const { limit, skip } = normalizeLeadPage(filter.limit, filter.skip);
+    const leads = filter.status === 'new'
+      ? await this.sortedNewLeads(query, limit, skip)
+      : await this.leadModel.find(query).select('_id businessName nameMatchKey country city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source rating reviewsCount reviewCount hiddenAsDuplicate duplicateOf').sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec();
+    return this.presentListWithDuplicates(leads, actor);
+  }
+
+  async statusCounts() {
+    const [rows, total, held, replied] = await Promise.all([
+      this.leadModel.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
+      this.leadModel.countDocuments({}).exec(),
+      this.leadModel.countDocuments({ $or: [{ ownerId: { $exists: true } }, { holdBy: { $exists: true } }] }).exec(),
+      this.leadModel.countDocuments({ status: 'replied' }).exec(),
+    ]);
+    return { statuses: Object.fromEntries(rows.map((row) => [String(row._id), Number(row.count)])), total, held, replied };
   }
 
   async exportLeads(actor: Actor) {
@@ -374,11 +406,12 @@ export class LeadsService {
   }
 
   async followUpsDue(actor: Actor) {
+    await this.expireHolds();
     const { start, end } = zonedDayRange();
-    const open = { status: { $nin: ['won', 'lost', 'archived'] } };
+    const open = { status: { $nin: ['won', 'lost', 'archived'] }, doNotContact: { $ne: true } };
     const [today, overdue] = await Promise.all([
-      this.leadModel.find({ ...open, nextFollowUpAt: { $gte: start, $lt: end } }).sort({ nextFollowUpAt: 1, businessName: 1 }).exec(),
-      this.leadModel.find({ ...open, nextFollowUpAt: { $lt: start } }).sort({ nextFollowUpAt: 1, businessName: 1 }).limit(500).exec(),
+      this.leadModel.find({ ...open, nextFollowUpAt: { $gte: start, $lt: end } }).sort({ nextFollowUpAt: 1, businessName: 1 }).limit(500).lean().exec(),
+      this.leadModel.find({ ...open, nextFollowUpAt: { $lt: start } }).sort({ nextFollowUpAt: 1, businessName: 1 }).limit(500).lean().exec(),
     ]);
     return {
       today: today.map((lead) => this.present(lead, actor)),
@@ -386,38 +419,51 @@ export class LeadsService {
     };
   }
 
-  async missingContact(actor: Actor, missing = 'any') {
-    const wantWhatsapp = missing === 'any' || missing === 'whatsapp';
-    const wantInstagram = missing === 'any' || missing === 'instagram';
-    if (!wantWhatsapp && !wantInstagram) throw new BadRequestException('missing must be any, whatsapp, or instagram');
-    const gaps: Record<string, unknown>[] = [];
-    if (wantWhatsapp) gaps.push({ whatsappE164: { $exists: false } }, { whatsappE164: null }, { whatsappE164: '' });
-    if (wantInstagram) gaps.push({ instagramHandle: { $exists: false } }, { instagramHandle: null }, { instagramHandle: '' });
-    const leads = await this.leadModel.find({
-      status: { $in: ['new', 'qualified'] },
-      $or: gaps,
-    }).sort({ createdAt: -1 }).limit(500).exec();
+  async missingContact(actor: Actor, missing = 'any', limit = 200, skip = 0) {
+    if (!['any', 'whatsapp', 'instagram'].includes(missing)) {
+      throw new BadRequestException('missing must be any, whatsapp, or instagram');
+    }
+    const blank = (field: string) => ({ $or: [{ [field]: { $exists: false } }, { [field]: null }, { [field]: '' }] });
+    const query = missing === 'whatsapp'
+      ? { $and: [blank('whatsapp'), blank('whatsappE164')] }
+      : missing === 'instagram'
+        ? { $and: [blank('instagramUrl'), blank('instagramHandle')] }
+        : { $and: [blank('whatsapp'), blank('whatsappE164'), blank('phoneE164'), blank('instagramUrl'), blank('instagramHandle'), blank('website')] };
+    const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 200;
+    const safeSkip = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
+    const leads = await this.leadModel.find(query).sort({ businessName: 1 }).skip(safeSkip).limit(safeLimit).lean().exec();
     return leads.map((lead) => ({
       ...this.present(lead, actor),
-      missingWhatsapp: !lead.whatsappE164,
-      missingInstagram: !lead.instagramHandle,
+      missingWhatsapp: !lead.whatsapp?.trim() && !lead.whatsappE164?.trim(),
+      missingInstagram: !lead.instagramUrl?.trim() && !lead.instagramHandle?.trim(),
     }));
   }
 
-  async firstContactLimits() {
+  async firstContactLimits(actor: Actor) {
     const channels = ['whatsapp', 'instagram'] as const;
-    const usage = await Promise.all(channels.map((channel) => this.firstContactUsage(channel)));
+    const usage = await Promise.all(channels.map((channel) => this.firstContactUsage(channel, this.now(), actor.id)));
     return { date: usage[0]?.date, channels: usage };
   }
 
   async view(id: string, actor: Actor) {
-    return this.present(await this.findOne(id), actor);
+    await this.expireHolds();
+    return this.presentWithDuplicates(await this.findOne(id), actor);
   }
 
   async findOne(id: string) {
     const lead = await this.leadModel.findById(id).exec();
     if (!lead) throw new NotFoundException('Lead not found');
     return lead;
+  }
+
+  async clearDuplicateLabel(id: string, actor: Actor) {
+    if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được bỏ nhãn bản trùng');
+    const lead = await this.findOne(id);
+    lead.hiddenAsDuplicate = false;
+    lead.duplicateOf = undefined;
+    await lead.save();
+    await this.audit.record({ action: 'lead.duplicate_label.clear', actor, targetType: 'lead', targetId: id });
+    return this.presentWithDuplicates(lead, actor);
   }
 
   async enrichByPlaceId(placeId: string, contact: UpdateLeadContactDto, actor: Actor) {
@@ -428,34 +474,50 @@ export class LeadsService {
   async enrich(id: string, contact: UpdateLeadContactDto, actor: Actor) {
     const lead = await this.findOne(id);
     if (!canEnrichLead(actor.role, lead.status)) {
-      throw new ForbiddenException('Lead contact details can only be enriched while the lead is new or qualified');
+      throw new ForbiddenException('Vai trò này không được bổ sung liên hệ cho khách hàng');
     }
-    const clearingPlace = contact.placeId !== undefined && !contact.placeId.trim();
-    const identity = inspectIdentity({
-      phone: contact.phone !== undefined ? contact.phone : lead.phone,
-      whatsapp: contact.whatsapp !== undefined ? contact.whatsapp : lead.whatsapp,
-      instagram: contact.instagram,
-      instagramUrl: contact.instagramUrl !== undefined ? contact.instagramUrl : contact.instagram !== undefined ? undefined : lead.instagramUrl,
-      website: contact.website !== undefined ? contact.website : lead.website,
-      email: contact.email !== undefined ? contact.email : lead.email,
-      placeId: contact.placeId !== undefined ? contact.placeId : lead.placeId,
-      mapsUrl: clearingPlace ? undefined : contact.mapsUrl,
-      googleMapsUrl: clearingPlace || contact.placeId !== undefined ? undefined : contact.mapsUrl ? undefined : lead.googleMapsUrl,
+    const alternates: Array<{ kind: string; value: string }> = [];
+    const primary = {
+      phone: lead.phoneNeedsReview && contact.phone ? contact.phone : (lead.phone || contact.phone),
+      whatsapp: lead.phoneNeedsReview && contact.whatsapp ? contact.whatsapp : (lead.whatsapp || contact.whatsapp),
+      instagramUrl: lead.instagramUrl || contact.instagramUrl || contact.instagram,
+      website: lead.website || contact.website,
+      email: lead.email || contact.email,
+      placeId: lead.placeId || contact.placeId,
+      mapsUrl: contact.mapsUrl,
       countryCode: lead.countryCode,
-    });
+      country: lead.country,
+      city: lead.city,
+      state: lead.state,
+      address: lead.address,
+      callingCode: lead.callingCode,
+    };
+    const alternate = (kind: string, current?: string, incoming?: string) => {
+      if (current?.trim() && incoming?.trim() && current.trim().toLowerCase() !== incoming.trim().toLowerCase()) alternates.push({ kind, value: incoming.trim() });
+    };
+    if (!lead.phoneNeedsReview) alternate('phone', lead.phone, contact.phone);
+    alternate('whatsapp', lead.whatsapp, contact.whatsapp);
+    alternate('ig', lead.instagramUrl, contact.instagramUrl ?? contact.instagram);
+    alternate('website', lead.website, contact.website);
+    alternate('email', lead.email, contact.email);
+    const identity = inspectIdentity(primary);
     if (identity.errors.length) throw new BadRequestException(identity.errors[0].message);
-    const hits = await this.findMatches(identity, id);
-    const matches = hits.filter((item) => matchedFields(item, identity).length > 0);
-    if (matches.length) throw this.conflict(matches, identity, 'enrich');
+    const incomingIdentity = inspectIdentity({ ...primary, phone: contact.phone ?? primary.phone, whatsapp: contact.whatsapp ?? primary.whatsapp,
+      instagramUrl: contact.instagramUrl ?? contact.instagram ?? primary.instagramUrl, website: contact.website ?? primary.website });
+    const nameKey = normalizeMatchName(lead.businessName);
+    const duplicateRules = await this.getDuplicateRules();
+    const hits = await this.findMatches(incomingIdentity, id, nameKey);
+    const matches = hits.filter((item) => this.matchesDuplicate(item, incomingIdentity, nameKey, duplicateRules).duplicate);
     const related = hits.filter((item) => relatedFields(item, identity).length > 0);
 
     const update = this.identityUpdate(identity);
-    this.putRaw(update, 'phone', contact.phone);
-    this.putRaw(update, 'whatsapp', contact.whatsapp);
-    this.putRaw(update, 'instagramUrl', contact.instagramUrl ?? contact.instagram);
-    this.putRaw(update, 'website', contact.website);
-    this.putRaw(update, 'profileUrl', contact.profileUrl);
-    if (contact.mapsUrl !== undefined) this.putRaw(update, 'googleMapsUrl', contact.mapsUrl);
+    if (!lead.phone || lead.phoneNeedsReview) this.putRaw(update, 'phone', contact.phone);
+    if (!lead.whatsapp) this.putRaw(update, 'whatsapp', contact.whatsapp);
+    if (!lead.instagramUrl) this.putRaw(update, 'instagramUrl', contact.instagramUrl ?? contact.instagram);
+    if (!lead.website) this.putRaw(update, 'website', contact.website);
+    if (!lead.email) this.putRaw(update, 'email', contact.email);
+    if (!lead.profileUrl) this.putRaw(update, 'profileUrl', contact.profileUrl);
+    if (!lead.googleMapsUrl && contact.mapsUrl !== undefined) this.putRaw(update, 'googleMapsUrl', contact.mapsUrl);
     try {
       await this.leadModel.updateOne({ _id: lead._id }, this.compactUpdate(update)).exec();
     } catch (error) {
@@ -465,7 +527,36 @@ export class LeadsService {
       throw this.conflict(raced, identity, 'enrich');
     }
     await this.linkRelated(lead, related, identity);
-    return this.view(id, actor);
+    for (const item of alternates) await this.leadContactModel.create({ leadId: id, kind: item.kind, value: item.value, source: actor.kind, createdBy: actor.id });
+    await this.duplicateLinkModel.deleteMany({ $or: [{ leadA: id }, { leadB: id }] }).exec();
+    for (const duplicate of matches) {
+      const [leadA, leadB] = [id, duplicate._id.toString()].sort();
+      await this.duplicateLinkModel.updateOne({ leadA, leadB }, { $set: { leadA, leadB, matchedOn: this.matchesDuplicate(duplicate, incomingIdentity, nameKey, duplicateRules).matchedOn }, $setOnInsert: { createdAt: new Date() } }, { upsert: true }).exec();
+    }
+    const score = await this.scorePotential(scoreInputFromRecord({
+      phoneE164: identity.phoneE164, whatsappE164: identity.whatsappE164, instagramHandle: identity.instagramHandle,
+      websiteDomain: identity.websiteDomain, email: identity.email ?? lead.email ?? contact.email, address: lead.address,
+      facebookPath: identity.facebookPath, facebook: lead.facebook, customerType: lead.customerType, type: lead.type,
+    }));
+    await this.leadModel.updateOne({ _id: lead._id }, { $set: { score, potentialScore: score } }).exec();
+    const result = await this.view(id, actor);
+    return { ...result, warnings: identity.phoneNeedsReview ? ['SĐT cần kiểm tra'] : [] };
+  }
+
+  async updateContactDetails(id: string, contact: UpdateLeadContactDto, actor: Actor) {
+    if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được chỉnh sửa thông tin liên hệ');
+    const lead = await this.findOne(id);
+    const fields = ['phone', 'whatsapp', 'instagramUrl', 'website', 'email', 'facebook', 'address', 'street'] as const;
+    for (const field of fields) {
+      const value = contact[field];
+      if (value === undefined) continue;
+      const normalized = value.trim();
+      (lead as unknown as Record<string, unknown>)[field] = normalized || undefined;
+    }
+    if (contact.phone !== undefined) lead.phoneNeedsReview = false;
+    await lead.save();
+    await this.audit.record({ action: 'lead.contact.update', actor, targetType: 'lead', targetId: id });
+    return this.presentWithDuplicates(lead, actor);
   }
 
   private async findByPlaceId(placeId: string) {
@@ -477,9 +568,17 @@ export class LeadsService {
   }
 
   async updateStatus(id: string, input: UpdateLeadStatusDto, actor: Actor) {
+    await this.expireHolds();
     const lead = await this.findOne(id);
+    this.assertOwner(lead, actor);
     if (!(LEAD_STATUSES as readonly string[]).includes(input.status)) {
       throw new BadRequestException('Unknown lead status');
+    }
+    if (lead.status === 'lost' && input.status !== 'new' && input.status !== 'lost') {
+      throw new BadRequestException('Khách Không thành chỉ có thể được Admin mở lại về Mới');
+    }
+    if (lead.status === 'lost' && input.status === 'new' && actor.role !== 'admin') {
+      throw new ForbiddenException('Chỉ Admin được mở lại khách Không thành');
     }
     if (actor.role !== 'admin' && !canTransition(lead.status, input.status)) {
       throw new BadRequestException(`Cannot move a lead from ${lead.status} to ${input.status}`);
@@ -488,23 +587,20 @@ export class LeadsService {
     if (input.status === 'lost' && lead.status !== 'lost' && !input.lostReason?.trim()) {
       throw new BadRequestException('lostReason is required when the status is lost');
     }
-    if (input.status === 'assigned' || input.assignedTo) {
-      const assignee = input.assignedTo
-        ? await this.auth.resolveAssignee(input.assignedTo)
-        : lead.assignedTo
-          ? { id: lead.assignedTo, label: lead.assignedToLabel }
-          : undefined;
-      if (input.status === 'assigned' && !assignee?.id) {
-        throw new BadRequestException('assignedTo is required when the status is assigned');
-      }
-      if (assignee?.id) {
-        lead.assignedTo = assignee.id;
-        lead.assignedToLabel = assignee.label;
-      }
+    if (input.status === 'lost' && lead.status !== 'lost') {
+      const reasons = await this.settingList('lostReasons', ['Không phản hồi', 'Không có nhu cầu', 'Giá không phù hợp', 'Đã có nhà cung cấp', 'Sai đối tượng', 'Khác']);
+      if (!reasons.includes(input.lostReason!.trim())) throw new BadRequestException('Lý do Không thành không nằm trong danh mục Cài đặt');
+      if (input.lostReason!.trim() === 'Khác' && !input.lostReasonNote?.trim()) throw new BadRequestException('Vui lòng ghi chú khi chọn lý do Khác');
+    }
+    if (input.status === 'won' && lead.status !== 'won') {
+      const hasOrder = await this.commercialModel.exists({ leadId: id, kind: 'order' });
+      if (!hasOrder) throw new BadRequestException('Cần ghi nhận đơn hàng và giá trị đơn trước khi chuyển Thành công');
     }
     if (input.nextFollowUpAt !== undefined) lead.nextFollowUpAt = new Date(input.nextFollowUpAt);
     if (input.note !== undefined) lead.note = input.note;
     if (input.status === 'lost' && input.lostReason?.trim()) lead.lostReason = input.lostReason.trim();
+    if (input.status === 'lost') lead.lostReasonNote = input.lostReasonNote?.trim() || undefined;
+    if (input.status === 'new' && lead.status === 'lost') { lead.lostReason = undefined; lead.lostReasonNote = undefined; }
     lead.status = input.status;
     await lead.save();
     if (input.status === 'won') await this.recomputeOrderValue(lead);
@@ -513,9 +609,13 @@ export class LeadsService {
   }
 
   async scheduleFollowUp(id: string, nextFollowUpAt: string | null | undefined, actor: Actor) {
+    await this.expireHolds();
     const lead = await this.findOne(id);
+    this.assertOwner(lead, actor);
+    if (lead.doNotContact) throw new ForbiddenException('Lead is marked do not contact');
     if (!nextFollowUpAt) {
       await this.leadModel.updateOne({ _id: lead._id }, { $unset: { nextFollowUpAt: 1 } }).exec();
+      await this.followUpModel.updateMany({ leadId: id, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
       lead.nextFollowUpAt = undefined;
       return this.present(lead, actor);
     }
@@ -523,15 +623,33 @@ export class LeadsService {
     if (Number.isNaN(parsed.getTime())) throw new BadRequestException('nextFollowUpAt is not a valid date');
     lead.nextFollowUpAt = parsed;
     await lead.save();
+    await this.followUpModel.updateMany({ leadId: id, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
+    await this.followUpModel.create({ leadId: id, userId: actor.id, dueAt: parsed, status: 'pending', reminderNumber: 1 });
     return this.present(lead, actor);
   }
 
   async logMessage(id: string, input: LogMessageDto, actor: Actor) {
+    await this.expireHolds();
     const lead = await this.findOne(id);
+    this.assertOwner(lead, actor);
+    const occurredAt = this.now();
+    if (input.direction === 'note') {
+      const text = input.body?.trim() || input.text?.trim() || input.summary?.trim();
+      if (!text) throw new BadRequestException('Note text is required');
+      const message = await this.messageModel.create({
+        leadId: lead._id.toString(),
+        direction: 'note',
+        channel: 'other',
+        body: text,
+        occurredAt,
+        actorType: actor.kind,
+        actorId: actor.id,
+        actorLabel: actor.label,
+      });
+      return { message: this.presentMessage(message.toObject() as unknown as Record<string, unknown>), lead: this.present(lead, actor), firstContact: false, limit: null };
+    }
     const direction = canonicalDirection(input.direction);
     if (!direction) throw new BadRequestException('direction must be outbound or inbound');
-    const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
-    if (Number.isNaN(occurredAt.getTime())) throw new BadRequestException('occurredAt is not a valid date');
     if (direction === 'outbound' && lead.doNotContact) {
       throw new ForbiddenException('Lead is marked do not contact');
     }
@@ -539,14 +657,13 @@ export class LeadsService {
     const priorOutbound = direction === 'outbound'
       ? await this.messageModel.countDocuments({
         leadId: leadKey,
-        channel: input.channel,
         direction: { $in: ['sent', 'outbound'] },
       }).exec()
       : 0;
-    const firstContact = direction === 'outbound' && priorOutbound === 0 && isFirstContactChannel(input.channel);
+    const firstContact = direction === 'outbound' && lead.status === 'new' && priorOutbound === 0 && isFirstContactChannel(input.channel);
     let limit: { channel: string; limit: number; used: number; remaining: number; date: string } | undefined;
     if (firstContact) {
-      limit = await this.firstContactUsage(input.channel, occurredAt);
+      limit = await this.firstContactUsage(input.channel, occurredAt, actor.id, leadKey);
       if (limit.remaining <= 0) {
         throw new HttpException({
           message: 'Daily first-contact limit reached',
@@ -562,12 +679,22 @@ export class LeadsService {
       await this.assets.assertCanSend(item.folder, item.filename, leadKey);
     }
     const text = input.body?.trim() || input.text?.trim() || undefined;
+    let replyTemplateId = input.templateId;
+    if (direction === 'inbound' && !replyTemplateId) {
+      const previousTemplateMessage = await this.messageModel.findOne({
+        leadId: leadKey,
+        direction: { $in: ['sent', 'outbound'] },
+        templateId: { $exists: true },
+      }).sort({ occurredAt: -1 }).lean().exec();
+      replyTemplateId = previousTemplateMessage?.templateId;
+    }
     const message = await this.messageModel.create({
       leadId: leadKey,
       direction,
       channel: input.channel,
       body: text,
       summary: input.summary?.trim() || undefined,
+      templateId: replyTemplateId,
       occurredAt,
       firstContact,
       media: input.media,
@@ -575,6 +702,16 @@ export class LeadsService {
       actorId: actor.id,
       actorLabel: actor.label,
     });
+    if (direction === 'outbound') {
+      await this.followUpModel.updateMany({ leadId: leadKey, status: 'pending' }, { $set: { status: 'done' } }).exec();
+      const reminderNo = Math.max(1, priorOutbound + 1);
+      const intervalDays = await this.settingNumber('followUpIntervalDays', 3);
+      const dueAt = new Date(occurredAt.getTime() + intervalDays * 24 * 60 * 60 * 1000);
+      await this.followUpModel.create({ leadId: leadKey, userId: actor.id, dueAt, status: 'pending', reminderNumber: reminderNo });
+      const leadUpdate: Record<string, unknown> = { $set: { nextFollowUpAt: dueAt } };
+      if (isFirstContactChannel(input.channel)) leadUpdate.$addToSet = { contactedChannels: input.channel };
+      await this.leadModel.updateOne({ _id: lead._id }, leadUpdate).exec();
+    }
     for (const item of input.media ?? []) {
       await this.assets.recordDelivery({
         folder: item.folder,
@@ -586,11 +723,41 @@ export class LeadsService {
     }
     const previous = lead.status;
     if (direction === 'outbound') {
+      if (isFirstContactChannel(input.channel)) lead.contactedChannels = [...new Set([...(lead.contactedChannels ?? []), input.channel])];
       lead.lastContactedAt = occurredAt;
-      if (lead.status === 'assigned') lead.status = 'contacted';
+      lead.firstContactAt = lead.firstContactAt ?? (firstContact ? occurredAt : undefined);
+      lead.ownerId = lead.ownerId ?? actor.id;
+      lead.ownerLabel = lead.ownerLabel ?? actor.label;
+      lead.holdBy = undefined;
+      lead.holdByLabel = undefined;
+      lead.holdUntil = undefined;
+      lead.holdClaimedAt = undefined;
+      if (lead.status === 'new' || lead.status === 'assigned') lead.status = 'contacted';
     }
-    if (direction === 'inbound' && lead.status === 'contacted') lead.status = 'replied';
+    if (direction === 'inbound' && ['new', 'assigned', 'contacted'].includes(lead.status)) lead.status = 'replied';
+    if (direction === 'inbound') {
+      await this.followUpModel.updateMany({ leadId: leadKey, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
+      lead.nextFollowUpAt = undefined;
+      if (replyTemplateId) await this.templateModel.updateOne({ _id: replyTemplateId }, { $inc: { replyCount: 1 } }).exec();
+    }
+    if (direction === 'outbound' && input.templateId) await this.templateModel.updateOne({ _id: input.templateId }, { $inc: { usageCount: 1 } }).exec();
     await lead.save();
+    if (direction === 'outbound' && !firstContact && lead.status === 'contacted') {
+      const maximum = await this.settingNumber('maxReminders', 3);
+      const windowDays = await this.settingNumber('reminderWindowDays', 30);
+      const from = new Date(occurredAt.getTime() - windowDays * 24 * 60 * 60 * 1000);
+      const [reminderCount, replyCount] = await Promise.all([
+        this.messageModel.countDocuments({ leadId: leadKey, direction: { $in: ['sent', 'outbound'] }, firstContact: false, occurredAt: { $gte: from, $lte: occurredAt } }).exec(),
+        this.messageModel.countDocuments({ leadId: leadKey, direction: { $in: ['reply', 'inbound'] }, occurredAt: { $gte: from, $lte: occurredAt } }).exec(),
+      ]);
+      if (maximum > 0 && reminderCount >= maximum && replyCount === 0) {
+        lead.status = 'lost';
+        lead.lostReason = 'Không phản hồi';
+        lead.nextFollowUpAt = undefined;
+        await lead.save();
+        await this.followUpModel.updateMany({ leadId: leadKey, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
+      }
+    }
     await this.rememberStatus(id, previous, lead.status, actor, { via: 'message', direction });
     if (firstContact && limit) limit = { ...limit, used: limit.used + 1, remaining: Math.max(limit.remaining - 1, 0) };
     return { message: this.presentMessage(message.toObject() as unknown as Record<string, unknown>), lead: this.present(lead, actor), firstContact, limit: limit ?? null };
@@ -601,13 +768,19 @@ export class LeadsService {
     if (input.doNotContact && !input.reason?.trim()) {
       throw new BadRequestException('reason is required when doNotContact is true');
     }
+    if (input.doNotContact && input.reason?.trim()) {
+      const reasons = await this.settingList('dncReasons', []);
+      if (reasons.length && !reasons.includes(input.reason.trim())) throw new BadRequestException('Lý do Không liên hệ không nằm trong danh mục Cài đặt');
+    }
+    if (!input.doNotContact && actor.role !== 'admin') throw new ForbiddenException('Only Admin can remove do not contact');
     const reason = input.reason?.trim();
     await this.leadModel.updateOne(
       { _id: lead._id },
       input.doNotContact
-        ? { $set: { doNotContact: true, doNotContactReason: reason, doNotContactAt: new Date() } }
-        : { $set: { doNotContact: false }, $unset: { doNotContactReason: 1, doNotContactAt: 1 } },
+        ? { $set: { doNotContact: true, doNotContactReason: reason, doNotContactAt: new Date(), dncBy: actor.id }, $unset: { nextFollowUpAt: 1 } }
+        : { $set: { doNotContact: false }, $unset: { doNotContactReason: 1, doNotContactAt: 1, dncBy: 1 } },
     ).exec();
+    if (input.doNotContact) await this.followUpModel.updateMany({ leadId: id, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
     await this.audit.record({
       action: 'lead.do_not_contact',
       actor,
@@ -620,6 +793,7 @@ export class LeadsService {
 
   async addCommercial(id: string, kind: 'quote' | 'order', input: CreateCommercialDto, actor: Actor) {
     const lead = await this.findOne(id);
+    this.assertOwner(lead, actor);
     const lines = input.lines.map((line) => ({
       product: line.product.trim(),
       quantity: line.quantity,
@@ -647,7 +821,8 @@ export class LeadsService {
 
   async statusHistory(id: string) {
     await this.findOne(id);
-    return this.statusModel.find({ leadId: id }).sort({ at: 1 }).lean().exec();
+    const events = await this.statusModel.find({ leadId: id }).sort({ at: 1 }).lean().exec();
+    return events.filter((event) => !isNoOpStatusChange(event));
   }
 
   async mediaSent(id: string) {
@@ -662,10 +837,17 @@ export class LeadsService {
   }
 
   async findForDailyOutreach() {
-    return this.leadModel
-      .find({ status: { $in: ['qualified', 'drafted', 'approved'] } })
-      .sort({ score: -1, createdAt: 1 })
-      .exec();
+    return this.sortedNewLeads({ status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } }, 100);
+  }
+
+  private sortedNewLeads(match: Record<string, unknown>, limit = 100, skip = 0) {
+    return this.leadModel.aggregate([
+      { $match: match },
+      { $addFields: { _sortPotential: { $ifNull: ['$potentialScore', '$score'] }, _sortReviews: { $ifNull: ['$reviewsCount', { $ifNull: ['$reviewCount', -1] }] } } },
+      { $sort: { _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1 } },
+      { $skip: skip }, { $limit: limit },
+      { $project: { _sortPotential: 0, _sortReviews: 0 } },
+    ]).collation({ locale: 'vi' }).exec();
   }
 
   async getSentTodayCount() {
@@ -678,9 +860,6 @@ export class LeadsService {
   }
 
   async markContacted(id: string) {
-    if (await this.getSentTodayCount() >= DAILY_OUTREACH_SEND_LIMIT) {
-      throw new BadRequestException('Đã đạt giới hạn 50 tin nhắn được ghi nhận trong hôm nay.');
-    }
     return this.leadModel
       .findByIdAndUpdate(id, { status: 'contacted', lastContactedAt: new Date() }, { new: true })
       .exec();
@@ -698,7 +877,9 @@ export class LeadsService {
     const placeId = lead.placeId || input.placeId;
     const mapsUrl = lead.googleMapsUrl || input.mapsUrl;
     const countryCode = lead.countryCode || input.countryCode;
-    const identity = inspectIdentity({ phone, whatsapp, instagramUrl, website, email, placeId, mapsUrl, countryCode });
+    const identity = inspectIdentity({ phone, whatsapp, instagramUrl, website, email, placeId, mapsUrl, countryCode,
+      country: lead.country || input.country, city: lead.city || input.city, state: lead.state || input.state,
+      address: lead.address || input.address, callingCode: lead.callingCode || input.callingCode });
     if (identity.errors.length) return filled;
     if ((await this.findMatches(identity, id)).length) return filled;
 
@@ -764,7 +945,19 @@ export class LeadsService {
       update.$set.businessName = input.businessName;
       filled.push('name');
     }
-    if (!filled.length) return filled;
+    const phoneChanged = this.phoneIdentityChanged(lead, identity);
+    if (phoneChanged) {
+      const score = await this.scorePotential(scoreInputFromRecord({
+        phoneE164: identity.phoneE164, whatsappE164: identity.whatsappE164, instagramHandle: identity.instagramHandle,
+        websiteDomain: identity.websiteDomain, email: identity.email ?? lead.email, address: (typeof update.$set.address === 'string' ? update.$set.address : lead.address),
+        facebookPath: identity.facebookPath, facebook: lead.facebook,
+        customerType: (update.$set.customerType as string | undefined) ?? lead.customerType,
+        type: (update.$set.type as string | undefined) ?? lead.type,
+      }));
+      update.$set.score = score;
+      update.$set.potentialScore = score;
+    }
+    if (!filled.length && !phoneChanged) return filled;
     await this.leadModel.updateOne({ _id: lead._id }, this.compactUpdate(update)).exec();
     return filled;
   }
@@ -774,6 +967,42 @@ export class LeadsService {
       ? (lead as LeadDocument).toObject()
       : { ...lead }) as Record<string, unknown>;
     return actor.role === 'viewer' ? maskLead(plain) : plain;
+  }
+
+  private async presentWithDuplicates(lead: LeadDocument, actor: Actor) {
+    const presented = this.present(lead, actor) as Record<string, unknown>;
+    const id = lead._id.toString();
+    const links = await this.duplicateLinkModel.find({ $or: [{ leadA: id }, { leadB: id }] }).lean().exec();
+    const otherIds = links.map((link) => link.leadA === id ? link.leadB : link.leadA);
+    const others = otherIds.length ? await this.leadModel.find({ _id: { $in: otherIds } }).select('_id businessName status').lean().exec() : [];
+    presented.duplicateMatches = others.map((other) => {
+      const otherId = String(other._id);
+      const link = links.find((candidate) => candidate.leadA === otherId || candidate.leadB === otherId);
+      return { id: otherId, businessName: other.businessName, status: other.status, matchedOn: link?.matchedOn ?? [] };
+    });
+    return presented;
+  }
+
+  private async presentListWithDuplicates(leads: Record<string, unknown>[], actor: Actor) {
+    if (!leads.length) return [];
+    const ids = leads.map((lead) => String(lead._id));
+    const links = await this.duplicateLinkModel.find({ $or: [{ leadA: { $in: ids } }, { leadB: { $in: ids } }] }).lean().exec();
+    const otherIds = [...new Set(links.map((link) => ids.includes(link.leadA) ? link.leadB : link.leadA))];
+    const others = otherIds.length ? await this.leadModel.find({ _id: { $in: otherIds } }).select('_id businessName status').lean().exec() : [];
+    const byId = new Map(others.map((other) => [String(other._id), other]));
+    const byLead = new Map<string, typeof links>();
+    for (const link of links) for (const id of ids) {
+      if (link.leadA === id || link.leadB === id) byLead.set(id, [...(byLead.get(id) ?? []), link]);
+    }
+    return leads.map((lead) => {
+      const id = String(lead._id);
+      const duplicateMatches = (byLead.get(id) ?? []).flatMap((link) => {
+        const otherId = link.leadA === id ? link.leadB : link.leadA;
+        const other = byId.get(otherId);
+        return other ? [{ id: otherId, businessName: other.businessName, status: other.status, matchedOn: link.matchedOn ?? [] }] : [];
+      });
+      return { ...this.present(lead, actor), duplicateMatches };
+    });
   }
 
   private mapsDetails(input: IngestLead) {
@@ -808,6 +1037,7 @@ export class LeadsService {
       ...(identity.phoneKeys.length ? { phoneKeys: identity.phoneKeys } : {}),
       dedupeKeys: identity.dedupeKeys,
       dedupeConflict: false,
+      phoneNeedsReview: identity.phoneNeedsReview,
     };
   }
 
@@ -816,6 +1046,7 @@ export class LeadsService {
       dedupeKeys: identity.dedupeKeys,
       dedupeConflict: false,
       hasPlaceId: Boolean(identity.placeId),
+      phoneNeedsReview: identity.phoneNeedsReview,
     };
     const $unset: Record<string, 1> = {};
     const put = (key: string, value?: string) => {
@@ -874,10 +1105,59 @@ export class LeadsService {
     }
   }
 
-  private async findMatches(identity: LeadIdentity, exceptId?: string) {
+  private async findMatches(identity: LeadIdentity, exceptId?: string, nameMatchKey?: string) {
     const clauses = matchFilter(identity);
+    if (nameMatchKey) clauses.push({ nameMatchKey });
     if (!clauses.length) return [];
     return this.leadModel.find({ $or: clauses, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).exec();
+  }
+
+  private matchesDuplicate(lead: LeadDocument, identity: LeadIdentity, nameMatchKey: string, rules = DEFAULT_DUPLICATE_RULES) {
+    const leadPhones = lead.phoneKeys ?? [];
+    const comparable: string[] = [];
+    const matched: string[] = [];
+    const compare = (field: keyof typeof rules.enabled, left: string | undefined, right: string | undefined) => {
+      if (!rules.enabled[field]) return;
+      if (!left || !right) return;
+      comparable.push(field);
+      if (left === right) matched.push(field);
+    };
+    compare('name', lead.nameMatchKey ?? normalizeMatchName(lead.businessName), nameMatchKey);
+    if (rules.enabled.phone && leadPhones.length && identity.phoneKeys.length) {
+      comparable.push('phone');
+      if (identity.phoneKeys.some((phone) => leadPhones.includes(phone))) matched.push('phone');
+    }
+    compare('instagram', lead.instagramHandle, identity.instagramHandle);
+    compare('placeId', lead.placeId, identity.placeId);
+    compare('domain', lead.websiteDomain, identity.websiteDomain);
+    return { duplicate: matched.length >= Math.max(2, rules.minimumMatches) && matched.length > comparable.length / 2, matchedOn: matched, comparableCount: comparable.length };
+  }
+
+  private phoneIdentityChanged(lead: LeadDocument, identity: LeadIdentity) {
+    return (identity.phoneE164 ?? undefined) !== (lead.phoneE164 ?? undefined)
+      || (identity.whatsappE164 ?? undefined) !== (lead.whatsappE164 ?? undefined);
+  }
+
+  private async scorePotential(input: ScoreInput) {
+    const stored = await this.settingsModel.findOne({ key: 'scoreWeights' }).lean().exec();
+    const raw = stored?.value as Partial<typeof DEFAULT_SCORE_WEIGHTS> | undefined;
+    const weights = { ...DEFAULT_SCORE_WEIGHTS };
+    for (const key of Object.keys(weights) as Array<keyof typeof weights>) {
+      const value = raw?.[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) weights[key] = value;
+    }
+    return scoreLead(input, weights);
+  }
+
+  private async getDuplicateRules() {
+    const stored = await this.settingsModel.findOne({ key: 'duplicateRules' }).lean().exec();
+    const raw = stored?.value as { enabled?: Partial<typeof DEFAULT_DUPLICATE_RULES.enabled>; minimumMatches?: number } | undefined;
+    return {
+      enabled: { ...DEFAULT_DUPLICATE_RULES.enabled, ...(raw?.enabled ?? {}) },
+      minimumMatches: typeof raw?.minimumMatches === 'number' && Number.isInteger(raw.minimumMatches) && raw.minimumMatches >= 2
+        ? raw.minimumMatches
+        : DEFAULT_DUPLICATE_RULES.minimumMatches,
+    };
   }
 
   private summaries(matches: LeadDocument[], identity: LeadIdentity): MatchSummary[] {
@@ -889,8 +1169,13 @@ export class LeadsService {
     }));
   }
 
-  private duplicateResult(matches: LeadDocument[], identity: LeadIdentity): IngestResult {
-    const summaries = this.summaries(matches, identity);
+  private duplicateResult(matches: LeadDocument[], identity: LeadIdentity, nameMatchKey = ''): IngestResult {
+    const summaries = matches.map((lead) => ({
+      id: lead._id.toString(),
+      businessName: lead.businessName,
+      status: lead.status,
+      matchedOn: this.matchesDuplicate(lead, identity, nameMatchKey).matchedOn,
+    }));
     const primary = summaries.find((item) => item.matchedOn.length) ?? summaries[0];
     return {
       outcome: 'duplicate',
@@ -934,15 +1219,117 @@ export class LeadsService {
     return { ...message, direction };
   }
 
-  private async firstContactUsage(channel: string, now = new Date()) {
-    const { start, end } = zonedDayRange(now);
-    const used = await this.messageModel.countDocuments({
-      channel,
+  async claimLead(id: string, actor: Actor) {
+    const now = this.now();
+    await this.expireHolds(now);
+    const lead = await this.findOne(id);
+    if (lead.doNotContact) throw new ForbiddenException('Lead is marked do not contact');
+    if (lead.status !== 'new') throw new BadRequestException('Chỉ nhận khách ở trạng thái Mới');
+    const currentHolder = lead.ownerId ?? lead.holdBy;
+    if (actor.role !== 'admin' && currentHolder && currentHolder !== actor.id) {
+      throw new ForbiddenException('Lead is locked to another sales user');
+    }
+    // Repeating the claim request for the current holder is a no-op. In particular,
+    // it must not consume another daily reservation or extend the original hold.
+    if (lead.holdBy === actor.id && lead.holdUntil && lead.holdUntil > now) {
+      return this.present(lead, actor);
+    }
+    if (actor.role !== 'admin') {
+      const limit = await this.firstContactUsage('instagram', now, actor.id, id);
+      if (limit.remaining <= 0) throw new ForbiddenException(`Đã đạt ${limit.used}/${limit.limit} hôm nay`);
+    }
+    const hours = await this.settingNumber('holdHours', 24);
+    lead.holdBy = actor.id;
+    lead.holdByLabel = actor.label;
+    lead.holdUntil = new Date(now.getTime() + hours * 60 * 60 * 1000);
+    lead.holdClaimedAt = now;
+    await lead.save();
+    await this.audit.record({ action: 'lead.claim', actor, targetType: 'lead', targetId: id, metadata: { holdUntil: lead.holdUntil.toISOString() } });
+    return this.present(lead, actor);
+  }
+
+  async releaseHold(id: string, actor: Actor) {
+    if (actor.role !== 'admin') throw new ForbiddenException('Only Admin can release a lead hold');
+    const lead = await this.findOne(id);
+    lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined;
+    await lead.save();
+    await this.audit.record({ action: 'lead.release_hold', actor, targetType: 'lead', targetId: id });
+    return this.present(lead, actor);
+  }
+
+  private async firstContactUsage(channel: string, now = this.now(), userId?: string, excludeLeadId?: string) {
+    const { start, end } = zonedDayRange(now, 'Asia/Ho_Chi_Minh');
+    const sent = await this.messageModel.countDocuments({
       firstContact: true,
+      ...(userId ? { actorId: userId } : {}),
       occurredAt: { $gte: start, $lt: end },
     }).exec();
-    const limit = firstContactLimit(channel);
-    return { channel, limit, used, remaining: Math.max(limit - used, 0), date: zonedDateKey(now) };
+    const reserved = await this.leadModel.countDocuments({
+      holdBy: userId,
+      holdClaimedAt: { $gte: start, $lt: end },
+      holdUntil: { $gt: now },
+      firstContactAt: { $exists: false },
+      status: 'new',
+      doNotContact: { $ne: true },
+      ...(excludeLeadId ? { _id: { $ne: excludeLeadId } } : {}),
+    }).exec();
+    const used = sent + reserved;
+    const limit = await this.settingNumber('firstContactLimit', firstContactLimit(channel));
+    return { channel, limit, used, remaining: Math.max(limit - used, 0), date: zonedDateKey(now, 'Asia/Ho_Chi_Minh') };
+  }
+
+  private async settingNumber(key: string, fallback: number) {
+    const setting = await this.settingsModel.findOne({ key }).lean().exec();
+    const value = setting?.value?.value;
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
+  }
+
+  private async settingList(key: string, fallback: string[]) {
+    const setting = await this.settingsModel.findOne({ key }).lean().exec();
+    const items = setting?.value?.items;
+    return Array.isArray(items) && items.every((item) => typeof item === 'string') ? items : fallback;
+  }
+
+  private now() {
+    return new Date();
+  }
+
+  private async expireHolds(now = this.now()) {
+    await this.leadModel.updateMany(
+      { holdUntil: { $lte: now }, firstContactAt: { $exists: false }, ownerId: { $exists: false } },
+      { $unset: { holdBy: 1, holdByLabel: 1, holdUntil: 1, holdClaimedAt: 1 } },
+    ).exec();
+    const maximum = await this.settingNumber('maxReminders', 3);
+    const windowDays = await this.settingNumber('reminderWindowDays', 30);
+    const overdue = await this.followUpModel.find({ status: 'pending', dueAt: { $lte: now } }).limit(500).lean().exec();
+    for (const followUp of overdue) {
+      const lead = await this.leadModel.findById(followUp.leadId).exec();
+      if (!lead) { await this.followUpModel.updateOne({ _id: followUp._id }, { $set: { status: 'cancelled' } }).exec(); continue; }
+      if (lead.doNotContact) { await this.followUpModel.updateMany({ leadId: followUp.leadId, status: 'pending' }, { $set: { status: 'cancelled' } }).exec(); continue; }
+      const from = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000);
+      const [sent, replies] = await Promise.all([
+        this.messageModel.countDocuments({ leadId: followUp.leadId, direction: { $in: ['sent', 'outbound'] }, firstContact: false, occurredAt: { $gte: from, $lte: now } }).exec(),
+        this.messageModel.countDocuments({ leadId: followUp.leadId, direction: { $in: ['reply', 'inbound'] }, occurredAt: { $gte: from, $lte: now } }).exec(),
+      ]);
+      if (!replies && sent >= maximum) {
+        const previous = lead.status;
+        lead.status = 'lost';
+        lead.lostReason = 'Không phản hồi';
+        lead.nextFollowUpAt = undefined;
+        await lead.save();
+        await this.followUpModel.updateMany({ leadId: followUp.leadId, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
+        await this.rememberStatus(followUp.leadId, previous, 'lost', undefined, { lostReason: lead.lostReason });
+      } else if (replies) {
+        await this.followUpModel.updateMany({ leadId: followUp.leadId, status: 'pending' }, { $set: { status: 'cancelled' } }).exec();
+      }
+    }
+  }
+
+  private assertOwner(lead: LeadDocument, actor: Actor) {
+    if (actor.role === 'admin' || actor.kind === 'bot') return;
+    const owner = lead.ownerId ?? lead.holdBy;
+    if (!owner) throw new ForbiddenException('Nhận khách trước khi cập nhật hoặc liên hệ khách này');
+    if (owner !== actor.id) throw new ForbiddenException('Lead is locked to another sales user');
   }
 
   private async recomputeOrderValue(lead: LeadDocument) {

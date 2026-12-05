@@ -1,3 +1,5 @@
-import { OutreachBoard } from '../../components/outreach-board';
+import { SystemOutreach } from "../../components/system-screens";
 
-export default function OutreachPage() { return <OutreachBoard />; }
+export default function OutreachPage() {
+  return <SystemOutreach />;
+}

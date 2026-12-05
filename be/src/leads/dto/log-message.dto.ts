@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { IsArray, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 
 export class MessageMediaDto {
   @IsString()
@@ -12,8 +12,8 @@ export class MessageMediaDto {
 }
 
 export class LogMessageDto {
-  @IsIn(['sent', 'reply', 'outbound', 'inbound'])
-  direction: 'sent' | 'reply' | 'outbound' | 'inbound';
+  @IsIn(['sent', 'reply', 'outbound', 'inbound', 'note'])
+  direction: 'sent' | 'reply' | 'outbound' | 'inbound' | 'note';
 
   @IsIn(['instagram', 'whatsapp', 'email', 'other'])
   channel: 'instagram' | 'whatsapp' | 'email' | 'other';
@@ -34,8 +34,8 @@ export class LogMessageDto {
   summary?: string;
 
   @IsOptional()
-  @IsISO8601()
-  occurredAt?: string;
+  @IsString()
+  templateId?: string;
 
   @IsOptional()
   @IsArray()

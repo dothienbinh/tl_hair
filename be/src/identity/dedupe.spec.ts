@@ -11,6 +11,7 @@ describe('shared dedupe identity', () => {
 
     const incoming = inspectIdentity({
       phone: '0901234567',
+      countryCode: 'VN',
       instagram: '@salon.name',
       website: 'https://www.example.com/path',
       placeId: 'ChIJexampleplace',
@@ -29,6 +30,21 @@ describe('shared dedupe identity', () => {
       { domain: 'example.com' },
       { placeId: 'ChIJexampleplace' },
     ]);
+  });
+
+  it('marks a bad or uninferable phone for review and leaves it out of duplicate keys', () => {
+    const unknown = inspectIdentity({ phone: '0901234567' });
+    expect(unknown.phoneNeedsReview).toBe(true);
+    expect(unknown.phoneE164).toBeUndefined();
+    expect(unknown.phoneKeys).toEqual([]);
+    expect(unknown.dedupeKeys).toEqual([]);
+    expect(unknown.errors).toEqual([]);
+    const invalid = inspectIdentity({ phone: '123', country: 'US' });
+    expect(invalid.phoneNeedsReview).toBe(true);
+    expect(invalid.phoneKeys).toEqual([]);
+    const us = inspectIdentity({ phone: '(559) 431-7394', country: 'United States' });
+    expect(us.phoneE164).toBe('+15594317394');
+    expect(us.phoneNeedsReview).toBe(false);
   });
 
   it('does not dedupe a shared host, and turns a profile URL into a handle or page', () => {

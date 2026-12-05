@@ -7,13 +7,13 @@ import { ApifyModule } from './apify/apify.module';
 import { AuthModule } from './auth/auth.module';
 import { ImportsModule } from './imports/imports.module';
 import { LeadsModule } from './leads/leads.module';
-import { MigrationService } from './migrations/migration.service';
 import { MusicModule } from './music/music.module';
 import { OutreachModule } from './outreach/outreach.module';
 import { PostsModule } from './posts/posts.module';
 import { ReelsModule } from './reels/reels.module';
 import { ReportsModule } from './reports/reports.module';
 import { TrendModule } from './trend/trend.module';
+import { SystemRecordModule } from './system-record/system-record.module';
 
 @Module({
   imports: [
@@ -36,8 +36,8 @@ import { TrendModule } from './trend/trend.module';
     PostsModule,
     MusicModule,
     TrendModule,
+    SystemRecordModule,
     ReelsModule,
   ],
-  providers: [MigrationService],
 })
 export class AppModule {}

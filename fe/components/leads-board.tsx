@@ -1,175 +1,307 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, getAssignees, getLeads, scheduleFollowUp, updateLeadStatus, type Assignee, type Lead } from '../lib/api';
-import { formatDate, formatNumber, initials, statusLabel } from '../lib/presentation';
+import { Globe, Mail, MessageCircle, Phone, Plus, RefreshCw, Search, Upload } from 'lucide-react';
+import { IgIcon } from './ig-icon';
+import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { ApiError, createLead, getAllLeads, updateLeadStatus, type Lead } from '../lib/api';
+import { lacksUsableContact } from '../lib/channels';
+import { LEAD_STATUSES, countryName, isOpenLead, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
-import { EmptyState, Pagination, SectionTitle, StatusBadge, Toast } from './ui';
+import { ImportHistory } from './import-history';
+import { LeadDrawer, SourceText, contactLinks } from './lead-drawer';
+import { LoadingPanel, Pagination, Toast, useListPagination } from './ui';
+import { LostReasonDialog } from './lost-reason-dialog';
 
-const STATUSES = ['new', 'qualified', 'assigned', 'contacted', 'replied', 'interested', 'quoted', 'sample', 'won', 'lost', 'archived'];
+type Chip = 'all' | 'due' | 'missing';
+
+const chips: { id: Chip; label: string }[] = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'due', label: 'Cần nhắc' },
+  { id: 'missing', label: 'Thiếu liên hệ' },
+];
 
 export function LeadsBoard() {
   const session = useSession();
+  const params = useSearchParams();
   const canUpdate = session?.role === 'admin' || session?.role === 'sales_lead';
+  const canCreate = session?.role === 'admin' || session?.role === 'lead_finder';
+  const isAdmin = session?.role === 'admin';
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [assignees, setAssignees] = useState<Assignee[]>([]);
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState(readStatus(params.get('status')));
+  const [source, setSource] = useState('all');
+  const [country, setCountry] = useState('all');
+  const [phoneReview, setPhoneReview] = useState(false);
+  const [chip, setChip] = useState<Chip>(readChip(params.get('chip')));
+  const [tab, setTab] = useState(params.get('tab') === 'imports' ? 'imports' : 'customers');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [busyId, setBusyId] = useState('');
-  const [page, setPage] = useState(1);
-  const pageSize = 30;
+  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [bulk, setBulk] = useState<'status' | null>(null);
+  const [lostDialogOpen, setLostDialogOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const result = await getLeads();
+      const result = await getAllLeads(phoneReview);
       setLeads(result.data);
       setError('');
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Không tải được danh sách lead.');
+      setError(cause instanceof ApiError ? cause.message : 'Không tải được danh sách khách.');
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [phoneReview]);
 
   useEffect(() => {
     void load();
-    if (!canUpdate) return;
-    void getAssignees().then(setAssignees).catch(() => setAssignees([]));
   }, [load, canUpdate]);
 
-  const filtered = useMemo(() => leads.filter((lead) => {
-    const haystack = `${lead.businessName} ${lead.city ?? ''} ${lead.country ?? ''} ${lead.assignedToLabel ?? ''} ${lead.source ?? ''}`.toLowerCase();
-    return haystack.includes(query.toLowerCase()) && (status === 'all' || lead.status === status);
-  }), [leads, query, status]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const pageLeads = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    if (params.get('tab') === 'imports' && isAdmin) setTab('imports');
+    if (params.get('chip')) setChip(readChip(params.get('chip')));
+  }, [params, isAdmin]);
 
-  async function changeStatus(lead: Lead, next: string, assignedTo?: string) {
-    if (next === 'assigned' && !assignedTo && !lead.assignedTo) {
-      setNotice('Chọn người phụ trách trước khi chuyển sang Đã giao.');
-      return;
-    }
-    let lostReason: string | undefined;
-    if (next === 'lost' && lead.status !== 'lost') {
-      const reason = window.prompt('Lý do không thành công?');
-      if (!reason?.trim()) {
-        setNotice('Cần lý do khi chuyển sang Không thành.');
-        return;
-      }
-      lostReason = reason.trim();
-    }
-    setBusyId(lead._id);
-    try {
-      await updateLeadStatus(lead._id, { status: next, assignedTo: assignedTo || lead.assignedTo, lostReason });
-      await load();
-    } catch (cause) {
-      setNotice(cause instanceof ApiError ? cause.message : 'Không cập nhật được trạng thái.');
-    } finally {
-      setBusyId('');
-    }
+  const countries = useMemo(() => [...new Set(leads.map((lead) => lead.country).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
+  const sources = useMemo(() => [...new Set(leads.map((lead) => sourceLabel(lead.source)))].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
+
+  const narrowed = useMemo(() => leads.filter((lead) => {
+    const haystack = `${lead.businessName} ${lead.city ?? ''} ${lead.country ?? ''} ${lead.phone ?? ''} ${lead.whatsapp ?? ''}`.toLowerCase();
+    if (query && !haystack.includes(query.toLowerCase())) return false;
+    if (status !== 'all' && lead.status !== status) return false;
+    if (source !== 'all' && sourceLabel(lead.source) !== source) return false;
+    if (country !== 'all' && lead.country !== country) return false;
+    return true;
+  }), [leads, query, status, source, country]);
+
+  const counts = useMemo(() => ({
+    all: narrowed.length,
+    due: narrowed.filter((lead) => needsAttention(lead)).length,
+    missing: narrowed.filter((lead) => lacksUsableContact(lead)).length,
+  }), [narrowed]);
+
+  const filtered = useMemo(() => narrowed.filter((lead) => {
+    if (chip === 'due') return needsAttention(lead);
+    if (chip === 'missing') return lacksUsableContact(lead);
+    return true;
+  }), [narrowed, chip]);
+
+  const pagination = useListPagination(filtered);
+  const { currentPage, pageSize, pageItems: pageLeads, setPage } = pagination;
+  const pageIds = pageLeads.map((lead) => lead._id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
+
+  function remember(nextChip: Chip, nextTab: string) {
+    const url = new URL(window.location.href);
+    if (nextChip === 'all') url.searchParams.delete('chip');
+    else url.searchParams.set('chip', nextChip);
+    if (nextTab === 'imports') url.searchParams.set('tab', 'imports');
+    else url.searchParams.delete('tab');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
   }
 
-  async function changeFollowUp(lead: Lead, value: string) {
-    setBusyId(lead._id);
+  async function runBulk(action: (lead: Lead) => Promise<unknown>) {
+    const chosen = leads.filter((lead) => selected.includes(lead._id));
+    setBusy(true);
+    let ok = 0;
+    let failed = 0;
+    for (const lead of chosen) {
+      try {
+        await action(lead);
+        ok += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    await load();
+    setSelected([]);
+    setBulk(null);
+    setBusy(false);
+    setNotice(failed ? `Đã cập nhật ${ok} khách. ${failed} khách không đổi được.` : `Đã cập nhật ${ok} khách.`);
+  }
+
+  async function applyStatus(next: string) {
+    if (next === 'lost' && leads.some((lead) => selected.includes(lead._id) && lead.status !== 'lost')) { setLostDialogOpen(true); return; }
+    await applyStatusConfirmed(next);
+  }
+
+  async function applyStatusConfirmed(next: string, lostReason?: string, lostReasonNote?: string) {
+    await runBulk((lead) => {
+      return updateLeadStatus(lead._id, { status: next, lostReason, lostReasonNote });
+    });
+    setLostDialogOpen(false);
+  }
+
+  async function addLead(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
     try {
-      await scheduleFollowUp(lead._id, value ? new Date(value).toISOString() : null);
+      await createLead({
+        businessName: String(form.get('businessName') ?? ''),
+        city: String(form.get('city') ?? '') || undefined,
+        country: String(form.get('country') ?? '') || undefined,
+        phone: String(form.get('phone') ?? '') || undefined,
+      });
+      setCreating(false);
+      setNotice('Đã thêm khách.');
       await load();
     } catch (cause) {
-      setNotice(cause instanceof ApiError ? cause.message : 'Không lưu được lịch follow-up.');
+      setNotice(cause instanceof ApiError ? cause.message : 'Không thêm được khách.');
     } finally {
-      setBusyId('');
+      setBusy(false);
     }
   }
 
   return (
-    <AppShell eyebrow="Khách hàng tiềm năng" title="Danh sách lead">
-      <div className="page-content">
+    <AppShell
+      title="Khách hàng"
+      actions={(
+        <>
+          {isAdmin && <button className="btn btn--secondary" type="button" onClick={() => { setTab('imports'); remember(chip, 'imports'); }}><Upload size={16} />Nhập dữ liệu</button>}
+          {canCreate && <button className="btn btn--primary" type="button" onClick={() => setCreating(true)}><Plus size={16} />Thêm khách</button>}
+        </>
+      )}
+    >
+      <div className="page-body">
         <Toast message={notice} onClose={() => setNotice('')} />
-        <section className="panel toolbar-panel">
-          <div className="toolbar-copy">
-            <span className="eyebrow">SỔ GHI</span>
-            <strong>{formatNumber(leads.length)} lead trong hệ thống</strong>
+        {isAdmin && (
+          <div className="tabs">
+            <button className={`tab ${tab === 'customers' ? 'is-active' : ''}`} type="button" onClick={() => { setTab('customers'); remember(chip, 'customers'); }}>Danh sách {!loading && <span className="tab__count">{leads.length}</span>}</button>
+            <button className={`tab ${tab === 'imports' ? 'is-active' : ''}`} type="button" onClick={() => { setTab('imports'); remember(chip, 'imports'); }}>Lịch sử nhập</button>
           </div>
-          <a className="outline-button" href="/follow-ups">Follow-up hôm nay</a>
-        </section>
-        <section className="panel list-panel">
-          <SectionTitle title="Lead, trạng thái và người phụ trách" hint="Lead không bị xóa. Trạng thái cuối là thành công, không thành hoặc lưu trữ." />
-          <div className="filters">
-            <label className="search-input">
-              <span>⌕</span>
-              <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, thành phố, người phụ trách…" />
-            </label>
-            <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
-              <option value="all">Tất cả trạng thái</option>
-              {STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}
-            </select>
-          </div>
-          {error ? <EmptyState title="Không tải được lead" body={error} /> : filtered.length ? (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>DOANH NGHIỆP</th>
-                    <th>LIÊN HỆ</th>
-                    <th>TRẠNG THÁI</th>
-                    <th>PHỤ TRÁCH</th>
-                    <th>FOLLOW-UP</th>
-                    <th>NGUỒN</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageLeads.map((lead) => (
-                    <tr key={lead._id}>
-                      <td>
-                        <span className="lead-name">
-                          <span className="avatar lead-avatar">{initials(lead.businessName)}</span>
-                          <span>
-                            <strong><a className="row-link" href={`/leads/${encodeURIComponent(lead._id)}`}>{lead.businessName}</a></strong>
-                            <small>{[lead.city, lead.country].filter(Boolean).join(', ') || '—'}</small>
-                          </span>
-                        </span>
-                      </td>
-                      <td>{lead.phone || lead.instagramHandle || lead.websiteDomain || lead.email || '—'}</td>
-                      <td>
-                        {canUpdate ? (
-                          <select aria-label={`Trạng thái ${lead.businessName}`} value={lead.status} disabled={busyId === lead._id} onChange={(event) => void changeStatus(lead, event.target.value)}>
-                            {STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}
-                          </select>
-                        ) : <StatusBadge status={lead.status} />}
-                      </td>
-                      <td>
-                        {canUpdate ? (
-                          <select aria-label={`Người phụ trách ${lead.businessName}`} value={lead.assignedTo ?? ''} disabled={busyId === lead._id} onChange={(event) => void changeStatus(lead, event.target.value && (lead.status === 'new' || lead.status === 'qualified') ? 'assigned' : lead.status, event.target.value)}>
-                            <option value="">Chưa giao</option>
-                            {assignees.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}
-                          </select>
-                        ) : (lead.assignedToLabel || '—')}
-                      </td>
-                      <td>
-                        {canUpdate ? (
-                          <input className="follow-up-input" type="datetime-local" aria-label={`Follow-up ${lead.businessName}`} defaultValue={toLocalInput(lead.nextFollowUpAt)} disabled={busyId === lead._id} onBlur={(event) => void changeFollowUp(lead, event.target.value)} />
-                        ) : formatDate(lead.nextFollowUpAt)}
-                      </td>
-                      <td>{lead.source || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        )}
+        {tab === 'imports' && isAdmin ? <ImportHistory embedded /> : (
+          <section className="card">
+            <div className="toolbar">
+              <label className="search"><Search size={16} /><input className="input" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, thành phố, số điện thoại…" /></label>
+              <span className="spacer" />
+              <select className="select select--auto" aria-label="Trạng thái" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+                <option value="all">Trạng thái</option>
+                {LEAD_STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}
+              </select>
+              <select className="select select--auto" aria-label="Nguồn" value={source} onChange={(event) => { setSource(event.target.value); setPage(1); }}>
+                <option value="all">Nguồn</option>
+                {sources.map((item) => <option value={item} key={item}>{item}</option>)}
+              </select>
+              <select className="select select--auto" aria-label="Thị trường" value={country} onChange={(event) => { setCountry(event.target.value); setPage(1); }}>
+                <option value="all">Thị trường</option>
+                {countries.map((item) => <option value={item} key={item}>{countryName(item)}</option>)}
+              </select>
+              <select className="select select--auto" aria-label="SĐT cần kiểm tra" value={phoneReview ? '1' : 'all'} onChange={(event) => { setPhoneReview(event.target.value === '1'); setPage(1); }}>
+                <option value="all">Mọi SĐT</option>
+                <option value="1">SĐT cần kiểm tra</option>
+              </select>
             </div>
-          ) : <EmptyState title="Không có lead" body="Bot hoặc người tìm lead sẽ tạo hồ sơ qua API." />}
-          {filtered.length > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} />}
-        </section>
+            <div className="toolbar toolbar--chips">
+              <div className="chips">
+                {chips.map((item) => (
+                  <button className={`chip ${chip === item.id ? 'is-active' : ''}`} type="button" key={item.id} onClick={() => { setChip(item.id); setPage(1); setSelected([]); remember(item.id, tab); }}>
+                    {item.label} {!loading && <span className="chip__count">{counts[item.id]}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {canUpdate && selected.length > 0 && (
+              <div className="bulkbar">
+                <span>Đã chọn {selected.length} khách</span>
+                <span style={{ position: 'relative' }}>
+                  <button className="btn btn--secondary btn--sm" type="button" disabled={busy} onClick={() => setBulk(bulk === 'status' ? null : 'status')}><RefreshCw size={14} />Đổi trạng thái</button>
+                  {bulk === 'status' && <div className="menu" style={{ top: '110%', bottom: 'auto', minWidth: 180 }}>{LEAD_STATUSES.map((item) => <button className="menu__item" type="button" key={item} onClick={() => void applyStatus(item)}>{statusLabel(item)}</button>)}</div>}
+                </span>
+                <span className="spacer" />
+                <button className="btn btn--ghost btn--sm" type="button" onClick={() => setSelected([])}>Bỏ chọn</button>
+              </div>
+            )}
+            {loading ? <LoadingPanel /> : error ? <p className="empty">{error}</p> : pageLeads.length ? (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      {canUpdate && <th><input className="checkbox" type="checkbox" aria-label="Chọn trang này" checked={allPageSelected} onChange={() => setSelected(allPageSelected ? selected.filter((id) => !pageIds.includes(id)) : [...new Set([...selected, ...pageIds])])} /></th>}
+                      {!canUpdate && <th />}
+                      <th>Tên khách</th>
+                      <th>Trạng thái</th>
+                      <th>Nhắc lại</th>
+                      <th>Nguồn</th>
+                      <th>Liên hệ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pageLeads.map((lead) => {
+                      const when = relativeFollowUp(lead.nextFollowUpAt);
+                      const place = [lead.city, countryName(lead.countryCode || lead.country)].filter(Boolean).join(', ');
+                      return (
+                        <tr key={lead._id} className={`${selected.includes(lead._id) ? 'is-selected' : ''} ${openId === lead._id ? 'is-open' : ''}`} onClick={() => setOpenId(lead._id)}>
+                          <td onClick={(event) => event.stopPropagation()}>
+                            {canUpdate && <input className="checkbox" type="checkbox" aria-label={`Chọn ${lead.businessName}`} checked={selected.includes(lead._id)} onChange={() => setSelected((current) => current.includes(lead._id) ? current.filter((item) => item !== lead._id) : [...current, lead._id])} />}
+                          </td>
+                          <td className="cell-name"><b>{lead.businessName}</b><span>{place || '—'}</span></td>
+                          <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span></td>
+                          <td>{when.tone === 'none' ? <span className="subtle">—</span> : <span className={`due ${when.tone === 'overdue' ? 'due--overdue' : when.tone === 'today' ? 'due--today' : ''}`}>{when.label}</span>}</td>
+                          <td><SourceText source={lead.source} /></td>
+                          <td><span>{lead.phone || lead.whatsapp || '—'}</span>{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="empty">Không có khách nào khớp bộ lọc.</p>}
+            {filtered.length > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} onPageSizeChange={pagination.setPageSize} />}
+          </section>
+        )}
+        {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={(reason, note) => applyStatusConfirmed('lost', reason, note)} />}
       </div>
+      {openId && <LeadDrawer id={openId} onClose={() => setOpenId(null)} onUpdated={(lead) => setLeads((current) => current.map((item) => item._id === lead._id ? lead : item))} />}
+      {creating && (
+        <div className="overlay" style={{ display: 'grid', placeItems: 'center', padding: 24 }} onMouseDown={() => setCreating(false)}>
+          <form className="card dialog" onMouseDown={(event) => event.stopPropagation()} onSubmit={(event) => void addLead(event)}>
+            <h2>Thêm khách</h2>
+            <label className="field"><span className="field__label">Tên</span><input className="input" name="businessName" required /></label>
+            <label className="field"><span className="field__label">Thành phố</span><input className="input" name="city" /></label>
+            <label className="field"><span className="field__label">Thị trường</span><input className="input" name="country" /></label>
+            <label className="field"><span className="field__label">Điện thoại</span><input className="input" name="phone" /></label>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button className="btn btn--secondary" type="button" onClick={() => setCreating(false)}>Hủy</button>
+              <button className="btn btn--primary" type="submit" disabled={busy}>Lưu</button>
+            </div>
+          </form>
+        </div>
+      )}
     </AppShell>
   );
 }
 
-function toLocalInput(value?: string) {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (part: number) => String(part).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function ContactDots({ lead }: { lead: Lead }) {
+  const present = new Set(contactLinks(lead).map((item) => item.label));
+  const items: { key: string; title: string; icon: ReactNode }[] = [];
+  if (present.has('WhatsApp')) items.push({ key: 'wa', title: 'WhatsApp', icon: <MessageCircle size={14} /> });
+  if (present.has('Instagram')) items.push({ key: 'ig', title: 'Instagram', icon: <IgIcon size={14} /> });
+  if (present.has('Gọi')) items.push({ key: 'tel', title: 'Điện thoại', icon: <Phone size={14} /> });
+  if (present.has('Email')) items.push({ key: 'mail', title: 'Email', icon: <Mail size={14} /> });
+  if (present.has('Website')) items.push({ key: 'web', title: 'Website', icon: <Globe size={14} /> });
+  if (!items.length) return null;
+  return <span className="contacts">{items.map((item) => <span className="contact-dot" title={item.title} key={item.key}>{item.icon}</span>)}</span>;
 }
+
+function readChip(value: string | null): Chip {
+  if (value === 'due' || value === 'missing') return value;
+  return 'all';
+}
+
+function readStatus(value: string | null) {
+  return value && (LEAD_STATUSES as readonly string[]).includes(value) ? value : 'all';
+}
+
+function needsAttention(lead: Lead) {
+  if (!isOpenLead(lead.status)) return false;
+  const when = relativeFollowUp(lead.nextFollowUpAt);
+  return when.tone === 'overdue' || when.tone === 'today';
+}
+

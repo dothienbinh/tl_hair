@@ -1,0 +1,2222 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  ApiError,
+  claimLead,
+  clearDuplicateLabel,
+  addCommercial,
+  createApiKey,
+  createMessageTemplate,
+  createSystemNote,
+  createUser,
+  getApiKeys,
+  getAssets,
+  getAllLeads,
+  getCrawlDuplicates,
+  getCrawlRaw,
+  getCrawlRecords,
+  getFirstContactLimits,
+  getLead,
+  getLeadMessages,
+  getOrders,
+  getLeads,
+  getMessageTemplates,
+  getReport,
+  getStatusHistory,
+  getSystemNotes,
+  getSystemSettings,
+  updateLeadContactDetails,
+  getUsers,
+  logLeadMessage,
+  markAssetPosted,
+  regenerateApiKey,
+  releaseLeadHold,
+  revokeApiKey,
+  setAllowRepost,
+  setDoNotContact,
+  updateUser,
+  uploadAsset,
+  updateLeadStatus,
+  updateMessageTemplate,
+  updateSystemSetting,
+  type ApiKeySummary,
+  type CrawlRecord,
+  type CommercialDoc,
+  type Lead,
+  type LeadMessage,
+  type MessageTemplate,
+  type Report,
+  type StoredAsset,
+} from "../lib/api";
+import {
+  holdHoursRemaining,
+  kpiCounterText,
+  statusLabel,
+} from "../lib/system-ui.mjs";
+import { categoryLabel, countryName, filterStatusHistory, formatMoney, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
+import { AppShell } from "./app-shell";
+import { useSession } from "./auth-gate";
+import { LostReasonDialog } from "./lost-reason-dialog";
+import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
+import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
+import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
+
+import { Pagination, useListPagination } from "./ui";
+
+const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost"];
+const SALES_TRANSITIONS: Record<string, string[]> = {
+  new: ["lost"],
+  contacted: ["replied", "interested", "won", "lost"],
+  replied: ["interested", "won", "lost"],
+  interested: ["won", "lost"],
+  won: [],
+  lost: [],
+};
+const statusClass = (value: string) => `status-pill status-${value}`;
+const scoreValue = (lead: Lead) => Number(lead.potentialScore ?? lead.score ?? 0);
+const compareNewQueue = (a: Lead, b: Lead) => scoreValue(b) - scoreValue(a)
+  || Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? '')
+  || (b.reviewsCount ?? b.reviewCount ?? -1) - (a.reviewsCount ?? a.reviewCount ?? -1)
+  || new Intl.Collator('vi').compare(a.businessName, b.businessName);
+const hoursText = (until?: string) => `${holdHoursRemaining(until ?? "")}h`;
+const dateText = (value?: string | null) =>
+  value
+    ? new Intl.DateTimeFormat("vi-VN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Ho_Chi_Minh",
+      }).format(new Date(value))
+    : "—";
+
+function ChannelDots({ lead }: { lead: Lead }) {
+  const channels = lead.contactedChannels ?? [];
+  const instagram = Boolean(lead.instagramUrl || lead.instagramHandle);
+  const whatsapp = Boolean(lead.whatsapp || lead.phone || lead.whatsappE164);
+  return (
+    <span>
+      {instagram && (
+        <span
+          className={`channel-dot ${channels.includes("instagram") ? "channel-dot--instagram" : "channel-dot--available"}`}
+          title={
+            channels.includes("instagram")
+              ? "Đã DM Instagram"
+              : "Có Instagram, chưa DM"
+          }
+        />
+      )}
+      {whatsapp && (
+        <span
+          className={`channel-dot ${channels.includes("whatsapp") ? "channel-dot--whatsapp" : "channel-dot--available"}`}
+          title={
+            channels.includes("whatsapp")
+              ? "Đã DM WhatsApp"
+              : "Có WhatsApp, chưa DM"
+          }
+        />
+      )}
+    </span>
+  );
+}
+
+function StatusBadge({ lead }: { lead: Lead }) {
+  return (
+    <span className={statusClass(lead.status)}>
+      {statusLabel(lead.status)}
+      {lead.status === "contacted" && <ChannelDots lead={lead} />}
+    </span>
+  );
+}
+
+function Score({ lead }: { lead: Lead }) {
+  const value = scoreValue(lead);
+  return (
+    <span
+      className={`score-square ${value >= 70 ? "high" : value >= 40 ? "medium" : ""}`}
+      title="Điểm tiềm năng"
+    >
+      {value}
+    </span>
+  );
+}
+
+export function SystemDashboard() {
+  const overviewCache = readCache<{ leads: Lead[]; due: Lead[]; limits?: { used: number; limit: number }; statusCounts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("overview")?.value;
+  const [leads, setLeads] = useState<Lead[]>(overviewCache?.leads ?? []);
+  const [due, setDue] = useState<Lead[]>(overviewCache?.due ?? []);
+  const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(overviewCache?.limits);
+  const [countsByStatus, setCountsByStatus] = useState(overviewCache?.statusCounts ?? null);
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(Boolean(overviewCache));
+  useEffect(() => {
+    void cachedRequest("overview", () => Promise.all([
+      getLeads(), getLeads(false, { status: "new" }), import("../lib/api").then((api) => api.getFollowUpsDue()), getFirstContactLimits(), import("../lib/api").then((api) => api.getLeadCounts()),
+    ]).then(([all, newQueue, follow, counter, statusCounts]) => ({ leads: [...all.data, ...newQueue.data], due: [...follow.overdue, ...follow.today], limits: counter.channels[0], statusCounts })), {
+      onValue: (data) => { setLeads(data.leads); setDue(data.due); if (data.limits) setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
+    })
+      .catch(() => setError("Không tải được số liệu."));
+  }, []);
+  const counts = countsByStatus?.statuses ?? {};
+  const tasks = [...new Map([
+    ...due,
+    ...leads.filter((lead) => lead.status === "replied" && !lead.doNotContact),
+    ...leads.filter((lead) => lead.status === "new" && !lead.doNotContact && !lead.hiddenAsDuplicate && !lead.holdBy).sort(compareNewQueue).slice(0, 5),
+  ].map((lead) => [lead._id, lead])).values()];
+  return (
+    <AppShell title="Tổng quan">
+      <div className="page-body">
+        {error && <p className="notice">{error}</p>}
+        <div className="screen-stats">
+          <Stat label="Tổng khách hàng" value={countsByStatus ? countsByStatus.total : <SkeletonBlock />} />
+          <Stat label="Khách mới" value={loaded ? counts.new ?? 0 : <SkeletonBlock />} />
+          <Stat label="Đã phản hồi" value={loaded ? counts.replied ?? 0 : <SkeletonBlock />} />
+          <Stat label="Thành công" value={loaded ? counts.won ?? 0 : <SkeletonBlock />} />
+        </div>
+        <div className="screen-grid cols-2">
+          <section className="screen-card">
+            <h2>Hành trình khách hàng</h2>
+            {STATUSES.map((s) => (
+              <div key={s} className="funnel-row">
+                <span className={statusClass(s)}>{statusLabel(s)}</span>
+                <div className="funnel-track">
+                  <span
+                    style={{
+                      width: `${countsByStatus?.total ? (Number(counts[s] ?? 0) / countsByStatus.total) * 100 : 0}%`,
+                    }}
+                  />
+                </div>
+                <b>{countsByStatus ? counts[s] ?? 0 : <SkeletonBlock />}</b>
+              </div>
+            ))}
+          </section>
+          <section className="screen-card">
+            <h2>Việc hôm nay</h2>
+            <p className="muted">Liên hệ lần đầu hôm nay</p>
+            <p className="kpi-big">
+              {limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />}
+            </p>
+            <p className="subtle">
+              {countsByStatus ? `Khách đang giữ: ${countsByStatus.held} · Cần trả lời: ${countsByStatus.replied}` : <SkeletonBlock />}
+            </p>
+            <div className="divider" />
+            {tasks.slice(0, 6).map((lead) => (
+              <Link
+                className="task-row"
+                href={`/leads/${lead._id}`}
+                key={lead._id}
+              >
+                <div className="task-row-main">
+                  <strong>{lead.businessName}</strong>
+                  <small>{lead.city || lead.country || "—"}</small>
+                </div>
+                <StatusBadge lead={lead} />
+              </Link>
+            ))}
+            {!loaded && <DetailSkeleton />}
+            {loaded && tasks.length === 0 && (
+              <p className="subtle">Chưa có việc cần làm.</p>
+            )}
+          </section>
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+
+function SkeletonBlock() { return <span className="skeleton skeleton--value" aria-label="Đang tải" />; }
+function DetailSkeleton() { return <section className="screen-card detail-skeleton"><SkeletonBlock /><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /></section>; }
+
+function Stat({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <article className="screen-stat">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </article>
+  );
+}
+
+export function SystemLeads() {
+  const session = useSession();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const filterUrl = `/leads${searchParams.toString() ? `?${searchParams}` : ""}`;
+  const filterParamsRef = useRef(new URLSearchParams(searchParams.toString()));
+  const [leads, setLeads] = useState<Lead[]>(() => readCache<{ leads: Lead[] }>("leads")?.value?.leads ?? []);
+  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const [status, setStatus] = useState(searchParams.get("status") ?? "all");
+  const [country, setCountry] = useState(searchParams.get("country") ?? "all");
+  const [market, setMarket] = useState(searchParams.get("market") ?? "all");
+  const [phoneReview, setPhoneReview] = useState(searchParams.get("phoneReview") === "1");
+  const [duplicateOnly, setDuplicateOnly] = useState(searchParams.get("duplicate") === "1");
+  const [sort, setSort] = useState(searchParams.get("sort") ?? "score");
+  const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
+  const [error, setError] = useState("");
+  const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(() => readCache<{ leads: Lead[]; counter: { channels: Array<{ used: number; limit: number }> } }>("leads")?.value?.counter.channels[0]);
+  const restoredScrollKey = useRef<string | null>(null);
+  const updateFilterParam = (key: string, value: string) => {
+    const next = new URLSearchParams(filterParamsRef.current);
+    if (value) next.set(key, value); else next.delete(key);
+    filterParamsRef.current = next;
+    const nextUrl = `/leads${next.size ? `?${next}` : ""}`;
+    saveLastLeadsListUrl(nextUrl);
+    router.replace(nextUrl, { scroll: false });
+  };
+  const load = () =>
+    cachedRequest("leads", () => Promise.all([getAllLeads(false, { status: status === "all" ? undefined : status }), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
+      onValue: ({ leads: rows, counter }) => {
+        setLeads(rows);
+        setLoaded(true);
+        const first = counter.channels[0];
+        if (first) setLimits({ used: first.used, limit: first.limit });
+      },
+    })
+      .catch(() => setError("Không tải được danh sách khách hàng."));
+  useEffect(() => {
+    void load();
+  }, [status]);
+  useEffect(() => {
+    filterParamsRef.current = new URLSearchParams(searchParams.toString());
+    setQuery(searchParams.get("q") ?? "");
+    setStatus(searchParams.get("status") ?? "all");
+    setCountry(searchParams.get("country") ?? "all");
+    setMarket(searchParams.get("market") ?? "all");
+    setPhoneReview(searchParams.get("phoneReview") === "1");
+    setDuplicateOnly(searchParams.get("duplicate") === "1");
+    setSort(searchParams.get("sort") ?? "score");
+  }, [searchParams]);
+  useEffect(() => {
+    saveLastLeadsListUrl(filterUrl);
+  }, [filterUrl]);
+  useEffect(() => {
+    const element = getListScrollElement();
+    if (!element) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastSave = 0;
+    const saveNow = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      saveListScroll(filterUrl, element);
+      lastSave = Date.now();
+    };
+    const onScroll = () => {
+      if (timer) return;
+      const delay = Math.max(0, 100 - (Date.now() - lastSave));
+      timer = setTimeout(saveNow, delay);
+    };
+    const onInternalPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (!anchor) return;
+      const destination = new URL(anchor.getAttribute("href") ?? "", window.location.href);
+      if (destination.origin === window.location.origin) saveNow();
+    };
+    element.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", saveNow);
+    document.addEventListener("pointerdown", onInternalPointerDown, true);
+    return () => {
+      saveNow();
+      element.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", saveNow);
+      document.removeEventListener("pointerdown", onInternalPointerDown, true);
+    };
+  }, [filterUrl]);
+  useLayoutEffect(() => {
+    if (!loaded || restoredScrollKey.current === filterUrl) return;
+    const element = getListScrollElement();
+    if (!element) return;
+    let attempts = 0;
+    let frame = 0;
+    const retryCap = 12;
+    const restore = () => {
+      const position = readListScroll(filterUrl);
+      const expectedHeight = position === 0 ? 0 : position + element.clientHeight;
+      if (restoreListScroll(filterUrl, element, expectedHeight)) {
+        restoredScrollKey.current = filterUrl;
+        return;
+      }
+      attempts += 1;
+      if (attempts < retryCap) frame = requestAnimationFrame(restore);
+      // Leave the key unmarked on cap so a later leads.length change can retry.
+    };
+    restore();
+    return () => cancelAnimationFrame(frame);
+  }, [filterUrl, loaded, leads.length]);
+  const countries = [
+    ...new Set(leads.map((lead) => lead.country).filter(Boolean)),
+  ] as string[];
+  const markets = [...new Set(leads.map((lead) => lead.market).filter(Boolean))] as string[];
+  const filtered = leads
+    .filter(
+      (lead) =>
+        (status === "all" || lead.status === status) &&
+        (country === "all" || lead.country === country) &&
+        (market === "all" || lead.market === market) &&
+        (!phoneReview || lead.phoneNeedsReview) &&
+        (!duplicateOnly || lead.hiddenAsDuplicate) &&
+        `${lead.businessName} ${lead.city ?? ""} ${lead.phone ?? ""} ${lead.instagramHandle ?? ""}`
+          .toLowerCase()
+          .includes(query.toLowerCase()),
+    )
+    .sort((a, b) => status === "new" ? compareNewQueue(a, b) : sort === "name" ? new Intl.Collator("vi").compare(a.businessName, b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : scoreValue(b) - scoreValue(a));
+  const pagination = useListPagination(filtered);
+  useEffect(() => { pagination.setPage(1); }, [filterUrl]);
+  const canClaim = session?.role === "admin" || session?.role === "sales_lead";
+  async function claim(lead: Lead) {
+    try {
+      await claimLead(lead._id);
+      invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCache(`lead:${lead._id}`);
+      await load();
+      setError("");
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError && cause.status === 429
+          ? "Đã đạt giới hạn liên hệ lần đầu hôm nay."
+          : "Không thể nhận khách này. Vui lòng tải lại để kiểm tra quyền giữ.",
+      );
+    }
+  }
+  return (
+    <AppShell
+      title="Khách hàng"
+      actions={
+        <button className="primary-button" onClick={() => void load()}>
+          Làm mới danh sách
+        </button>
+      }
+    >
+      <div className="page-body">
+        {error && <p className="notice">{error}</p>}
+        <div className="toolbar">
+          <input
+            aria-label="Tìm khách hàng"
+            placeholder="Tìm tên, thành phố, số điện thoại…"
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); updateFilterParam("q", e.target.value); }}
+          />
+          <select value={status} onChange={(e) => { setStatus(e.target.value); updateFilterParam("status", e.target.value === "all" ? "" : e.target.value); }}>
+            <option value="all">Tất cả trạng thái</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {statusLabel(s)}
+              </option>
+            ))}
+          </select>
+          <select value={country} onChange={(e) => { setCountry(e.target.value); updateFilterParam("country", e.target.value === "all" ? "" : e.target.value); }}>
+            <option value="all">Tất cả thị trường</option>
+            {countries.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+          <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>
+          <select value={sort} onChange={(event) => { setSort(event.target.value); updateFilterParam("sort", event.target.value === "score" ? "" : event.target.value); }} aria-label="Sắp xếp khách hàng"><option value="score">Điểm tiềm năng cao nhất</option><option value="created">Mới cập nhật</option><option value="name">Tên A–Z</option></select>
+          <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
+          <label className="filter-check"><input type="checkbox" checked={duplicateOnly} onChange={(event) => { setDuplicateOnly(event.target.checked); updateFilterParam("duplicate", event.target.checked ? "1" : ""); }} /> Bản trùng</label>
+          {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
+          {limits ? <span className="subtle">Liên hệ lần đầu hôm nay: {limits.used}/{limits.limit}</span> : <SkeletonBlock />}
+        </div>
+        <div className="table-wrap">
+          <table className="data-table leads-table">
+            <colgroup>
+              <col style={{ width: "35%" }} />
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "7%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "12%" }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Khách hàng</th>
+                <th>Thị trường</th>
+                <th>Điểm</th>
+                <th>Trùng</th>
+                <th>Trạng thái</th>
+                <th>Người giữ</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!loaded && Array.from({ length: 6 }, (_, index) => <tr key={`loading-${index}`} className="skeleton-row">{[35,14,7,8,12,12,12].map((width, cell) => <td key={cell}><span className="skeleton skeleton--line" style={{ width: `${Math.max(width * 1.5, 52)}px` }} /></td>)}</tr>)}
+              {pagination.pageItems.map((lead) => (
+                <tr key={lead._id}>
+                  <td>
+                    <Link
+                      className="lead-name-link"
+                      href={`/leads/${lead._id}`}
+                      scroll={false}
+                    >
+                        {lead.businessName}
+                    </Link>
+                    <div className="subtle">
+                      {categoryLabel(lead.type || lead.customerType) || "—"}
+                    </div>
+                    {lead.hiddenAsDuplicate && lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Khách chính</Link>}
+                  </td>
+                  <td>
+                    {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
+                      "—"}
+                  </td>
+                  <td>
+                    <Score lead={lead} />
+                  </td>
+                  <td>
+                    {lead.duplicateMatches?.length ? (
+                      <details>
+                        <summary className="link">
+                          {lead.duplicateMatches.length} khách trùng
+                        </summary>
+                        {lead.duplicateMatches?.map((m) => <p key={m.id}><Link className="link" href={`/leads/${m.id}`}>{m.businessName}</Link> · {m.matchedOn.join(", ")}</p>)}
+                      </details>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>
+                    <StatusBadge lead={lead} />
+                    {lead.hiddenAsDuplicate && <span className="badge badge--muted">Bản trùng</span>}
+                    {lead.doNotContact && (
+                      <span className="dnc-badge">Không liên hệ</span>
+                    )}
+                  </td>
+                  <td>
+                    {lead.ownerLabel || lead.holdByLabel || "—"}
+                    {lead.holdBy && lead.holdUntil && (
+                      <div className="hold-pill">
+                        Đang giữ · {lead.holdByLabel} · còn{" "}
+                        {hoursText(lead.holdUntil)}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    {lead.status === "new" &&
+                    !lead.doNotContact &&
+                    canClaim &&
+                    !lead.ownerId && !lead.holdBy ? (
+                      <button
+                        className="outline-button"
+                        disabled={Boolean(limits && limits.used >= limits.limit)}
+                        onClick={() => void claim(lead)}
+                        title={limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined}>
+                        Nhận khách
+                      </button>
+                    ) : (
+                      <span className="subtle">
+                        {lead.doNotContact ? "Đang chặn liên hệ" : "—"}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loaded && filtered.length === 0 && (
+            <p className="screen-card subtle">Không có khách phù hợp bộ lọc.</p>
+          )}
+        </div>
+        {filtered.length > 0 && <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={filtered.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />}
+      </div>
+    </AppShell>
+  );
+}
+
+export function SystemLeadDetail() {
+  const params = useParams<{ id: string }>();
+  const id = params.id;
+  const session = useSession();
+  const [leadsListUrl, setLeadsListUrl] = useState("/leads");
+  useEffect(() => setLeadsListUrl(readLastLeadsListUrl()), []);
+  const [lead, setLead] = useState<Lead | null>(() => readCache<{ lead: Lead }>(`lead:${id}`)?.value?.lead ?? null);
+  const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[] }>(`lead:${id}`)?.value;
+  const [messages, setMessages] = useState<LeadMessage[]>(detailCache?.messages ?? []);
+  const [history, setHistory] = useState<
+    Array<{
+      from?: string;
+      to: string;
+      at: string;
+      actorLabel?: string;
+      lostReason?: string;
+    }>
+  >(() => detailCache?.history ?? []);
+  const [orders, setOrders] = useState<CommercialDoc[]>(detailCache?.orders ?? []);
+  const [orderProduct, setOrderProduct] = useState("");
+  const [orderTotal, setOrderTotal] = useState("");
+  const [orderCurrency, setOrderCurrency] = useState("USD");
+  const [lostDialogOpen, setLostDialogOpen] = useState(false);
+  const [dncReasons, setDncReasons] = useState(["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
+  const [error, setError] = useState("");
+  const [dncReason, setDncReason] = useState("");
+  const [entryDirection, setEntryDirection] = useState<"outbound" | "inbound">(
+    "inbound",
+  );
+  const [entryChannel, setEntryChannel] = useState<
+    "instagram" | "whatsapp" | "other"
+  >("instagram");
+  const [entryText, setEntryText] = useState("");
+  const [limits, setLimits] = useState<{ used: number; limit: number }>();
+  const [contactEditorOpen, setContactEditorOpen] = useState(false);
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactDraft, setContactDraft] = useState({ phone: "", whatsapp: "", instagramUrl: "", email: "", website: "", facebook: "", address: "", street: "" });
+  const load = () =>
+    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id)])
+      .then(([l, m, h, counter, settings, orderRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows })), {
+      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows }) => {
+        setLead(leadData);
+        setMessages(messageRows);
+        setHistory(historyRows);
+        setOrders(orderRows);
+        setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
+        const first = counter.channels[0];
+        if (first) setLimits({ used: first.used, limit: first.limit });
+      },
+    })
+      .catch(() => setError("Không tải được hồ sơ khách hàng."));
+  useEffect(() => {
+    void load();
+  }, [id]);
+  if (!lead)
+    return (
+      <AppShell title="Chi tiết khách">
+        <div className="page-body">{error || <DetailSkeleton />}</div>
+      </AppShell>
+    );
+  const admin = session?.role === "admin";
+  const canSell = admin || session?.role === "sales_lead";
+  async function changeStatus(next: string) {
+    if (!lead) return;
+    if (next === "lost" && lead.status !== "lost") { setLostDialogOpen(true); return; }
+    try {
+      await updateLeadStatus(id, { status: next });
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
+      setError("");
+      await load();
+    } catch {
+      setError("Không thể cập nhật trạng thái.");
+    }
+  }
+  async function saveContactDetails(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setContactSaving(true);
+    try {
+      const updated = await updateLeadContactDetails(id, contactDraft);
+      setLead(updated);
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach");
+      setContactEditorOpen(false);
+      setError("");
+    } catch {
+      setError("Không lưu được thông tin liên hệ.");
+    } finally {
+      setContactSaving(false);
+    }
+  }
+  async function saveLost(reason: string, note?: string) {
+    await updateLeadStatus(id, { status: "lost", lostReason: reason, lostReasonNote: note });
+    invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
+    setLostDialogOpen(false);
+    setError("");
+    await load();
+  }
+  async function toggleDnc() {
+    try {
+      await setDoNotContact(id, !lead!.doNotContact, dncReason);
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
+      setDncReason("");
+      await load();
+    } catch {
+      setError("Không thể cập nhật cờ Không liên hệ.");
+    }
+  }
+  async function claim() {
+    try {
+      await claimLead(id);
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
+      await load();
+    } catch {
+      setError("Không thể nhận khách này.");
+    }
+  }
+  async function logExchange() {
+    if (!entryText.trim()) return;
+    try {
+      await logLeadMessage(id, {
+        direction: entryDirection,
+        channel: entryChannel,
+        text: entryText.trim(),
+      });
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
+      setEntryText("");
+      setError("");
+      await load();
+    } catch {
+      setError(
+        "Không ghi được trao đổi. Hãy kiểm tra quyền giữ khách và cờ Không liên hệ.",
+      );
+    }
+  }
+  async function saveOrder() {
+    const total = Number(orderTotal);
+    if (!orderProduct.trim() || !Number.isFinite(total) || total < 0) return;
+    try {
+      await addCommercial(id, "order", { currency: orderCurrency, lines: [{ product: orderProduct.trim(), quantity: 1, unitPrice: total }] });
+      setOrderProduct("");
+      setOrderTotal("");
+      await load();
+    } catch {
+      setError("Không lưu được đơn hàng.");
+    }
+  }
+  const firstContactLocked = Boolean(lead.status === "new" && entryDirection === "outbound" && limits && limits.used >= limits.limit);
+  const hasRecordPermission =
+    canSell &&
+    !lead.doNotContact &&
+    (admin || lead.ownerId === session?.id || lead.holdBy === session?.id);
+  const canLog = hasRecordPermission && !firstContactLocked;
+  return (
+    <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
+      <div className="page-body detail-page">
+        {error && <p className="notice">{error}</p>}
+        {lead.hiddenAsDuplicate && <section className="screen-card duplicate-label"><strong>Bản trùng</strong><p>Khách chính: {lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn bản trùng.'))}>Bỏ nhãn bản trùng</button>}</section>}
+        <section className="screen-card detail-header">
+          <div>
+            <p className="page-eyebrow">HỒ SƠ KHÁCH HÀNG</p>
+            <h1>{lead.businessName}</h1>
+            <p className="muted">
+              {categoryLabel(lead.type || lead.customerType) || "Chưa phân loại"} ·{" "}
+              {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
+                "Chưa có địa chỉ"}
+            </p>
+            <div className="action-row">
+              <StatusBadge lead={lead} />
+              {lead.doNotContact && (
+                <span className="dnc-badge" title={lead.doNotContactReason}>
+                  Không liên hệ
+                </span>
+              )}
+              <Score lead={lead} />
+            </div>
+          </div>
+          {lead.holdBy ? (
+            <span className="hold-pill">
+              Đang giữ · {lead.holdByLabel} · còn {hoursText(lead.holdUntil)}
+            </span>
+          ) : (
+            canSell &&
+            lead.status === "new" &&
+            !lead.doNotContact && (
+              <button className="primary-button" disabled={Boolean(limits && limits.used >= limits.limit)} title={limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined} onClick={() => void claim()}>
+                Nhận khách
+              </button>
+            )
+          )}
+        </section>
+        <div className="screen-grid cols-2">
+          <section className="screen-card">
+            <div className="contact-section-heading">
+              <h2>Liên hệ</h2>
+              {admin && !contactEditorOpen && <button className="outline-button" type="button" onClick={() => { setContactDraft({ phone: lead.phone ?? "", whatsapp: lead.whatsapp ?? "", instagramUrl: lead.instagramUrl ?? lead.instagramHandle ?? "", email: lead.email ?? "", website: lead.website ?? "", facebook: lead.facebook ?? "", address: lead.address ?? "", street: lead.street ?? "" }); setContactEditorOpen(true); }}>Chỉnh sửa</button>}
+            </div>
+            {contactEditorOpen && admin && <form className="lead-contact-edit" onSubmit={(event) => void saveContactDetails(event)}>
+              {([["phone", "Số điện thoại"], ["whatsapp", "WhatsApp"], ["instagramUrl", "Instagram"], ["email", "Email"], ["website", "Website"], ["facebook", "Facebook"], ["address", "Địa chỉ"], ["street", "Đường"]] as const).map(([key, label]) => <label key={key}><span>{label}</span><input value={contactDraft[key]} onChange={(event) => setContactDraft((draft) => ({ ...draft, [key]: event.target.value }))} /></label>)}
+              <div className="contact-edit-actions"><button className="primary-button" type="submit" disabled={contactSaving}>{contactSaving ? "Đang lưu…" : "Lưu thay đổi"}</button><button className="outline-button" type="button" disabled={contactSaving} onClick={() => setContactEditorOpen(false)}>Hủy</button></div>
+            </form>}
+            <Contact
+              label="Instagram"
+              value={lead.instagramUrl || lead.instagramHandle}
+            />
+            <Contact
+              label="WhatsApp / Điện thoại"
+              value={lead.whatsapp || lead.phone}
+              phoneNeedsReview={lead.phoneNeedsReview}
+            />
+            <Contact label="Email" value={lead.email} />
+            <Contact label="Website" value={lead.website} />
+            <Contact label="Facebook" value={lead.facebook} />
+            <Contact label="Địa chỉ" value={lead.address || lead.street} />
+            {(lead.rating != null || lead.reviewsCount != null || lead.reviewCount != null) && <Contact label="Đánh giá Google Maps" value={`${lead.rating ?? '—'}${(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}`} />}
+            {lead.secondaryContacts?.map((c, i) => (
+              <Contact
+                key={`${c.kind}-${i}`}
+                label={`Liên hệ phụ · ${c.kind}`}
+                value={c.value}
+              />
+            ))}
+          </section>
+          <section className="screen-card">
+            <h2>Trạng thái và quyền liên hệ</h2>
+            <label className="subtle">Cập nhật trạng thái</label>
+            <div className="action-row">
+              {STATUSES.filter(
+                (s) => s !== "new" || lead.status === "lost",
+              ).map((s) => (
+                <button
+                  key={s}
+                  className="outline-button"
+                  disabled={!canSell || (!admin && !SALES_TRANSITIONS[lead.status]?.includes(s)) || s === lead.status || (s === "new" && !admin)}
+                  title={!admin && !SALES_TRANSITIONS[lead.status]?.includes(s) ? "Trạng thái này chưa thể chọn ở bước hiện tại." : undefined}
+                  onClick={() => void changeStatus(s)}
+                >
+                  {s === "new" ? "Mở lại về Mới" : statusLabel(s)}
+                </button>
+              ))}
+            </div>
+            {!admin && lead.status === "lost" && (
+              <small className="disabled-reason">
+                Chỉ Admin được mở lại khách Không thành.
+              </small>
+            )}
+            <div className="reason-form">
+              <select
+                value={dncReason}
+                onChange={(e) => setDncReason(e.target.value)}
+                aria-label="Lý do Không liên hệ"
+              ><option value="">Chọn lý do Không liên hệ</option>{dncReasons.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+              <button
+                className="outline-button"
+                disabled={
+                  lead.doNotContact ? !admin : !canSell || !dncReason.trim()
+                }
+                onClick={() => void toggleDnc()}
+              >
+                {lead.doNotContact ? "Gỡ cờ (Admin)" : "Đánh dấu Không liên hệ"}
+              </button>
+            </div>
+            {admin && lead.holdBy && (
+              <button
+                className="outline-button"
+                onClick={() => void releaseLeadHold(id).then(load)}
+              >
+                Thả giữ khách
+              </button>
+            )}
+          </section>
+          <section className="screen-card">
+            <h2>Nhật ký trao đổi</h2>
+            {messages.map((m) => (
+              <div className="history-row" key={m._id}>
+                <span className="channel-chip">
+                  {m.channel === "instagram"
+                    ? "IG"
+                    : m.channel === "whatsapp"
+                      ? "WA"
+                      : "Khác"}
+                </span>
+                <div>
+                  <strong>
+                    {m.direction === "inbound" || m.direction === "reply"
+                      ? "Khách đã trả lời"
+                      : "Đã liên hệ"}
+                  </strong>
+                  {(m.direction === "outbound" || m.direction === "sent") && (
+                    <span className="subtle">
+                      {messages.some(
+                        (reply) =>
+                          (reply.direction === "inbound" ||
+                            reply.direction === "reply") &&
+                          new Date(reply.occurredAt) > new Date(m.occurredAt),
+                      )
+                        ? "Khách đã trả lời"
+                        : "Chưa trả lời"}
+                    </span>
+                  )}
+                  <p>{m.body || m.summary || "—"}</p>
+                  <small>
+                    {dateText(m.occurredAt)} · {m.actorLabel || "—"}
+                  </small>
+                </div>
+              </div>
+            ))}
+            {messages.length === 0 && (
+              <p className="subtle">Chưa có trao đổi được ghi lại.</p>
+            )}
+            <div className="exchange-form">
+              <div className="action-row">
+                <select
+                  value={entryDirection}
+                  disabled={!hasRecordPermission}
+                  onChange={(e) =>
+                    setEntryDirection(e.target.value as "outbound" | "inbound")
+                  }
+                  aria-label="Chiều trao đổi"
+                >
+                  <option value="inbound">Khách đã nhắn</option>
+                  <option value="outbound">Đã nhắn khách</option>
+                </select>
+                <select
+                  value={entryChannel}
+                  disabled={!canLog}
+                  onChange={(e) =>
+                    setEntryChannel(
+                      e.target.value as "instagram" | "whatsapp" | "other",
+                    )
+                  }
+                  aria-label="Kênh trao đổi"
+                >
+                  <option value="instagram">Instagram</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="other">Khác</option>
+                </select>
+              </div>
+              <textarea
+                value={entryText}
+                disabled={!canLog}
+                onChange={(e) => setEntryText(e.target.value)}
+                placeholder="Ghi nội dung trao đổi đã diễn ra"
+              />
+              <button
+                className="outline-button"
+                disabled={!canLog || !entryText.trim()}
+                onClick={() => void logExchange()}
+              >
+                Ghi nhật ký trao đổi
+              </button>
+              {!canLog && (
+                <small className="disabled-reason">
+                  {lead.doNotContact
+                    ? "Khách đã được đánh dấu Không liên hệ."
+                    : firstContactLocked
+                      ? kpiCounterText(limits?.used ?? 0, limits?.limit ?? 20)
+                    : !canSell
+                      ? "Vai trò Chỉ xem không thể ghi thay đổi."
+                      : "Nhận khách trước khi ghi nhật ký trao đổi."}
+                </small>
+              )}
+            </div>
+          </section>
+          <section className="screen-card">
+            <h2>Đơn hàng</h2>
+            {orders.map((order) => <p className="history-line" key={order._id}>{order.lines.map((line) => line.product).join(", ")} · {formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</p>)}
+            {orders.length === 0 && <p className="subtle">Chưa ghi nhận đơn hàng.</p>}
+            {canSell && <div className="reason-form">
+              <input value={orderProduct} onChange={(event) => setOrderProduct(event.target.value)} placeholder="Sản phẩm / đơn hàng" aria-label="Sản phẩm trong đơn" />
+              <input type="number" min="0" step="0.01" value={orderTotal} onChange={(event) => setOrderTotal(event.target.value)} placeholder="Giá trị đơn" aria-label="Giá trị đơn hàng" />
+              <select value={orderCurrency} onChange={(event) => setOrderCurrency(event.target.value)} aria-label="Đơn vị tiền tệ"><option>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>VND</option></select>
+              <button className="outline-button" disabled={!orderProduct.trim() || !orderTotal || Number(orderTotal) < 0} onClick={() => void saveOrder()}>Ghi nhận đơn</button>
+            </div>}
+          </section>
+          <section className="screen-card">
+            <h2>Thay đổi trạng thái</h2>
+            {history.length === 0 && <p className="subtle">Chưa có thay đổi trạng thái</p>}
+            {history.map((event, i) => (
+              <p className="history-line" key={`${event.at}-${i}`}>
+                {statusLabel(event.from || "new")} →{" "}
+                <b>{statusLabel(event.to)}</b> · {dateText(event.at)} ·{" "}
+                {event.actorLabel || "—"}
+                {event.lostReason ? ` · ${event.lostReason}` : ""}
+              </p>
+            ))}
+          </section>
+          {lead.duplicateMatches?.length ? (
+            <section className="screen-card">
+              <h2>Khách trùng</h2>
+              {lead.duplicateMatches?.map((m) => (
+                <p key={m.id}>
+                  <Link href={`/leads/${m.id}`} className="link">
+                    {m.businessName}
+                  </Link>{" "}
+                  · {m.matchedOn.join(", ")}
+                </p>
+              ))}
+            </section>
+          ) : null}
+        </div>
+      </div>
+      {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
+    </AppShell>
+  );
+}
+function Contact({ label, value, phoneNeedsReview }: { label: string; value?: string; phoneNeedsReview?: boolean }) {
+  return (
+    <div className="contact-line">
+      <span>{label}</span>
+      <strong>{value || "Chưa có"}{phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</strong>
+    </div>
+  );
+}
+
+export function SystemOutreach() {
+  const session = useSession();
+  const outreachCache = readCache<{ leads: Lead[]; due: Lead[]; templates: MessageTemplate[]; limits?: { used: number; limit: number }; counts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("outreach")?.value;
+  const [leads, setLeads] = useState<Lead[]>(outreachCache?.leads ?? []);
+  const [due, setDue] = useState<Lead[]>(outreachCache?.due ?? []);
+  const [templates, setTemplates] = useState<MessageTemplate[]>(outreachCache?.templates ?? []);
+  const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(outreachCache?.limits);
+  const [leadCounts, setLeadCounts] = useState(outreachCache?.counts ?? null);
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(Boolean(outreachCache));
+  const load = () =>
+    cachedRequest("outreach", () => Promise.all([
+      getAllLeads(),
+      import("../lib/api").then((a) => a.getFollowUpsDue()),
+      getMessageTemplates(),
+      getFirstContactLimits(),
+      import("../lib/api").then((a) => a.getLeadCounts()),
+    ]).then(([l, d, t, k, counts]) => ({ leads: l.data, due: [...d.overdue, ...d.today], templates: t, limits: k.channels[0], counts })), {
+      onValue: ({ leads: leadRows, due: dueRows, templates: templateRows, limits: x, counts }) => {
+        setLeads(leadRows);
+        setDue(dueRows);
+        setTemplates(templateRows);
+        setLoaded(true);
+        setLeadCounts(counts);
+        if (x) setLimits({ used: x.used, limit: x.limit });
+      },
+    })
+      .catch(() => setError("Không tải được danh sách Tiếp cận."));
+  useEffect(() => {
+    void load();
+  }, []);
+  const newLeads = leads
+    .filter((l) => l.status === "new" && !l.doNotContact && !l.hiddenAsDuplicate)
+    .sort(compareNewQueue);
+  const noReply = leads.filter(
+    (l) => l.status === "replied" && !l.doNotContact,
+  );
+  const locked = !limits || limits.used >= limits.limit;
+  const quotaLockText = limits ? kpiCounterText(limits.used, limits.limit) : "Đang tải hạn mức liên hệ.";
+  async function mark(lead: Lead) {
+    const t = templates.find((x) => x._id === selected[lead._id]);
+    if (!t) {
+      setError("Chọn mẫu tin trước khi đánh dấu đã DM.");
+      return;
+    }
+    try {
+      await logLeadMessage(lead._id, {
+        direction: "outbound",
+        channel: t.channel,
+        text: t.body,
+        templateId: t._id,
+      });
+      invalidateCache("outreach"); invalidateCache("leads"); invalidateCache("overview"); invalidateCachePrefix("reports:"); invalidateCache(`lead:${lead._id}`);
+      await load();
+      setError("");
+    } catch {
+      setError(
+        "Không ghi nhận được tin đã gửi. Kiểm tra quyền giữ khách và trạng thái Không liên hệ.",
+      );
+    }
+  }
+  return (
+    <AppShell title="Tiếp cận">
+      <div className="page-body">
+        <p className="outreach-quota-line">{limits ? remainingQuotaText(limits.used, limits.limit) : <SkeletonBlock />}</p>
+        {error && <p className="notice">{error}</p>}
+        <div className="screen-stats">
+          <Stat
+            label="Mới DM hôm nay / KPI"
+            value={limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />}
+          />
+          <Stat
+            label="Đã phản hồi"
+            value={leadCounts ? leadCounts.replied : <SkeletonBlock />}
+          />
+          <Stat
+            label="Quan tâm"
+            value={leadCounts ? leadCounts.statuses.interested ?? 0 : <SkeletonBlock />}
+          />
+          <Stat
+            label="Đang giữ"
+            value={leadCounts ? leadCounts.held : <SkeletonBlock />}
+          />
+        </div>
+        <TaskGroup
+          title="Cần DM mới (KPI)"
+          rows={newLeads}
+          templates={templates}
+          selected={selected}
+          setSelected={setSelected}
+          locked={locked}
+          readOnly={session?.role === "viewer"}
+          onMark={mark}
+          onClaim={
+            session?.role === "viewer"
+              ? undefined
+              : async (l) => {
+                  try {
+                    await claimLead(l._id);
+                    await load();
+                  } catch {
+                    setError("Không thể nhận khách này.");
+                  }
+                }
+          }
+          lockText={quotaLockText}
+          currentUserId={session?.id}
+          newLeadQueue
+          loaded={loaded}
+        />
+        <TaskGroup
+          title="Cần trả lời"
+          rows={noReply}
+          templates={templates}
+          selected={selected}
+          setSelected={setSelected}
+          locked={false}
+          readOnly={session?.role === "viewer"}
+          onMark={mark}
+          currentUserId={session?.id}
+          loaded={loaded}
+        />
+        <TaskGroup
+          title="Cần chăm sóc lại"
+          rows={due}
+          templates={templates}
+          selected={selected}
+          setSelected={setSelected}
+          locked={false}
+          readOnly={session?.role === "viewer"}
+          onMark={mark}
+          currentUserId={session?.id}
+          loaded={loaded}
+        />
+      </div>
+    </AppShell>
+  );
+}
+function TaskGroup({
+  title,
+  rows,
+  templates,
+  selected,
+  setSelected,
+  locked,
+  readOnly,
+  onMark,
+  onClaim,
+  lockText,
+  currentUserId,
+  newLeadQueue = false,
+  loaded = true,
+}: {
+  title: string;
+  rows: Lead[];
+  templates: MessageTemplate[];
+  selected: Record<string, string>;
+  setSelected: (
+    fn: (v: Record<string, string>) => Record<string, string>,
+  ) => void;
+  locked: boolean;
+  readOnly?: boolean;
+  onMark: (l: Lead) => void;
+  onClaim?: (l: Lead) => void;
+  lockText?: string;
+  currentUserId?: string;
+  newLeadQueue?: boolean;
+  loaded?: boolean;
+}) {
+  const pagination = useListPagination(rows);
+  return (
+    <section className="screen-card task-group">
+      <h2>{title}</h2>
+      {locked && lockText && <p className="disabled-reason">{lockText}</p>}
+      {!loaded && <div className="task-skeleton"><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /></div>}
+      {loaded && rows.length === 0 && (
+        <p className="subtle">Chưa có khách trong nhóm này.</p>
+      )}
+      {pagination.pageItems.map((lead) => {
+        const ownedByAnother = Boolean((lead.ownerId && lead.ownerId !== currentUserId) || (lead.holdBy && lead.holdBy !== currentUserId));
+        const actionsDisabled = readOnly || ownedByAnother;
+        return (
+        <div className="task-row" key={lead._id}>
+          <div className="task-row-main">
+            <Link href={`/leads/${lead._id}`} className="lead-name-link">
+              {lead.businessName}
+            </Link>
+            <small>
+              {lead.city || lead.country || "—"} · Điểm {scoreValue(lead)}{lead.rating != null ? ` · ${lead.rating}` : ''}{(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}
+            </small>
+          </div>
+          {newLeadQueue && lead.holdBy && lead.holdBy !== currentUserId && (
+            <span className="hold-pill">Đang giữ · {lead.holdByLabel} · còn {hoursText(lead.holdUntil)}</span>
+          )}
+          {newLeadQueue && !lead.holdBy && !lead.ownerId && onClaim && (
+            <button className="primary-button" disabled={locked || lead.doNotContact} title={locked ? lockText : undefined} onClick={() => onClaim(lead)}>
+              Nhận khách
+            </button>
+          )}
+          {(!newLeadQueue || Boolean(currentUserId && (lead.ownerId === currentUserId || lead.holdBy === currentUserId))) && <>
+          <select
+            disabled={actionsDisabled || lead.doNotContact}
+            aria-label={`Mẫu tin cho ${lead.businessName}`}
+            value={selected[lead._id] || ""}
+            onChange={(e) =>
+              setSelected((v) => ({ ...v, [lead._id]: e.target.value }))
+            }
+          >
+            <option value="">Chọn mẫu tin</option>
+            {templates.map((t) => (
+              <option key={t._id} value={t._id}>
+                {t.name} ·{" "}
+                {t.channel === "instagram" ? "Instagram" : "WhatsApp"}
+              </option>
+            ))}
+          </select>
+          <button
+            className="outline-button"
+            disabled={actionsDisabled || lead.doNotContact || !selected[lead._id]}
+            title={
+              lead.doNotContact
+                ? "Khách đã được đánh dấu Không liên hệ"
+                : undefined
+            }
+            onClick={() => {
+              const t = templates.find((x) => x._id === selected[lead._id]);
+              if (t) void navigator.clipboard.writeText(t.body);
+            }}
+          >
+            Sao chép
+          </button>
+          <button
+            className="outline-button"
+            disabled={
+              actionsDisabled || !selected[lead._id] || locked || lead.doNotContact
+            }
+            title={
+              lead.doNotContact
+                ? "Khách đã được đánh dấu Không liên hệ"
+                : locked
+                  ? lockText
+                  : undefined
+            }
+            onClick={() => onMark(lead)}
+          >
+            Đánh dấu đã DM
+          </button>
+          </>}
+        </div>
+        );
+      })}
+      <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={rows.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+    </section>
+  );
+}
+
+export function SystemCrawlHistory() {
+  const [runs, setRuns] = useState<CrawlRecord[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [selected, setSelected] = useState<CrawlRecord | null>(null);
+  const [dups, setDups] = useState<
+    Array<{
+      rawRecord: Record<string, unknown>;
+      leadId?: string;
+      leadName?: string;
+      matchedOn: string[];
+      sameBatch: boolean;
+    }>
+  >([]);
+  const [error, setError] = useState("");
+  const pagination = useListPagination(runs);
+  const duplicatePagination = useListPagination(dups);
+  useEffect(() => {
+    void getCrawlRecords()
+      .then((rows) => { setRuns(rows); setLoaded(true); })
+      .catch(() => { setError("Không tải được lịch sử crawl."); setLoaded(true); });
+  }, []);
+  async function showDuplicates(run: CrawlRecord) {
+    setSelected(run);
+    try {
+      setDups(await getCrawlDuplicates(run._id));
+    } catch {
+      setError("Không tải được danh sách khách trùng.");
+    }
+  }
+  async function downloadRaw(run: CrawlRecord) {
+    try {
+      const raw = await getCrawlRaw(run._id);
+      const blob = new Blob([JSON.stringify(raw, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `crawl-${run._id}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError("Không tải được dữ liệu gốc.");
+    }
+  }
+  const sums = runs.reduce(
+    (a, r) => ({
+      received: a.received + r.received,
+      added: a.added + r.added,
+      duplicates: a.duplicates + r.duplicates,
+    }),
+    { received: 0, added: 0, duplicates: 0 },
+  );
+  return (
+    <AppShell title="Lịch sử crawl">
+      <div className="page-body">
+        {error && <p className="notice">{error}</p>}
+        <div className="screen-stats">
+          <Stat label="Số lần chạy" value={loaded ? runs.length : <SkeletonBlock />} />
+          <Stat label="Đã nhận" value={loaded ? sums.received : <SkeletonBlock />} />
+          <Stat label="Thêm mới" value={loaded ? sums.added : <SkeletonBlock />} />
+          <Stat label="Trùng bỏ qua" value={loaded ? sums.duplicates : <SkeletonBlock />} />
+        </div>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Nguồn / tiêu chí</th>
+                <th>Đã nhận</th>
+                <th>Thêm mới</th>
+                <th>Trùng</th>
+                <th>Lỗi</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!loaded && Array.from({ length: 5 }, (_, index) => <tr key={`crawl-loading-${index}`} className="skeleton-row">{[7,15,8,8,8,8,12].map((width, cell) => <td key={cell}><span className="skeleton skeleton--line" style={{ width: `${width * 5}px` }} /></td>)}</tr>)}
+              {pagination.pageItems.map((run) => (
+                <tr key={run._id}>
+                  <td>{dateText(run.createdAt)}</td>
+                  <td>
+                    {run.bot || JSON.stringify(run.criteria || {}) || "—"}
+                  </td>
+                  <td>{run.received}</td>
+                  <td>{run.added}</td>
+                  <td>{run.duplicates}</td>
+                  <td>{run.errorCount}</td>
+                  <td className="action-row">
+                    <button
+                      className="text-button"
+                      onClick={() => void downloadRaw(run)}
+                    >
+                      Tải raw
+                    </button>
+                    <button
+                      className="text-button"
+                      onClick={() => void showDuplicates(run)}
+                    >
+                      Xem khách trùng
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loaded && runs.length === 0 && (
+            <p className="screen-card subtle">Chưa có lượt crawl.</p>
+          )}
+        </div>
+        <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={runs.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+        {selected && (
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={() => setSelected(null)}
+          >
+            <section
+              className="screen-card modal-card"
+              role="dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="section-title">
+                <h2>Khách trùng · {dateText(selected.createdAt)}</h2>
+                <button
+                  className="outline-button"
+                  onClick={() => setSelected(null)}
+                >
+                  Đóng
+                </button>
+              </div>
+              {duplicatePagination.pageItems.map((d, i) => (
+                <div className="history-row" key={`${d.leadId}-${i}`}>
+                  <div>
+                    <strong>
+                      {String(
+                        d.rawRecord.businessName ||
+                          d.rawRecord.name ||
+                          "Bản ghi chưa có tên",
+                      )}
+                    </strong>
+                    <p>
+                      {d.leadId
+                        ? `Khớp với khách ${d.leadName || d.leadId}`
+                        : d.sameBatch
+                          ? "Trùng trong cùng lượt"
+                          : "Chưa liên kết khách"}
+                    </p>
+                    <small>
+                      Tiêu chí khớp: {d.matchedOn.map((field) => ({ name: "Tên", phone: "Số điện thoại", instagram: "Instagram", placeId: "Mã địa điểm", domain: "Tên miền website" } as Record<string, string>)[field] ?? field).join(", ") || "—"}
+                    </small>
+                  </div>
+                </div>
+              ))}
+              {dups.length === 0 && (
+                <p className="subtle">Không có bản ghi trùng.</p>
+              )}
+              <Pagination page={duplicatePagination.currentPage} pageSize={duplicatePagination.pageSize} total={dups.length} onPageChange={duplicatePagination.setPage} onPageSizeChange={duplicatePagination.setPageSize} />
+            </section>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}
+
+export function SystemAssets() {
+  const session = useSession();
+  const [assets, setAssets] = useState<StoredAsset[]>([]);
+  const [tab, setTab] = useState<"social" | "customer">("social");
+  const [lightbox, setLightbox] = useState<StoredAsset | null>(null);
+  const [repost, setRepost] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const canUpload = session?.role === "admin" || session?.role === "sales_lead";
+  const load = () =>
+    getAssets()
+      .then((r) => {
+        setAssets(r.assets);
+        setRepost(Object.fromEntries(r.assets.map((asset) => [asset.filename, Boolean(asset.allowRepost)])));
+        setLoaded(true);
+      })
+      .catch(() => { setError("Không tải được thư viện media."); setLoaded(true); });
+  useEffect(() => {
+    void load();
+  }, []);
+  async function mark(asset: StoredAsset) {
+    try {
+      await markAssetPosted(asset, true, { channel: "instagram" });
+      await load();
+    } catch {
+      setError("Không thể ghi nhận đăng media này.");
+    }
+  }
+  async function allowRepost(asset: StoredAsset, value: boolean) {
+    try {
+      await setAllowRepost(asset, value);
+      setRepost((v) => ({ ...v, [asset.filename]: value }));
+    } catch {
+      setError("Không thể cập nhật quyền đăng lại cho media này.");
+    }
+  }
+  const admin = session?.role === "admin";
+  const visibleAssets = assets.filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach");
+  const pagination = useListPagination(visibleAssets);
+  return (
+    <AppShell title="Khu lưu trữ">
+      <div className="page-body">
+        <div className="gradient-banner storage">
+          <h2>Thư viện media</h2>
+          {canUpload && (
+            <label className="primary-button upload-button">
+              Tải media lên
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file)
+                    void uploadAsset(file, tab === "social" ? "social" : "gui_khach")
+                      .then(load)
+                      .catch(() => setError("Không tải lên được media."));
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+          )}
+        </div>
+        {error && <p className="notice">{error}</p>}
+        <div className="tabs">
+          <button
+            className={tab === "social" ? "is-active" : ""}
+            onClick={() => { setTab("social"); pagination.setPage(1); }}
+          >
+            Đăng mạng xã hội
+          </button>
+          <button
+            className={tab === "customer" ? "is-active" : ""}
+            onClick={() => { setTab("customer"); pagination.setPage(1); }}
+          >
+            Gửi khách
+          </button>
+        </div>
+        <div className="media-square-grid">
+          {!loaded && Array.from({ length: 6 }, (_, index) => <div key={`media-loading-${index}`} className="skeleton media-square" />)}
+          {pagination.pageItems.map((a) => (
+              <article className="media-card" key={a.filename}>
+                <div className="media-square" onClick={() => setLightbox(a)}>
+                  {a.kind === "image" ? (
+                    <img src={a.url} alt={a.originalName} />
+                  ) : (
+                    <video src={a.url} />
+                  )}
+                </div>
+                <strong>{a.originalName}</strong>
+                {tab === "social" && a.posted && (
+                  <span className="status-pill status-won">
+                    Đã đăng · {a.postedByLabel || "Người dùng"} · {dateText(a.postedAt)}{a.allowRepost ? ` · ${a.postCount ?? 0} lần` : ""}
+                  </span>
+                )}
+                {tab === "social" && (!a.posted || (a.allowRepost && !a.postedByUserIds?.includes(session?.id ?? ""))) && (session?.role === "sales_lead" || admin) ? (
+                  <button
+                    className="outline-button"
+                    onClick={() => void mark(a)}
+                  >
+                    Đánh dấu đã đăng
+                  </button>
+                ) : null}
+                {tab === "social" && admin && (
+                  <label className="subtle">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(repost[a.filename])}
+                      onChange={(e) => void allowRepost(a, e.target.checked)}
+                    />{" "}
+                    Cho phép đăng trùng
+                  </label>
+                )}
+              </article>
+            ))}
+        </div>
+        <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={visibleAssets.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+        {loaded && assets.filter((a) => tab === "social" ? !a.library || a.library === "social" : a.library === "gui_khach").length === 0 && (
+          <section className="screen-card subtle">
+            {tab === "social" ? "Thư viện chưa có media." : "Chưa có media trong thư viện Gửi khách."}
+          </section>
+        )}
+        {lightbox && (
+          <div className="lightbox" onClick={() => setLightbox(null)}>
+            {lightbox.kind === "image" ? (
+              <img src={lightbox.url} alt={lightbox.originalName} />
+            ) : (
+              <video src={lightbox.url} controls autoPlay />
+            )}
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}
+
+export function SystemReports() {
+  const [report, setReport] = useState<Report | null>(() => readCache<Report>("reports:")?.value ?? null);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(Boolean(readCache<Report>("reports:")));
+  useEffect(() => {
+    void cachedRequest("reports:", () => getReport(), { onValue: (value) => { setReport(value); setLoaded(true); } })
+      .catch(() => setError("Không tải được báo cáo."));
+  }, []);
+  async function apply() {
+    try {
+      const key = `reports:${from}:${to}`;
+      await cachedRequest(key, () => getReport({ from, to }), { onValue: (value) => { setReport(value); setLoaded(true); } });
+    } catch {
+      setError("Không tải được báo cáo trong khoảng ngày này.");
+    }
+  }
+  return (
+    <AppShell title="Báo cáo">
+      <div className="page-body">
+        {error && <p className="notice">{error}</p>}
+        <div className="toolbar">
+          <label>
+            Từ ngày{" "}
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </label>
+          <label>
+            Đến ngày{" "}
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </label>
+          <button className="primary-button" onClick={() => void apply()}>
+            Xem báo cáo
+          </button>
+        </div>
+        {!report && !loaded && <div className="screen-grid cols-2"><DetailSkeleton /><DetailSkeleton /></div>}
+        {report && (
+          <div className="screen-grid cols-2">
+            <section className="screen-card">
+              <h2>Nguồn khách</h2>
+              <Stat label="Lượt crawl" value={report.crawl.runs} />
+              <Stat label="Đã nhận" value={report.crawl.received} />
+              <Stat label="Thêm mới" value={report.crawl.added} />
+              <Stat label="Trùng bỏ qua" value={report.crawl.duplicates} />
+              <Stat label="Lỗi dữ liệu" value={report.crawl.errors} />
+              <Stat label="Tỷ lệ trùng" value={report.crawl.received ? `${Math.round(report.crawl.duplicates / report.crawl.received * 100)}%` : "—"} />
+              <Stat label="Thiếu liên hệ" value={report.contactQuality.missing} />
+              <Stat label="SĐT cần kiểm tra" value={report.contactQuality.phoneNeedsReview} />
+              <h3>Khách mới theo nguồn và thị trường</h3>
+              {report.leadsByDay.map((row) => <p className="history-line" key={`${row.date}-${row.source}-${row.country}`}>{row.date} · {sourceLabel(row.source)} · {countryName(row.country)} · {row.count}</p>)}
+              <h3>Phân bố điểm tiềm năng</h3>
+              {report.contactQuality.scoreBands.map((row) => <p className="history-line" key={row.band}>{row.band} · {row.count}</p>)}
+            </section>
+            <section className="screen-card">
+              <h2>Hiệu quả tiếp cận</h2>
+              <Stat label="Tin đã gửi" value={report.messagesSent} />
+              <Stat label="Đã phản hồi" value={report.replies} />
+              <Stat
+                label="Tỷ lệ phản hồi"
+                value={
+                  report.replyRate === null
+                    ? "—"
+                    : `${Math.round(report.replyRate * 100)}%`
+                }
+              />
+              <Stat label="Nhắc lại quá hạn" value={report.overdueFollowUps} />
+              <Stat label="Không liên hệ" value={report.doNotContact} />
+              {STATUSES.map((status) => <p className="history-line" key={status}>{statusLabel(status)} · {report.statusCounts.find((r) => r.status === status)?.count ?? 0}</p>)}
+              {report.revenue.map((row) => <p className="history-line" key={row.currency}>Giá trị đơn hàng · {formatMoney(row.total, row.currency)} · {row.orders} đơn</p>)}
+              <Stat label="Thành công" value={report.statusCounts.find((r) => r.status === "won")?.count ?? 0} />
+              <h3>Đã liên hệ theo kênh</h3>
+              {report.contactChannels.map((row) => <p className="history-line" key={row.channel}>{row.channel === "instagram" ? "Instagram" : row.channel === "whatsapp" ? "WhatsApp" : row.channel} · {row.count}</p>)}
+              <h3>Lý do Không thành</h3>
+              {report.lostReasons.map((row) => <p className="history-line" key={row.reason}>{row.reason} · {row.count}</p>)}
+              <h3>Hiệu quả mẫu tin</h3>
+              {report.templatePerformance.map((row) => <p className="history-line" key={row.id}>{row.name} · Dùng {row.used} · Phản hồi {row.replies} · {row.replyRate === null ? "—" : `${Math.round(row.replyRate * 100)}%`}</p>)}
+            </section>
+            <section className="screen-card">
+              <h2>Media</h2>
+              <Stat label="Đã đăng" value={report.mediaPosted} />
+              {report.mediaLibraries.map((row) => <p className="history-line" key={row.library}>{row.library === "social" ? "Đăng mạng xã hội" : "Gửi khách"} · Tổng {row.total} · Đã đăng {row.posted} · Chưa đăng {row.unposted}</p>)}
+            </section>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}
+
+const SETTING_TABS = [
+  ["users", "Người dùng & vai trò"],
+  ["keys", "Key cho bot"],
+  ["duplicates", "Lọc trùng"],
+  ["scores", "Điểm tiềm năng"],
+  ["care", "Chăm sóc"],
+  ["catalog", "Danh mục"],
+  ["kpi", "KPI"],
+  ["notes", "Ghi chú hệ thống"],
+] as const;
+export function SystemSettings() {
+  const session = useSession();
+  const [tab, setTab] = useState<string>("users");
+  const [users, setUsers] = useState<
+    Array<{
+      _id: string;
+      name: string;
+      email: string;
+      role: string;
+      active: boolean;
+    }>
+  >([]);
+  const [keys, setKeys] = useState<ApiKeySummary[]>([]);
+  const [settings, setSettings] = useState<
+    Record<string, Record<string, unknown>>
+  >({});
+  const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [notes, setNotes] = useState<
+    Array<{ _id: string; body: string; updatedBy: string }>
+  >([]);
+  const [error, setError] = useState("");
+  const [secret, setSecret] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const load = () =>
+    Promise.all([
+      getUsers(),
+      getApiKeys(),
+      getSystemSettings(),
+      getMessageTemplates(true),
+      getSystemNotes(),
+    ])
+      .then(([u, k, s, t, n]) => {
+        setUsers(u);
+        setKeys(k);
+        setSettings(s);
+        setTemplates(t);
+        setNotes(n);
+        setLoaded(true);
+      })
+      .catch(() => { setError("Không tải được dữ liệu cài đặt."); setLoaded(true); });
+  useEffect(() => {
+    void load();
+  }, []);
+  if (session?.role !== "admin")
+    return (
+      <AppShell title="Cài đặt">
+        <div className="page-body">
+          <p className="notice">Bạn không có quyền xem trang này.</p>
+        </div>
+      </AppShell>
+    );
+  const save = async (key: string, value: Record<string, unknown>) => {
+    try {
+      await updateSystemSetting(key, value);
+      setSettings((v) => ({ ...v, [key]: value }));
+    } catch {
+      setError("Không lưu được cài đặt.");
+    }
+  };
+  return (
+    <AppShell title="Cài đặt">
+      <div className="page-body">
+        {error && <p className="notice">{error}</p>}
+        <div className="tabs settings-tabs">
+          {SETTING_TABS.map(([id, label]) => (
+            <button
+              key={id}
+              className={tab === id ? "is-active" : ""}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {!loaded && <DetailSkeleton />}
+        {loaded && <>
+        {tab === "users" && <UsersSettings users={users} refresh={load} />}
+        {tab === "keys" && (
+          <section className="screen-card">
+            <h2>Key cho bot</h2>
+            <ApiKeyForm
+              onCreated={async (value) => {
+                setSecret(value.apiKey);
+                await load();
+              }}
+            />
+            {secret && (
+              <div className="secret-banner">
+                Key chỉ hiển thị một lần. Hãy sao chép và lưu ở nơi an toàn.
+                <code>{secret}</code>
+                <button
+                  className="outline-button"
+                  onClick={() => void navigator.clipboard.writeText(secret)}
+                >
+                  Sao chép key
+                </button>
+                <button
+                  className="outline-button"
+                  onClick={() => setSecret("")}
+                >
+                  Ẩn key
+                </button>
+              </div>
+            )}
+            {keys.map((key) => (
+              <div className="settings-row" key={key.id}>
+                <div>
+                  <strong>{key.name}</strong>
+                  <small>
+                    {key.prefix} · {key.scopes.map(scopeLabel).join(", ")} · Dùng gần nhất:{" "}
+                    {dateText(key.lastUsedAt)}
+                  </small>
+                </div>
+                <div className="action-row">
+                  <button
+                    className="outline-button"
+                    disabled={Boolean(key.revokedAt)}
+                    onClick={() =>
+                      void regenerateApiKey(key.id)
+                        .then((r) => {
+                          setSecret(r.apiKey);
+                          void load();
+                        })
+                        .catch(() => setError("Không tạo lại được key."))
+                    }
+                  >
+                    Tạo lại
+                  </button>
+                  <button
+                    className="outline-button danger-button"
+                    disabled={Boolean(key.revokedAt)}
+                    onClick={() => void revokeApiKey(key.id).then(load)}
+                  >
+                    Thu hồi
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+        {tab === "duplicates" && (
+          <SettingEditor
+            title="Quy tắc lọc trùng"
+            settingKey="duplicateRules"
+            value={
+              settings.duplicateRules || {
+                enabled: {
+                  name: true,
+                  phone: true,
+                  instagram: true,
+                  placeId: true,
+                  domain: true,
+                },
+                minimumMatches: 2,
+              }
+            }
+            onSave={save}
+            fields={["enabled.name", "enabled.phone", "enabled.instagram", "enabled.placeId", "enabled.domain", "minimumMatches"]}
+          />
+        )}
+        {tab === "scores" && (
+          <SettingEditor
+            title="Trọng số điểm tiềm năng"
+            settingKey="scoreWeights"
+            value={
+              settings.scoreWeights || {
+                phoneWhatsapp: 30,
+                instagram: 25,
+                website: 15,
+                email: 10,
+                address: 10,
+                facebook: 5,
+                suitableCustomerType: 5,
+              }
+            }
+            onSave={save}
+            fields={[
+              "phoneWhatsapp",
+              "instagram",
+              "website",
+              "email",
+              "address",
+              "facebook",
+              "suitableCustomerType",
+            ]}
+          />
+        )}
+        {tab === "care" && <CareSettings settings={settings} onSave={save} />}
+        {tab === "kpi" && (
+          <SettingEditor
+            title="Giới hạn liên hệ lần đầu"
+            settingKey="firstContactLimit"
+            value={settings.firstContactLimit || { value: 20 }}
+            onSave={save}
+            fields={["value"]}
+          />
+        )}
+        {tab === "catalog" && (
+          <>
+            <TemplateSettings templates={templates} refresh={load} />
+            <CatalogSettings settings={settings} onSave={save} />
+          </>
+        )}
+        {tab === "notes" && (
+          <section className="screen-card">
+            <h2>Ghi chú hệ thống dùng chung</h2>
+            <NoteForm
+              onSave={async (body) => {
+                await createSystemNote(body);
+                await load();
+              }}
+            />
+            {notes.map((n) => (
+              <p className="note-row" key={n._id}>
+                {n.body}
+                <small>{n.updatedBy}</small>
+              </p>
+            ))}
+          </section>
+        )}
+        </>}
+      </div>
+    </AppShell>
+  );
+}
+function CareSettings({
+  settings,
+  onSave,
+}: {
+  settings: Record<string, Record<string, unknown>>;
+  onSave: (key: string, value: Record<string, unknown>) => Promise<void>;
+}) {
+  const value = Object.fromEntries(
+    [
+      "holdHours",
+      "maxReminders",
+      "reminderWindowDays",
+      "followUpIntervalDays",
+    ].map((key) => [
+      key,
+      (settings[key]?.value as number | undefined) ??
+        {
+          holdHours: 24,
+          maxReminders: 3,
+          reminderWindowDays: 30,
+          followUpIntervalDays: 3,
+        }[
+          key as
+            | "holdHours"
+            | "maxReminders"
+            | "reminderWindowDays"
+            | "followUpIntervalDays"
+        ],
+    ]),
+  );
+  return (
+    <SettingEditor
+      title="Quy tắc chăm sóc"
+      settingKey="careRules"
+      value={value}
+      fields={[
+        "holdHours",
+        "maxReminders",
+        "reminderWindowDays",
+        "followUpIntervalDays",
+      ]}
+      onSave={async (_key, next) => {
+        await Promise.all(
+          Object.entries(next).map(([key, v]) =>
+            onSave(key, { value: Number(v) }),
+          ),
+        );
+      }}
+    />
+  );
+}
+function UsersSettings({
+  users,
+  refresh,
+}: {
+  users: Array<{
+    _id: string;
+    name: string;
+    email: string;
+    role: string;
+    active: boolean;
+  }>;
+  refresh: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState("sales_lead");
+  return (
+    <section className="screen-card">
+      <h2>Người dùng & vai trò</h2>
+      <form
+        className="toolbar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void createUser({ name, email, password, role }).then(() => {
+            setName("");
+            setEmail("");
+            setPassword("");
+            refresh();
+          });
+        }}
+      >
+        <input
+          placeholder="Họ tên"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+        />
+        <input
+          placeholder="Email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+        <input
+          placeholder="Mật khẩu tạm thời"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+        <select value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="sales_lead">Sales</option>
+          <option value="viewer">Chỉ xem</option>
+          <option value="admin">Admin</option>
+        </select>
+        <button className="primary-button">Thêm người dùng</button>
+      </form>
+      {users.map((u) => (
+        <div className="settings-row" key={u._id}>
+          <div>
+            <strong>{u.name}</strong>
+            <small>
+              {u.email} · {({ admin: "Admin", sales_lead: "Sales", viewer: "Chỉ xem", lead_finder: "Tìm khách", reporter: "Báo cáo" } as Record<string, string>)[u.role] ?? "Vai trò khác"}
+            </small>
+          </div>
+          <div className="action-row">
+          <select aria-label={`Vai trò của ${u.name}`} value={u.role} onChange={(e) => void updateUser(u._id, { role: e.target.value }).then(refresh)}>
+            <option value="admin">Admin</option><option value="sales_lead">Sales</option><option value="viewer">Chỉ xem</option>
+          </select>
+          <button className="outline-button" type="button" onClick={() => void updateUser(u._id, { active: !u.active }).then(refresh)}>{u.active ? "Tắt tài khoản" : "Bật tài khoản"}</button>
+          <span
+            className={
+              u.active ? "status-pill status-won" : "status-pill status-lost"
+            }
+          >
+            {u.active ? "Đang hoạt động" : "Đã tắt"}
+          </span>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+function ApiKeyForm({
+  onCreated,
+}: {
+  onCreated: (key: ApiKeySummary & { apiKey: string }) => void;
+}) {
+  const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<string[]>(["leads:read"]);
+  const available = ["crawl:write", "leads:read", "leads:enrich", "notes:read"];
+  return (
+    <form
+      className="key-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void createApiKey({ name, role: "lead_finder", scopes }).then(
+          onCreated,
+        );
+      }}
+    >
+      <input
+        placeholder="Tên bot"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        required
+      />
+      <div className="scope-list">
+        {available.map((scope) => (
+          <label key={scope}>
+            <input
+              type="checkbox"
+              checked={scopes.includes(scope)}
+              onChange={(e) =>
+                setScopes((v) =>
+                  e.target.checked
+                    ? [...v, scope]
+                    : v.filter((x) => x !== scope),
+                )
+              }
+            />
+            {scopeLabel(scope)}
+          </label>
+        ))}
+      </div>
+      <button className="primary-button">Tạo key</button>
+    </form>
+  );
+}
+function SettingEditor({
+  title,
+  settingKey,
+  value,
+  onSave,
+  fields,
+}: {
+  title: string;
+  settingKey: string;
+  value: Record<string, unknown>;
+  onSave: (k: string, v: Record<string, unknown>) => void;
+  fields: string[];
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const labels: Record<string, string> = {
+    "enabled.name": "Tên khách",
+    "enabled.phone": "Số điện thoại",
+    "enabled.instagram": "Instagram",
+    "enabled.placeId": "Mã địa điểm",
+    "enabled.domain": "Tên miền website",
+    minimumMatches: "Số tiêu chí khớp tối thiểu",
+    phoneWhatsapp: "Số điện thoại / WhatsApp",
+    instagram: "Instagram",
+    website: "Website",
+    email: "Email",
+    address: "Địa chỉ",
+    facebook: "Facebook",
+    suitableCustomerType: "Loại khách phù hợp",
+    value: "Số khách liên hệ lần đầu mỗi ngày",
+    holdHours: "Thời gian giữ khách (giờ)",
+    maxReminders: "Số lần nhắc tối đa",
+    reminderWindowDays: "Khoảng thời gian tính số lần nhắc (ngày)",
+    followUpIntervalDays: "Khoảng cách giữa các lần nhắc (ngày)",
+  };
+  const paths = fields.map((field) => field.includes(".") ? field.split(".") : [field]);
+  const getValue = (path: string[]) => path.reduce<unknown>((current, key) => (current as Record<string, unknown> | undefined)?.[key], draft);
+  const setValue = (path: string[], next: unknown) => setDraft((current) => {
+    const updated = { ...current };
+    let target: Record<string, unknown> = updated;
+    for (const key of path.slice(0, -1)) {
+      target[key] = { ...(target[key] as Record<string, unknown> ?? {}) };
+      target = target[key] as Record<string, unknown>;
+    }
+    target[path[path.length - 1]] = next;
+    return updated;
+  });
+  return (
+    <section className="screen-card">
+      <h2>{title}</h2>
+      <div className="settings-fields">
+        {paths.map((path) => {
+          const current = getValue(path);
+          const label = labels[path.join(".")] ?? labels[path[path.length - 1]] ?? "Giá trị";
+          return <label className="settings-field" key={path.join(".")}>
+            <span>{label}</span>
+            {typeof current === "boolean" ? <input type="checkbox" checked={current} onChange={(event) => setValue(path, event.target.checked)} /> :
+              <input type="number" min={path[path.length - 1] === "minimumMatches" ? 2 : 0} value={typeof current === "number" ? current : 0} onChange={(event) => setValue(path, Number(event.target.value))} />}
+          </label>;
+        })}
+      </div>
+      <button
+        className="primary-button"
+        onClick={() => {
+          void onSave(settingKey, draft);
+        }}
+      >
+        Lưu cài đặt
+      </button>
+    </section>
+  );
+}
+function TemplateSettings({
+  templates,
+  refresh,
+}: {
+  templates: MessageTemplate[];
+  refresh: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [channel, setChannel] = useState<"instagram" | "whatsapp">("instagram");
+  const [body, setBody] = useState("");
+  return (
+    <section className="screen-card">
+      <h2>Danh mục · Mẫu tin</h2>
+      <form
+        className="template-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void createMessageTemplate({ name, channel, body }).then(() => {
+            setName("");
+            setBody("");
+            refresh();
+          });
+        }}
+      >
+        <input
+          placeholder="Tên mẫu"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+        />
+        <select
+          value={channel}
+          onChange={(e) =>
+            setChannel(e.target.value as "instagram" | "whatsapp")
+          }
+        >
+          <option value="instagram">Instagram</option>
+          <option value="whatsapp">WhatsApp</option>
+        </select>
+        <textarea
+          placeholder="Nội dung mẫu"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          required
+        />
+        <button className="primary-button">Thêm mẫu</button>
+      </form>
+      {templates.map((t) => (
+        <div className="settings-row" key={t._id}>
+          <div>
+            <strong>
+              {t.name} · {t.channel === "instagram" ? "Instagram" : "WhatsApp"}
+            </strong>
+            <small>
+              {t.body} · Dùng {t.usageCount} · Phản hồi {t.replyCount}
+            </small>
+          </div>
+          <button
+            className="outline-button"
+            onClick={() =>
+              void updateMessageTemplate(t._id, { active: !t.active }).then(
+                refresh,
+              )
+            }
+          >
+            {t.active ? "Tắt mẫu" : "Bật mẫu"}
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function CatalogSettings({
+  settings,
+  onSave,
+}: {
+  settings: Record<string, Record<string, unknown>>;
+  onSave: (key: string, value: Record<string, unknown>) => Promise<void>;
+}) {
+  const catalogs = [
+    { key: "markets", title: "Thị trường", defaults: [] },
+    { key: "sources", title: "Nguồn khách", defaults: [] },
+    { key: "customerTypes", title: "Loại khách", defaults: ["Salon", "Nhà cung cấp", "Thợ nối tóc", "Khác"] },
+    { key: "lostReasons", title: "Lý do Không thành", defaults: ["Không phản hồi", "Không có nhu cầu", "Giá không phù hợp", "Đã có nhà cung cấp", "Sai đối tượng", "Khác"] },
+    { key: "dncReasons", title: "Lý do Không liên hệ", defaults: ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"] },
+  ];
+  return <section className="screen-card catalog-settings">
+    <div className="catalog-settings__intro">
+      <h2>Danh mục dùng trong quy trình</h2>
+      <p>Quản lý các lựa chọn dùng trong hồ sơ khách hàng và quy trình chăm sóc. Mỗi dòng là một mục riêng.</p>
+    </div>
+    <div className="catalog-editors">
+      {catalogs.map(({ key, title, defaults }) => <CatalogEditor key={key} settingKey={key} title={title} initial={(settings[key]?.items as string[] | undefined) ?? defaults} onSave={onSave} />)}
+    </div>
+  </section>;
+}
+
+function CatalogEditor({
+  settingKey,
+  title,
+  initial,
+  onSave,
+}: {
+  settingKey: string;
+  title: string;
+  initial: string[];
+  onSave: (key: string, value: Record<string, unknown>) => Promise<void>;
+}) {
+  const [text, setText] = useState(initial.join("\n"));
+  useEffect(() => setText(initial.join("\n")), [initial]);
+  return <label className="catalog-editor">
+    <span className="catalog-editor__title">{title}</span>
+    <textarea rows={7} value={text} onChange={(event) => setText(event.target.value)} aria-label={title} />
+    <small>Mỗi mục trên một dòng. Các mục trùng sẽ được gộp khi lưu.</small>
+    <button type="button" className="outline-button" onClick={() => void onSave(settingKey, { items: [...new Set(text.split("\n").map((item) => item.trim()).filter(Boolean))] })}>Lưu danh mục</button>
+  </label>;
+}
+
+function NoteForm({ onSave }: { onSave: (body: string) => Promise<void> }) {
+  const [body, setBody] = useState("");
+  return (
+    <form
+      className="note-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSave(body).then(() => setBody(""));
+      }}
+    >
+      <textarea
+        placeholder="Ghi chú dùng chung cho bot"
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        required
+      />
+      <button className="primary-button">Lưu ghi chú</button>
+    </form>
+  );
+}

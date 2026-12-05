@@ -1,5 +1,5 @@
-import { Dashboard } from '../components/dashboard';
+import { SystemDashboard } from "../components/system-screens";
 
 export default function HomePage() {
-  return <Dashboard />;
+  return <SystemDashboard />;
 }

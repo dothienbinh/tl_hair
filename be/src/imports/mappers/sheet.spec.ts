@@ -106,7 +106,7 @@ describe('sheet mapper', () => {
     expect(rows.rows[1].lead?.domain).toBeUndefined();
     expect(inspectIdentity(rows.rows[1].lead ?? {}).dedupeKeys).toEqual(['place:ChIJ_Sn7erRmwokRmXNOzDgBbSo']);
 
-    expect(rows.rows[2].lead?.phone).toBe('+13478586891');
+    expect(rows.rows[2].lead?.phone).toBe('(347) 858-6891');
     expect(rows.rows[2].lead?.domain).toBe('prhairextension.com');
     expect(inspectIdentity(rows.rows[2].lead ?? {}).phoneE164).toBe('+13478586891');
 
