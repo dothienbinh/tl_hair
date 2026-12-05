@@ -22,6 +22,7 @@ import {
   getFirstContactLimits,
   getLead,
   getLeadMessages,
+  getScoreHistory,
   getOrders,
   getLeads,
   getMessageTemplates,
@@ -48,6 +49,7 @@ import {
   type CommercialDoc,
   type Lead,
   type LeadMessage,
+  type ScoreEvent,
   type MessageTemplate,
   type Report,
   type StoredAsset,
@@ -135,7 +137,7 @@ function Score({ lead }: { lead: Lead }) {
   const value = scoreValue(lead);
   return (
     <span
-      className={`score-square ${value >= 70 ? "high" : value >= 40 ? "medium" : ""}`}
+      className="score-square"
       title="Điểm tiềm năng"
     >
       {value}
@@ -144,26 +146,24 @@ function Score({ lead }: { lead: Lead }) {
 }
 
 export function SystemDashboard() {
-  const overviewCache = readCache<{ leads: Lead[]; due: Lead[]; limits?: { used: number; limit: number }; statusCounts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("overview")?.value;
+  const session = useSession();
+  const overviewCache = readCache<{ leads: Lead[]; limits?: { used: number; limit: number }; statusCounts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("overview")?.value;
   const [leads, setLeads] = useState<Lead[]>(overviewCache?.leads ?? []);
-  const [due, setDue] = useState<Lead[]>(overviewCache?.due ?? []);
   const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(overviewCache?.limits);
   const [countsByStatus, setCountsByStatus] = useState(overviewCache?.statusCounts ?? null);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(Boolean(overviewCache));
   useEffect(() => {
     void cachedRequest("overview", () => Promise.all([
-      getLeads(), getLeads(false, { status: "new" }), import("../lib/api").then((api) => api.getFollowUpsDue()), getFirstContactLimits(), import("../lib/api").then((api) => api.getLeadCounts()),
-    ]).then(([all, newQueue, follow, counter, statusCounts]) => ({ leads: [...all.data, ...newQueue.data], due: [...follow.overdue, ...follow.today], limits: counter.channels[0], statusCounts })), {
-      onValue: (data) => { setLeads(data.leads); setDue(data.due); if (data.limits) setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
+      getLeads(), getLeads(false, { status: "new" }), getFirstContactLimits(), import("../lib/api").then((api) => api.getLeadCounts()),
+    ]).then(([all, newQueue, counter, statusCounts]) => ({ leads: [...all.data, ...newQueue.data], limits: counter.channels[0], statusCounts })), {
+      onValue: (data) => { setLeads(data.leads); if (data.limits) setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
     })
       .catch(() => setError("Không tải được số liệu."));
   }, []);
   const counts = countsByStatus?.statuses ?? {};
   const tasks = [...new Map([
-    ...due,
     ...leads.filter((lead) => lead.status === "replied" && !lead.doNotContact),
-    ...leads.filter((lead) => lead.status === "new" && !lead.doNotContact && !lead.hiddenAsDuplicate && !lead.holdBy).sort(compareNewQueue).slice(0, 5),
   ].map((lead) => [lead._id, lead])).values()];
   return (
     <AppShell title="Tổng quan">
@@ -174,6 +174,12 @@ export function SystemDashboard() {
           <Stat label="Khách mới" value={loaded ? counts.new ?? 0 : <SkeletonBlock />} />
           <Stat label="Đã phản hồi" value={loaded ? counts.replied ?? 0 : <SkeletonBlock />} />
           <Stat label="Thành công" value={loaded ? counts.won ?? 0 : <SkeletonBlock />} />
+        </div>
+        <div className="screen-stats">
+          <Stat label={session?.role === "admin" ? "Admin không giới hạn" : "Liên hệ lần đầu hôm nay"} value={session?.role === "admin" ? "∞" : limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />} />
+          <Stat label="Đang giữ" value={countsByStatus ? countsByStatus.held : <SkeletonBlock />} />
+          <Stat label="Cần trả lời" value={countsByStatus ? countsByStatus.replied : <SkeletonBlock />} />
+          <Stat label="Quan tâm" value={loaded ? counts.interested ?? 0 : <SkeletonBlock />} />
         </div>
         <div className="screen-grid cols-2">
           <section className="screen-card">
@@ -251,6 +257,8 @@ export function SystemLeads() {
   const [market, setMarket] = useState(searchParams.get("market") ?? "all");
   const [phoneReview, setPhoneReview] = useState(searchParams.get("phoneReview") === "1");
   const [duplicateOnly, setDuplicateOnly] = useState(searchParams.get("duplicate") === "1");
+  const [quickFilter, setQuickFilter] = useState(searchParams.get("quick") ?? "all");
+  const [channelFilter, setChannelFilter] = useState(searchParams.get("channel") ?? "all");
   const [sort, setSort] = useState(searchParams.get("sort") ?? "score");
   const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
   const [error, setError] = useState("");
@@ -285,6 +293,8 @@ export function SystemLeads() {
     setMarket(searchParams.get("market") ?? "all");
     setPhoneReview(searchParams.get("phoneReview") === "1");
     setDuplicateOnly(searchParams.get("duplicate") === "1");
+    setQuickFilter(searchParams.get("quick") ?? "all");
+    setChannelFilter(searchParams.get("channel") ?? "all");
     setSort(searchParams.get("sort") ?? "score");
   }, [searchParams]);
   useEffect(() => {
@@ -357,11 +367,13 @@ export function SystemLeads() {
         (market === "all" || lead.market === market) &&
         (!phoneReview || lead.phoneNeedsReview) &&
         (!duplicateOnly || lead.hiddenAsDuplicate) &&
+        (quickFilter === "all" || (quickFilter === "new" && lead.status === "new") || (quickFilter === "mine" && (lead.ownerId === session?.id || lead.holdBy === session?.id)) || (quickFilter === "reply" && lead.status === "replied")) &&
+        (channelFilter === "all" || (channelFilter === "ig" && Boolean(lead.instagramUrl || lead.instagramHandle)) || (channelFilter === "phone" && Boolean(lead.phoneE164 || lead.phone || lead.whatsappE164 || lead.whatsapp))) &&
         `${lead.businessName} ${lead.city ?? ""} ${lead.phone ?? ""} ${lead.instagramHandle ?? ""}`
           .toLowerCase()
           .includes(query.toLowerCase()),
     )
-    .sort((a, b) => status === "new" ? compareNewQueue(a, b) : sort === "name" ? new Intl.Collator("vi").compare(a.businessName, b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : scoreValue(b) - scoreValue(a));
+    .sort((a, b) => sort === "name" ? new Intl.Collator("vi").compare(a.businessName, b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : compareNewQueue(a, b));
   const pagination = useListPagination(filtered);
   useEffect(() => { pagination.setPage(1); }, [filterUrl]);
   const canClaim = session?.role === "admin" || session?.role === "sales_lead";
@@ -388,8 +400,9 @@ export function SystemLeads() {
         </button>
       }
     >
-      <div className="page-body">
+      <div className="page-body list-page">
         {error && <p className="notice">{error}</p>}
+        <p className="outreach-quota-line">{session?.role === "admin" ? "Admin không giới hạn" : limits ? `Đã nhận ${limits.used}/${limits.limit} hôm nay` : <SkeletonBlock />}</p>
         <div className="toolbar">
           <input
             aria-label="Tìm khách hàng"
@@ -412,18 +425,18 @@ export function SystemLeads() {
             ))}
           </select>
           <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>
+          <select value={quickFilter} onChange={(event) => { setQuickFilter(event.target.value); updateFilterParam("quick", event.target.value === "all" ? "" : event.target.value); }} aria-label="Lọc nhanh"><option value="all">Tất cả khách</option><option value="new">Lead mới</option><option value="mine">Của tôi</option><option value="reply">Cần trả lời</option></select>
+          <select value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); updateFilterParam("channel", event.target.value === "all" ? "" : event.target.value); }} aria-label="Lọc kênh"><option value="all">Mọi kênh</option><option value="ig">Có IG</option><option value="phone">Có SĐT</option></select>
           <select value={sort} onChange={(event) => { setSort(event.target.value); updateFilterParam("sort", event.target.value === "score" ? "" : event.target.value); }} aria-label="Sắp xếp khách hàng"><option value="score">Điểm tiềm năng cao nhất</option><option value="created">Mới cập nhật</option><option value="name">Tên A–Z</option></select>
           <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
           <label className="filter-check"><input type="checkbox" checked={duplicateOnly} onChange={(event) => { setDuplicateOnly(event.target.checked); updateFilterParam("duplicate", event.target.checked ? "1" : ""); }} /> Bản trùng</label>
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
-          {limits ? <span className="subtle">Liên hệ lần đầu hôm nay: {limits.used}/{limits.limit}</span> : <SkeletonBlock />}
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap list-scroll-region" data-scroll="list">
           <table className="data-table leads-table">
             <colgroup>
               <col style={{ width: "35%" }} />
               <col style={{ width: "14%" }} />
-              <col style={{ width: "7%" }} />
               <col style={{ width: "8%" }} />
               <col style={{ width: "12%" }} />
               <col style={{ width: "12%" }} />
@@ -433,7 +446,6 @@ export function SystemLeads() {
               <tr>
                 <th>Khách hàng</th>
                 <th>Thị trường</th>
-                <th>Điểm</th>
                 <th>Trùng</th>
                 <th>Trạng thái</th>
                 <th>Người giữ</th>
@@ -445,6 +457,7 @@ export function SystemLeads() {
               {pagination.pageItems.map((lead) => (
                 <tr key={lead._id}>
                   <td>
+                    <Score lead={lead} />
                     <Link
                       className="lead-name-link"
                       href={`/leads/${lead._id}`}
@@ -460,9 +473,6 @@ export function SystemLeads() {
                   <td>
                     {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
                       "—"}
-                  </td>
-                  <td>
-                    <Score lead={lead} />
                   </td>
                   <td>
                     {lead.duplicateMatches?.length ? (
@@ -495,13 +505,12 @@ export function SystemLeads() {
                   <td>
                     {lead.status === "new" &&
                     !lead.doNotContact &&
-                    canClaim &&
-                    !lead.ownerId && !lead.holdBy ? (
+                    canClaim && lead.canClaim ? (
                       <button
                         className="outline-button"
-                        disabled={Boolean(limits && limits.used >= limits.limit)}
+                        disabled={session?.role !== "admin" && Boolean(limits && limits.used >= limits.limit)}
                         onClick={() => void claim(lead)}
-                        title={limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined}>
+                        title={session?.role !== "admin" && limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined}>
                         Nhận khách
                       </button>
                     ) : (
@@ -533,6 +542,7 @@ export function SystemLeadDetail() {
   const [lead, setLead] = useState<Lead | null>(() => readCache<{ lead: Lead }>(`lead:${id}`)?.value?.lead ?? null);
   const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[] }>(`lead:${id}`)?.value;
   const [messages, setMessages] = useState<LeadMessage[]>(detailCache?.messages ?? []);
+  const [scoreHistory, setScoreHistory] = useState<ScoreEvent[]>([]);
   const [history, setHistory] = useState<
     Array<{
       from?: string;
@@ -562,13 +572,14 @@ export function SystemLeadDetail() {
   const [contactSaving, setContactSaving] = useState(false);
   const [contactDraft, setContactDraft] = useState({ phone: "", whatsapp: "", instagramUrl: "", email: "", website: "", facebook: "", address: "", street: "" });
   const load = () =>
-    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id)])
-      .then(([l, m, h, counter, settings, orderRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows })), {
-      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows }) => {
+    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id), getScoreHistory(id)])
+      .then(([l, m, h, counter, settings, orderRows, scoreRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows, scoreHistory: scoreRows })), {
+      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows, scoreHistory: scoreRows }) => {
         setLead(leadData);
         setMessages(messageRows);
         setHistory(historyRows);
         setOrders(orderRows);
+        setScoreHistory(scoreRows);
         setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
         const first = counter.channels[0];
         if (first) setLimits({ used: first.used, limit: first.limit });
@@ -673,7 +684,7 @@ export function SystemLeadDetail() {
   const hasRecordPermission =
     canSell &&
     !lead.doNotContact &&
-    (admin || lead.ownerId === session?.id || lead.holdBy === session?.id);
+    (admin || lead.ownerId === session?.id || lead.holdBy === session?.id || (entryDirection === "inbound" && !lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id)));
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
     <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
@@ -698,20 +709,22 @@ export function SystemLeadDetail() {
               )}
               <Score lead={lead} />
             </div>
+            {scoreHistory.map((event, index) => <p className="subtle" key={`${event.at}-${index}`}>Điểm {event.oldScore} → {event.newScore} · {event.actorLabel || "Hệ thống"} · {dateText(event.at)}</p>)}
           </div>
           {lead.holdBy ? (
             <span className="hold-pill">
               Đang giữ · {lead.holdByLabel} · còn {hoursText(lead.holdUntil)}
             </span>
           ) : (
-            canSell &&
+            canSell && lead.canClaim &&
             lead.status === "new" &&
             !lead.doNotContact && (
-              <button className="primary-button" disabled={Boolean(limits && limits.used >= limits.limit)} title={limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined} onClick={() => void claim()}>
+              <button className="primary-button" disabled={session?.role !== "admin" && Boolean(limits && limits.used >= limits.limit)} title={session?.role !== "admin" && limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined} onClick={() => void claim()}>
                 Nhận khách
               </button>
             )
           )}
+          {!lead.doNotContact && !lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id) && canSell && !lead.canClaim && <button className="outline-button" type="button" onClick={() => { setEntryDirection("inbound"); document.getElementById("lead-conversation-entry")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Khách nhắn đến</button>}
         </section>
         <div className="screen-grid cols-2">
           <section className="screen-card">
@@ -832,7 +845,7 @@ export function SystemLeadDetail() {
             {messages.length === 0 && (
               <p className="subtle">Chưa có trao đổi được ghi lại.</p>
             )}
-            <div className="exchange-form">
+            <div className="exchange-form" id="lead-conversation-entry">
               <div className="action-row">
                 <select
                   value={entryDirection}
@@ -939,9 +952,8 @@ function Contact({ label, value, phoneNeedsReview }: { label: string; value?: st
 
 export function SystemOutreach() {
   const session = useSession();
-  const outreachCache = readCache<{ leads: Lead[]; due: Lead[]; templates: MessageTemplate[]; limits?: { used: number; limit: number }; counts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("outreach")?.value;
+  const outreachCache = readCache<{ leads: Lead[]; templates: MessageTemplate[]; limits?: { used: number; limit: number }; counts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("outreach")?.value;
   const [leads, setLeads] = useState<Lead[]>(outreachCache?.leads ?? []);
-  const [due, setDue] = useState<Lead[]>(outreachCache?.due ?? []);
   const [templates, setTemplates] = useState<MessageTemplate[]>(outreachCache?.templates ?? []);
   const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(outreachCache?.limits);
   const [leadCounts, setLeadCounts] = useState(outreachCache?.counts ?? null);
@@ -951,14 +963,12 @@ export function SystemOutreach() {
   const load = () =>
     cachedRequest("outreach", () => Promise.all([
       getAllLeads(),
-      import("../lib/api").then((a) => a.getFollowUpsDue()),
       getMessageTemplates(),
       getFirstContactLimits(),
       import("../lib/api").then((a) => a.getLeadCounts()),
-    ]).then(([l, d, t, k, counts]) => ({ leads: l.data, due: [...d.overdue, ...d.today], templates: t, limits: k.channels[0], counts })), {
-      onValue: ({ leads: leadRows, due: dueRows, templates: templateRows, limits: x, counts }) => {
+    ]).then(([l, t, k, counts]) => ({ leads: l.data, templates: t, limits: k.channels[0], counts })), {
+      onValue: ({ leads: leadRows, templates: templateRows, limits: x, counts }) => {
         setLeads(leadRows);
-        setDue(dueRows);
         setTemplates(templateRows);
         setLoaded(true);
         setLeadCounts(counts);
@@ -975,7 +985,7 @@ export function SystemOutreach() {
   const noReply = leads.filter(
     (l) => l.status === "replied" && !l.doNotContact,
   );
-  const locked = !limits || limits.used >= limits.limit;
+  const locked = session?.role !== "admin" && (!limits || limits.used >= limits.limit);
   const quotaLockText = limits ? kpiCounterText(limits.used, limits.limit) : "Đang tải hạn mức liên hệ.";
   async function mark(lead: Lead) {
     const t = templates.find((x) => x._id === selected[lead._id]);
@@ -1001,7 +1011,7 @@ export function SystemOutreach() {
   }
   return (
     <AppShell title="Tiếp cận">
-      <div className="page-body">
+      <div className="page-body list-page">
         <p className="outreach-quota-line">{limits ? remainingQuotaText(limits.used, limits.limit) : <SkeletonBlock />}</p>
         {error && <p className="notice">{error}</p>}
         <div className="screen-stats">
@@ -1060,18 +1070,6 @@ export function SystemOutreach() {
           currentUserId={session?.id}
           loaded={loaded}
         />
-        <TaskGroup
-          title="Cần chăm sóc lại"
-          rows={due}
-          templates={templates}
-          selected={selected}
-          setSelected={setSelected}
-          locked={false}
-          readOnly={session?.role === "viewer"}
-          onMark={mark}
-          currentUserId={session?.id}
-          loaded={loaded}
-        />
       </div>
     </AppShell>
   );
@@ -1116,6 +1114,7 @@ function TaskGroup({
       {loaded && rows.length === 0 && (
         <p className="subtle">Chưa có khách trong nhóm này.</p>
       )}
+      <div className="list-scroll-region">
       {pagination.pageItems.map((lead) => {
         const ownedByAnother = Boolean((lead.ownerId && lead.ownerId !== currentUserId) || (lead.holdBy && lead.holdBy !== currentUserId));
         const actionsDisabled = readOnly || ownedByAnother;
@@ -1132,7 +1131,7 @@ function TaskGroup({
           {newLeadQueue && lead.holdBy && lead.holdBy !== currentUserId && (
             <span className="hold-pill">Đang giữ · {lead.holdByLabel} · còn {hoursText(lead.holdUntil)}</span>
           )}
-          {newLeadQueue && !lead.holdBy && !lead.ownerId && onClaim && (
+          {newLeadQueue && lead.canClaim && onClaim && (
             <button className="primary-button" disabled={locked || lead.doNotContact} title={locked ? lockText : undefined} onClick={() => onClaim(lead)}>
               Nhận khách
             </button>
@@ -1189,6 +1188,7 @@ function TaskGroup({
         </div>
         );
       })}
+      </div>
       <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={rows.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
     </section>
   );
@@ -1249,7 +1249,7 @@ export function SystemCrawlHistory() {
   );
   return (
     <AppShell title="Lịch sử crawl">
-      <div className="page-body">
+      <div className="page-body list-page">
         {error && <p className="notice">{error}</p>}
         <div className="screen-stats">
           <Stat label="Số lần chạy" value={loaded ? runs.length : <SkeletonBlock />} />
@@ -1257,7 +1257,7 @@ export function SystemCrawlHistory() {
           <Stat label="Thêm mới" value={loaded ? sums.added : <SkeletonBlock />} />
           <Stat label="Trùng bỏ qua" value={loaded ? sums.duplicates : <SkeletonBlock />} />
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap list-scroll-region">
           <table className="data-table">
             <thead>
               <tr>
@@ -1325,6 +1325,7 @@ export function SystemCrawlHistory() {
                   Đóng
                 </button>
               </div>
+              <div className="list-scroll-region modal-list-region">
               {duplicatePagination.pageItems.map((d, i) => (
                 <div className="history-row" key={`${d.leadId}-${i}`}>
                   <div>
@@ -1351,6 +1352,7 @@ export function SystemCrawlHistory() {
               {dups.length === 0 && (
                 <p className="subtle">Không có bản ghi trùng.</p>
               )}
+              </div>
               <Pagination page={duplicatePagination.currentPage} pageSize={duplicatePagination.pageSize} total={dups.length} onPageChange={duplicatePagination.setPage} onPageSizeChange={duplicatePagination.setPageSize} />
             </section>
           </div>
@@ -1401,7 +1403,7 @@ export function SystemAssets() {
   const pagination = useListPagination(visibleAssets);
   return (
     <AppShell title="Khu lưu trữ">
-      <div className="page-body">
+      <div className="page-body list-page">
         <div className="gradient-banner storage">
           <h2>Thư viện media</h2>
           {canUpload && (
@@ -1437,7 +1439,7 @@ export function SystemAssets() {
             Gửi khách
           </button>
         </div>
-        <div className="media-square-grid">
+        <div className="media-square-grid list-scroll-region">
           {!loaded && Array.from({ length: 6 }, (_, index) => <div key={`media-loading-${index}`} className="skeleton media-square" />)}
           {pagination.pageItems.map((a) => (
               <article className="media-card" key={a.filename}>
@@ -1568,7 +1570,6 @@ export function SystemReports() {
                     : `${Math.round(report.replyRate * 100)}%`
                 }
               />
-              <Stat label="Nhắc lại quá hạn" value={report.overdueFollowUps} />
               <Stat label="Không liên hệ" value={report.doNotContact} />
               {STATUSES.map((status) => <p className="history-line" key={status}>{statusLabel(status)} · {report.statusCounts.find((r) => r.status === status)?.count ?? 0}</p>)}
               {report.revenue.map((row) => <p className="history-line" key={row.currency}>Giá trị đơn hàng · {formatMoney(row.total, row.currency)} · {row.orders} đơn</p>)}
@@ -1663,7 +1664,7 @@ export function SystemSettings() {
   };
   return (
     <AppShell title="Cài đặt">
-      <div className="page-body">
+      <div className="page-body list-page">
         {error && <p className="notice">{error}</p>}
         <div className="tabs settings-tabs">
           {SETTING_TABS.map(([id, label]) => (
@@ -1680,7 +1681,7 @@ export function SystemSettings() {
         {loaded && <>
         {tab === "users" && <UsersSettings users={users} refresh={load} />}
         {tab === "keys" && (
-          <section className="screen-card">
+          <section className="screen-card list-card">
             <h2>Key cho bot</h2>
             <ApiKeyForm
               onCreated={async (value) => {
@@ -1706,7 +1707,7 @@ export function SystemSettings() {
                 </button>
               </div>
             )}
-            {keys.map((key) => (
+            <div className="list-scroll-region settings-row-list">{keys.map((key) => (
               <div className="settings-row" key={key.id}>
                 <div>
                   <strong>{key.name}</strong>
@@ -1739,7 +1740,7 @@ export function SystemSettings() {
                   </button>
                 </div>
               </div>
-            ))}
+            ))}</div>
           </section>
         )}
         {tab === "duplicates" && (
@@ -1837,23 +1838,14 @@ function CareSettings({
   const value = Object.fromEntries(
     [
       "holdHours",
-      "maxReminders",
-      "reminderWindowDays",
-      "followUpIntervalDays",
     ].map((key) => [
       key,
       (settings[key]?.value as number | undefined) ??
         {
           holdHours: 24,
-          maxReminders: 3,
-          reminderWindowDays: 30,
-          followUpIntervalDays: 3,
         }[
           key as
             | "holdHours"
-            | "maxReminders"
-            | "reminderWindowDays"
-            | "followUpIntervalDays"
         ],
     ]),
   );
@@ -1864,9 +1856,6 @@ function CareSettings({
       value={value}
       fields={[
         "holdHours",
-        "maxReminders",
-        "reminderWindowDays",
-        "followUpIntervalDays",
       ]}
       onSave={async (_key, next) => {
         await Promise.all(
@@ -1896,7 +1885,7 @@ function UsersSettings({
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("sales_lead");
   return (
-    <section className="screen-card">
+    <section className="screen-card list-card">
       <h2>Người dùng & vai trò</h2>
       <form
         className="toolbar"
@@ -1937,7 +1926,7 @@ function UsersSettings({
         </select>
         <button className="primary-button">Thêm người dùng</button>
       </form>
-      {users.map((u) => (
+      <div className="list-scroll-region settings-row-list">{users.map((u) => (
         <div className="settings-row" key={u._id}>
           <div>
             <strong>{u.name}</strong>
@@ -1959,7 +1948,7 @@ function UsersSettings({
           </span>
           </div>
         </div>
-      ))}
+      ))}</div>
     </section>
   );
 }
@@ -1969,14 +1958,15 @@ function ApiKeyForm({
   onCreated: (key: ApiKeySummary & { apiKey: string }) => void;
 }) {
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<string[]>(["leads:read"]);
-  const available = ["crawl:write", "leads:read", "leads:enrich", "notes:read"];
+  const [role, setRole] = useState("lead_finder");
+  const [scopes, setScopes] = useState<string[]>(["crawl:write", "leads:read", "leads:enrich", "notes:read"]);
+  const available = role === "sales_lead" ? ["outreach:write", "notes:read", "media:write", "leads:enrich"] : role === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"];
   return (
     <form
       className="key-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void createApiKey({ name, role: "lead_finder", scopes }).then(
+        void createApiKey({ name, role, scopes }).then(
           onCreated,
         );
       }}
@@ -1987,6 +1977,7 @@ function ApiKeyForm({
         onChange={(e) => setName(e.target.value)}
         required
       />
+      <select value={role} onChange={(event) => { const nextRole = event.target.value; setRole(nextRole); setScopes(nextRole === "sales_lead" ? ["outreach:write", "notes:read", "media:write"] : nextRole === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"]); }} aria-label="Vai trò API key"><option value="lead_finder">Bot tìm khách</option><option value="sales_lead">Bot sales</option><option value="reporter">Bot thống kê</option></select>
       <div className="scope-list">
         {available.map((scope) => (
           <label key={scope}>
@@ -2040,9 +2031,6 @@ function SettingEditor({
     suitableCustomerType: "Loại khách phù hợp",
     value: "Số khách liên hệ lần đầu mỗi ngày",
     holdHours: "Thời gian giữ khách (giờ)",
-    maxReminders: "Số lần nhắc tối đa",
-    reminderWindowDays: "Khoảng thời gian tính số lần nhắc (ngày)",
-    followUpIntervalDays: "Khoảng cách giữa các lần nhắc (ngày)",
   };
   const paths = fields.map((field) => field.includes(".") ? field.split(".") : [field]);
   const getValue = (path: string[]) => path.reduce<unknown>((current, key) => (current as Record<string, unknown> | undefined)?.[key], draft);

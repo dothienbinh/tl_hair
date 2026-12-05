@@ -53,6 +53,15 @@ describe('access decisions', () => {
     expect(decideAccess(reporter, { roles: ['admin', 'reporter'], scopes: ['reports:read'] })).toEqual({ ok: true });
     expect(decideAccess(reporter, { roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'], scopes: ['leads:read'] })).toMatchObject({ ok: false, status: 403 });
   });
+
+  it('requires leads:enrich in addition to outreach:write before a sales key can edit contacts', () => {
+    const outreachOnly: Actor = { kind: 'bot', id: 'sales-key', role: 'sales_lead', scopes: ['outreach:write'], label: 'Sales bot' };
+    const enriched: Actor = { ...outreachOnly, scopes: ['outreach:write', 'leads:enrich'] };
+    const contactWrite = { roles: ['admin', 'lead_finder', 'sales_lead'] as ('admin' | 'lead_finder' | 'sales_lead')[], scopes: ['leads:enrich'] as ('leads:enrich')[] };
+    expect(decideAccess(outreachOnly, contactWrite)).toMatchObject({ ok: false, status: 403 });
+    expect(decideAccess(enriched, contactWrite)).toEqual({ ok: true });
+    expect(decideAccess(sales, { roles: ['admin'], scopes: ['leads:enrich'] })).toMatchObject({ ok: false, status: 403 });
+  });
 });
 
 describe('API key auth material', () => {

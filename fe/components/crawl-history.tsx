@@ -34,7 +34,7 @@ export function CrawlHistoryBoard() {
   ), [history]);
 
   return <AppShell title="Lịch sử thu thập" actions={<button className="btn btn--secondary btn--sm" type="button" onClick={() => void load()}>Làm mới</button>}>
-    <div className="page-body">
+    <div className="page-body list-page">
       {error && <p className="text-danger">{error}</p>}
       {isDemo && <p className="muted text-sm">Đang hiển thị dữ liệu mẫu.</p>}
       <section className="grid-4">
@@ -43,8 +43,8 @@ export function CrawlHistoryBoard() {
         <article className="card stat"><span className="stat__label">Khách mới</span><strong className="stat__value">{formatNumber(totals.newLeads)}</strong></article>
         <article className="card stat"><span className="stat__label">Đã có</span><strong className="stat__value">{formatNumber(totals.existing)}</strong></article>
       </section>
-      <section className="card">
-        {history.length ? <div className="table-wrap"><table className="table table--plain"><thead><tr><th>Thời gian</th><th>Từ khóa</th><th>Trạng thái</th><th>Kết quả</th><th>Khách mới</th><th>Đã có</th></tr></thead><tbody>
+      <section className="card list-card">
+        {history.length ? <><div className="table-wrap list-scroll-region"><table className="table table--plain"><thead><tr><th>Thời gian</th><th>Từ khóa</th><th>Trạng thái</th><th>Kết quả</th><th>Khách mới</th><th>Đã có</th></tr></thead><tbody>
           {pagination.pageItems.map((item) => <tr key={item._id}>
             <td>{formatDate(item.startedAt)}</td>
             <td className="cell-wrap">{item.searchStringsArray.length ? item.searchStringsArray.join(' · ') : 'Từ khóa mặc định'}</td>
@@ -53,7 +53,7 @@ export function CrawlHistoryBoard() {
             <td>{formatNumber(item.newLeads)}</td>
             <td>{formatNumber(item.existingLeads)}</td>
           </tr>)}
-        </tbody></table><Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={history.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} /></div> : <p className="card__body muted">Chưa có lần thu thập nào.</p>}
+        </tbody></table></div><Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={history.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} /></> : <p className="card__body muted">Chưa có lần thu thập nào.</p>}
       </section>
     </div>
   </AppShell>;

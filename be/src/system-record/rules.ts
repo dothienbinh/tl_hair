@@ -124,7 +124,3 @@ export function firstContactCountInVietnamDay(events: Array<{ at: Date; firstCon
 export function holdExpired(holdUntil: Date | undefined, now: Date) {
   return Boolean(holdUntil && holdUntil.getTime() <= now.getTime());
 }
-
-export function shouldAutoLose(reminderCountInWindow: number, replied: boolean, maxReminders: number) {
-  return !replied && reminderCountInWindow >= maxReminders;
-}

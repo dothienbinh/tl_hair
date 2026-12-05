@@ -12,7 +12,7 @@ const user = {
 const report = {
   range: { from: '2026-01-01', to: '2026-12-31' },
   leadsByDay: [], statusCounts: [], messagesSent: 0, replies: 0,
-  replyRate: null, overdueFollowUps: 0, mediaPosted: 0, importsByDay: [],
+  replyRate: null, mediaPosted: 0, importsByDay: [],
   revenue: [], averageTimeToCloseHours: null,
   crawl: { runs: 0, received: 0, added: 0, duplicates: 0, errors: 0 },
   contactQuality: { missing: 0, phoneNeedsReview: 0, scoreBands: [] },
@@ -35,7 +35,6 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && path === '/auth/me') return send(user);
   if (req.method === 'POST' && path === '/auth/logout') return send({ ok: true });
   if (req.method === 'GET' && path === '/leads/counts') return send({ statuses: {}, total: 0, held: 0, replied: 0 });
-  if (req.method === 'GET' && path === '/leads/follow-ups/due') return send({ today: [], overdue: [] });
   if (req.method === 'GET' && path === '/leads/first-contact-limits') {
     return send({ date: '2026-12-02', channels: [{ channel: 'instagram', used: 0, limit: 50, remaining: 50 }] });
   }

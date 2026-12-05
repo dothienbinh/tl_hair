@@ -6,7 +6,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } 
 import { useSearchParams } from 'next/navigation';
 import { ApiError, createLead, getAllLeads, updateLeadStatus, type Lead } from '../lib/api';
 import { lacksUsableContact } from '../lib/channels';
-import { LEAD_STATUSES, countryName, isOpenLead, relativeFollowUp, sourceLabel, statusLabel } from '../lib/presentation';
+import { LEAD_STATUSES, countryName, isOpenLead, sourceLabel, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { ImportHistory } from './import-history';
@@ -14,11 +14,10 @@ import { LeadDrawer, SourceText, contactLinks } from './lead-drawer';
 import { LoadingPanel, Pagination, Toast, useListPagination } from './ui';
 import { LostReasonDialog } from './lost-reason-dialog';
 
-type Chip = 'all' | 'due' | 'missing';
+type Chip = 'all' | 'missing';
 
 const chips: { id: Chip; label: string }[] = [
   { id: 'all', label: 'Tất cả' },
-  { id: 'due', label: 'Cần nhắc' },
   { id: 'missing', label: 'Thiếu liên hệ' },
 ];
 
@@ -81,12 +80,10 @@ export function LeadsBoard() {
 
   const counts = useMemo(() => ({
     all: narrowed.length,
-    due: narrowed.filter((lead) => needsAttention(lead)).length,
     missing: narrowed.filter((lead) => lacksUsableContact(lead)).length,
   }), [narrowed]);
 
   const filtered = useMemo(() => narrowed.filter((lead) => {
-    if (chip === 'due') return needsAttention(lead);
     if (chip === 'missing') return lacksUsableContact(lead);
     return true;
   }), [narrowed, chip]);
@@ -168,7 +165,7 @@ export function LeadsBoard() {
         </>
       )}
     >
-      <div className="page-body">
+      <div className="page-body list-page">
         <Toast message={notice} onClose={() => setNotice('')} />
         {isAdmin && (
           <div className="tabs">
@@ -177,7 +174,7 @@ export function LeadsBoard() {
           </div>
         )}
         {tab === 'imports' && isAdmin ? <ImportHistory embedded /> : (
-          <section className="card">
+          <section className="card list-card">
             <div className="toolbar">
               <label className="search"><Search size={16} /><input className="input" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, thành phố, số điện thoại…" /></label>
               <span className="spacer" />
@@ -219,7 +216,7 @@ export function LeadsBoard() {
               </div>
             )}
             {loading ? <LoadingPanel /> : error ? <p className="empty">{error}</p> : pageLeads.length ? (
-              <div className="table-wrap">
+              <div className="table-wrap list-scroll-region">
                 <table className="table">
                   <thead>
                     <tr>
@@ -227,14 +224,12 @@ export function LeadsBoard() {
                       {!canUpdate && <th />}
                       <th>Tên khách</th>
                       <th>Trạng thái</th>
-                      <th>Nhắc lại</th>
                       <th>Nguồn</th>
                       <th>Liên hệ</th>
                     </tr>
                   </thead>
                   <tbody>
                     {pageLeads.map((lead) => {
-                      const when = relativeFollowUp(lead.nextFollowUpAt);
                       const place = [lead.city, countryName(lead.countryCode || lead.country)].filter(Boolean).join(', ');
                       return (
                         <tr key={lead._id} className={`${selected.includes(lead._id) ? 'is-selected' : ''} ${openId === lead._id ? 'is-open' : ''}`} onClick={() => setOpenId(lead._id)}>
@@ -243,7 +238,6 @@ export function LeadsBoard() {
                           </td>
                           <td className="cell-name"><b>{lead.businessName}</b><span>{place || '—'}</span></td>
                           <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span></td>
-                          <td>{when.tone === 'none' ? <span className="subtle">—</span> : <span className={`due ${when.tone === 'overdue' ? 'due--overdue' : when.tone === 'today' ? 'due--today' : ''}`}>{when.label}</span>}</td>
                           <td><SourceText source={lead.source} /></td>
                           <td><span>{lead.phone || lead.whatsapp || '—'}</span>{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
                         </tr>
@@ -291,17 +285,10 @@ function ContactDots({ lead }: { lead: Lead }) {
 }
 
 function readChip(value: string | null): Chip {
-  if (value === 'due' || value === 'missing') return value;
+  if (value === 'missing') return value;
   return 'all';
 }
 
 function readStatus(value: string | null) {
   return value && (LEAD_STATUSES as readonly string[]).includes(value) ? value : 'all';
 }
-
-function needsAttention(lead: Lead) {
-  if (!isOpenLead(lead.status)) return false;
-  const when = relativeFollowUp(lead.nextFollowUpAt);
-  return when.tone === 'overdue' || when.tone === 'today';
-}
-

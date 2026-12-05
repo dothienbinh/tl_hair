@@ -135,10 +135,10 @@ describe('sheet mapper', () => {
     const second = importRows(raw, stored);
     expect(first.counts).toEqual({ added: 708, duplicate: 0, error: 0 });
     expect(first.duplicates).toEqual([]);
-    expect(first.related).toBe(49);
-    expect(Object.fromEntries(first.relatedFieldsCount)).toEqual({ phone: 7, website: 46 });
+    expect(first.related).toBe(66);
+    expect(Object.fromEntries(first.relatedFieldsCount)).toEqual({ phone: 7, website: 63 });
     expect(second.counts).toEqual({ added: 0, duplicate: 708, error: 0 });
     expect(second.placeIdDuplicates).toBe(708);
-    expect(Object.fromEntries(second.duplicateFields)).toEqual({ phone: 659, website: 10, placeId: 39 });
+    expect(Object.fromEntries(second.duplicateFields)).toEqual({ phone: 659, website: 14, placeId: 35 });
   });
 });

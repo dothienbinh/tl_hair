@@ -39,7 +39,7 @@ Mới: nền #EEF0F4 chữ #475569
 Quan tâm: nền #FDF0E1 chữ #B45F06
 Thành công: nền #E3F5EC chữ #157A4F
 Không thành: nền #FBE9E9 chữ #B42318
-Điểm tiềm năng: ô vuông nhỏ bo 6px; >=70 xanh lá, 40–69 cam, <40 xám.
+Điểm tiềm năng: ô vuông 32px bo 6px đặt đầu dòng, một màu chung (nền #E6EEFC, chữ #2558B8, 14px 700). Không chia ngưỡng; danh sách xếp điểm từ cao xuống (anh Bính chốt 05/12).
 Khóa khách: pill viền --border, icon ổ khóa, "Đang giữ · Tên · còn 18 giờ".
 
 ## 7. Chấm kênh
@@ -56,19 +56,20 @@ Tổng quan
 - Phễu thay bằng 6 trạng thái mới. Bỏ các số chưa có dữ liệu thật như "+18%", "12% so với tuần trước".
 - Thẻ "Lead chất lượng – Điểm > 70" đổi thành "Khách tiềm năng cao", ngưỡng lấy từ Cài đặt.
 - Khối "Điều khiển automation" (Chạy crawl, Chấm bằng AI) thay bằng "Việc hôm nay": số khách Mới đã DM / KPI ngày (ví dụ 12/50), số khách đang giữ, số tin cần trả lời.
-Khách hàng
-- Xếp mặc định theo điểm tiềm năng giảm dần.
+Khách hàng (anh Bính chốt 05/12: bỏ màn Tiếp cận, chỉ giữ màn này; bot sales làm qua API, web vẫn thao tác được)
+- Xếp mặc định theo điểm tiềm năng giảm dần, ô điểm ở đầu dòng.
+- Đầu màn: dòng hạn mức "Đã nhận x/20 hôm nay" (sales), Admin không giới hạn.
+- Lọc nhanh: Lead mới, Của tôi, Cần trả lời.
 - Thêm cột Trùng: "2 · SĐT, tên", bấm mở danh sách khách trùng.
-- Cột Trạng thái dùng badge mới và chấm kênh. Thêm nút Nhận khách trên mỗi dòng, hoặc pill Đang giữ nếu đã có người nhận.
-- Bỏ nút "AI chấm điểm trang này". Nút chính giữ "Tìm khách mới" nếu admin cho phép.
+- Cột Trạng thái dùng badge mới và chấm kênh. Nút Nhận khách chỉ hiện ở lead nằm trong số lượt còn lại theo thứ tự điểm (cùng quy tắc với API của bot), lead đã có người nhận hiện pill Đang giữ.
+- Bỏ nút "AI chấm điểm trang này".
 Chi tiết khách
-- Đầu trang: tên, loại hình, thành phố, badge trạng thái, điểm tiềm năng, nút chính Nhận khách.
-- Thêm card Nhật ký trao đổi: mỗi dòng có icon kênh, nội dung, thời gian, nhãn "Khách đã trả lời" hoặc "Chưa trả lời".
+- Đầu trang: tên, loại hình, thành phố, badge trạng thái, điểm tiềm năng. Nút chính: Nhận khách (nếu lead trong hàng đợi), hoặc "Khách nhắn đến".
+- Mẫu tin, Sao chép, Đánh dấu đã DM, đổi trạng thái đặt trong trang này.
+- Card Nhật ký trao đổi: icon kênh, nội dung, thời gian, nhãn "Khách đã trả lời"/"Chưa trả lời", và người thực hiện (bot sales, bot tìm kiếm, admin).
+- Lịch sử điểm: khi bot tìm kiếm điền thêm thông tin, hiện điểm cũ và điểm mới.
 - Card Liên hệ có chấm kênh. Thêm card "Khách trùng" khi có.
-Tiếp cận (thay Hàng đợi outreach)
-- Đổi thành danh sách việc hằng ngày của sales: nhóm "Cần DM mới (KPI)", "Cần trả lời", "Cần chăm sóc lại".
-- Bỏ ô soạn nháp AI và nút Duyệt. Thay bằng chọn mẫu tin mở đầu từ kho mẫu, nút "Sao chép" và nút "Đánh dấu đã DM" kèm chọn kênh.
-- 4 thẻ số liệu đổi thành Mới DM hôm nay / KPI, Đã phản hồi, Quan tâm, Đang giữ.
+- 4 thẻ số liệu của Tiếp cận cũ chuyển sang Tổng quan.
 Lịch sử crawl
 - 4 thẻ đổi thành Số lần chạy, Đã nhận, Thêm mới, Trùng bỏ qua.
 - Bảng các lần chạy: thời gian, nguồn hoặc từ khóa, nhận, thêm mới, trùng, nút "Tải raw" và "Xem khách trùng" (danh sách kèm trường trùng).
@@ -85,4 +86,4 @@ Cài đặt
 - Chia tab: Người dùng & vai trò, Key cho bot, Lọc trùng, Điểm tiềm năng, Chăm sóc, Danh mục, KPI, Ghi chú hệ thống.
 
 ## 9. Banner gradient
-Giữ ở Tiếp cận và Khu lưu trữ: 1 câu tiêu đề và 1 nút chính, cao tối đa 120px. Không thêm đoạn mô tả dài trong banner.
+Giữ ở Khu lưu trữ: 1 câu tiêu đề và 1 nút chính, cao tối đa 120px. Không thêm đoạn mô tả dài trong banner.

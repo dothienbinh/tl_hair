@@ -8,11 +8,11 @@ export const SCOPES = [
   'leads:update_status',
   'leads:enrich',
   'messages:log',
-  'followups:schedule',
   'media:read',
   'media:upload',
   'media:mark_posted',
   'media:delete',
+  'media:write',
   'users:manage',
   'keys:manage',
   'export:leads',
@@ -23,6 +23,8 @@ export const SCOPES = [
   'leads:do_not_contact',
   'reports:read',
   'crawl:write',
+  'outreach:write',
+  'stats:read',
   'notes:read',
   'notes:write',
 ] as const;
@@ -34,19 +36,21 @@ export const ROLE_SCOPES: Record<Role, readonly Scope[]> = {
     'leads:read',
     'leads:update_status',
     'messages:log',
-    'followups:schedule',
-    'media:read',
+      'media:read',
     'media:upload',
     'media:mark_posted',
+    'media:write',
     'media:delete',
     'export:leads',
     'quotes:write',
     'orders:write',
     'leads:do_not_contact',
+    'outreach:write',
+    'notes:read',
   ],
   lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create', 'crawl:write', 'notes:read'],
   viewer: ['leads:read', 'media:read'],
-  reporter: ['reports:read'],
+  reporter: ['reports:read', 'stats:read'],
 };
 
 export type Actor = {
@@ -94,7 +98,9 @@ export function decideAccess(actor: Actor | null, requirement: AccessRequirement
   }
   if (actor.kind === 'bot') {
     const scopes = requirement.scopes ?? [];
-    if (scopes.length === 0 || scopes.some((scope) => !actor.scopes.includes(scope))) {
+    const grants = new Set(actor.scopes);
+    if (grants.has('media:write')) { grants.add('media:read'); grants.add('media:upload'); grants.add('media:mark_posted'); }
+    if (scopes.length === 0 || scopes.some((scope) => !grants.has(scope))) {
       return { ok: false, status: 403, message: 'API key is missing the required scope' };
     }
   }

@@ -11,10 +11,11 @@ import { CrawlSettings, CrawlSettingsSchema } from './schemas/crawl-settings.sch
 import { CrawlHistory, CrawlHistorySchema } from './schemas/crawl-history.schema';
 import { MessageLog, MessageLogSchema } from './schemas/message-log.schema';
 import { StatusEvent, StatusEventSchema } from './schemas/status-event.schema';
-import { LeadsController } from './leads.controller';
+import { ScoreEvent, ScoreEventSchema } from './schemas/score-event.schema';
+import { LeadsController, SalesApiController } from './leads.controller';
 import { LeadsService } from './leads.service';
 import { Setting, SettingSchema } from '../system-record/schemas';
-import { FollowUp, FollowUpSchema, LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSchema, MessageTemplate, MessageTemplateSchema } from '../system-record/schemas';
+import { LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSchema, MessageTemplate, MessageTemplateSchema } from '../system-record/schemas';
 
 @Module({
   imports: [
@@ -24,9 +25,9 @@ import { FollowUp, FollowUpSchema, LeadContact, LeadContactSchema, LeadDuplicate
       { name: CrawlHistory.name, schema: CrawlHistorySchema },
       { name: MessageLog.name, schema: MessageLogSchema },
       { name: StatusEvent.name, schema: StatusEventSchema },
+      { name: ScoreEvent.name, schema: ScoreEventSchema },
       { name: CommercialDocumentRecord.name, schema: CommercialSchema },
       { name: Setting.name, schema: SettingSchema },
-      { name: FollowUp.name, schema: FollowUpSchema },
       { name: LeadContact.name, schema: LeadContactSchema },
       { name: LeadDuplicateLink.name, schema: LeadDuplicateLinkSchema },
       { name: MessageTemplate.name, schema: MessageTemplateSchema },
@@ -37,7 +38,7 @@ import { FollowUp, FollowUpSchema, LeadContact, LeadContactSchema, LeadDuplicate
     AuditModule,
     AuthModule,
   ],
-  controllers: [LeadsController],
+  controllers: [LeadsController, SalesApiController],
   providers: [LeadsService],
   exports: [LeadsService, MongooseModule],
 })

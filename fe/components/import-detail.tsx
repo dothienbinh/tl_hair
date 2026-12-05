@@ -83,7 +83,7 @@ export function ImportDetail({ id }: { id: string }) {
         </>
       )}
     >
-      <div className="page-body">
+      <div className="page-body list-page">
         {notice && <p className="text-sm">{notice}</p>}
         {error || !item ? <p className="muted">{error || 'Đang tải…'}</p> : (
           <>
@@ -94,8 +94,8 @@ export function ImportDetail({ id }: { id: string }) {
               <article className="card stat"><span className="stat__label">Tổng dòng</span><strong className="stat__value">{item.counts.total}</strong></article>
             </div>
             {item.mapperError && <p className="text-danger">Không đọc được dữ liệu.</p>}
-            <section className="card">
-              <div className="table-wrap">
+            <section className="card list-card">
+              <div className="table-wrap list-scroll-region">
                 <table className="table table--plain">
                   <thead><tr><th>Kết quả</th><th>Khách</th><th>Ghi chú</th></tr></thead>
                   <tbody>

@@ -10,7 +10,6 @@ import { ImportLeadsDto } from './dto/import-leads.dto';
 import { CreateCommercialDto } from './dto/create-commercial.dto';
 import { DoNotContactDto } from './dto/do-not-contact.dto';
 import { LogMessageDto } from './dto/log-message.dto';
-import { ScheduleFollowUpDto } from './dto/schedule-follow-up.dto';
 import { UpdateCrawlSettingsDto } from './dto/update-crawl-settings.dto';
 import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
@@ -60,20 +59,6 @@ export class LeadsController {
   @Scopes('leads:check')
   check(@Query() query: CheckLeadQueryDto) {
     return this.leads.check(query);
-  }
-
-  @Get('follow-ups/today')
-  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
-  @Scopes('leads:read')
-  followUpsToday(@CurrentActor() actor: Actor) {
-    return this.leads.followUpsToday(actor);
-  }
-
-  @Get('follow-ups/due')
-  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
-  @Scopes('leads:read')
-  followUpsDue(@CurrentActor() actor: Actor) {
-    return this.leads.followUpsDue(actor);
   }
 
   @Get('missing-contact')
@@ -175,6 +160,11 @@ export class LeadsController {
     return this.leads.statusHistory(id);
   }
 
+  @Get(':id/score-history')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  scoreHistory(@Param('id') id: string) { return this.leads.scoreHistory(id); }
+
   @Get(':id/media-sent')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
@@ -200,13 +190,6 @@ export class LeadsController {
   @Roles('admin')
   clearDuplicateLabel(@Param('id') id: string, @CurrentActor() actor: Actor) {
     return this.leads.clearDuplicateLabel(id, actor);
-  }
-
-  @Patch(':id/follow-up')
-  @Roles('admin', 'sales_lead')
-  @Scopes('followups:schedule')
-  scheduleFollowUp(@Param('id') id: string, @Body() body: ScheduleFollowUpDto, @CurrentActor() actor: Actor) {
-    return this.leads.scheduleFollowUp(id, body.nextFollowUpAt, actor);
   }
 
   @Patch('by-place/:placeId')
@@ -262,4 +245,40 @@ export class LeadsController {
     const errors = await validate(dto, { whitelist: true });
     if (errors.length) throw new BadRequestException(errors);
   }
+}
+
+@Controller('api')
+@Roles('admin', 'sales_lead')
+@Scopes('outreach:write')
+export class SalesApiController {
+  constructor(private readonly leads: LeadsService) {}
+
+  @Get('queue')
+  queue(@CurrentActor() actor: Actor, @Query('limit') limit?: string) { return this.leads.currentQueue(actor, limit === undefined ? undefined : Number(limit)); }
+
+  @Get('my-tasks')
+  myTasks(@CurrentActor() actor: Actor) { return this.leads.myTasks(actor); }
+
+  @Get('templates')
+  templates() { return this.leads.listTemplates(); }
+
+  @Post('leads/:id/claim')
+  claim(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.claimLead(id, actor); }
+
+  @Post('leads/:id/release')
+  release(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.releaseLead(id, actor); }
+
+  @Post('leads/:id/conversations')
+  conversations(@Param('id') id: string, @Body() body: LogMessageDto, @CurrentActor() actor: Actor) {
+    const direction = body.direction === 'received' ? 'inbound' : body.direction === 'sent' ? 'outbound' : body.direction;
+    return this.leads.logMessage(id, {
+      ...body,
+      direction,
+      body: body.content ?? body.body ?? body.text,
+      templateId: body.template_id ?? body.templateId,
+    } as LogMessageDto, actor);
+  }
+
+  @Patch('leads/:id/status')
+  status(@Param('id') id: string, @Body() body: UpdateLeadStatusDto, @CurrentActor() actor: Actor) { return this.leads.updateStatus(id, body, actor); }
 }

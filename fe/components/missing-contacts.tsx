@@ -20,11 +20,11 @@ export function MissingContacts() {
 
   return (
     <AppShell eyebrow="Tìm lead" title="Thiếu WhatsApp hoặc Instagram">
-      <div className="page-content">
-        <section className="panel list-panel">
+      <div className="page-body list-page">
+        <section className="panel list-panel list-card">
           {error ? <EmptyState title="Không tải được" body={error} /> : rows.length ? (
             <>
-            <div className="table-wrap">
+            <div className="table-wrap list-scroll-region">
               <table>
                 <thead><tr><th>LEAD</th><th>TRẠNG THÁI</th><th>THIẾU</th><th>ĐÃ CÓ</th></tr></thead>
                 <tbody>

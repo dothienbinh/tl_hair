@@ -5,7 +5,6 @@ export type Report = {
   messagesSent: number;
   replies: number;
   replyRate: number | null;
-  overdueFollowUps: number;
   mediaPosted: number;
   importsByDay: { date: string; runs: number; added: number; duplicate: number; error: number; cost: number }[];
   revenue: { currency: string; total: number; orders: number }[];
@@ -28,7 +27,6 @@ export type ReportFacts = {
   replies: number;
   contactedLeads: number;
   repliedLeads: number;
-  overdueFollowUps: number;
   mediaPosted: number;
   importsByDay: Report['importsByDay'];
   revenue: Report['revenue'];
@@ -56,7 +54,6 @@ export function buildReport(facts: ReportFacts): Report {
     messagesSent: facts.messagesSent,
     replies: facts.replies,
     replyRate: facts.contactedLeads > 0 ? Math.round((facts.repliedLeads / facts.contactedLeads) * 10000) / 10000 : null,
-    overdueFollowUps: facts.overdueFollowUps,
     mediaPosted: facts.mediaPosted,
     importsByDay: facts.importsByDay.map((row) => ({
       date: row.date,

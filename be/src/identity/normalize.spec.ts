@@ -46,6 +46,7 @@ describe('dedupe normalization', () => {
     expect(normalizeInstagram('@Salon.Name')).toBe('salon.name');
     expect(normalizeInstagram('HTTPS://WWW.INSTAGRAM.COM/Salon.Name/?hl=en')).toBe('salon.name');
     expect(normalizeInstagram('instagram.com/salon.name')).toBe('salon.name');
+    expect(normalizeInstagram('https://m.instagr.am/salon.name')).toBe('salon.name');
   });
 
   it('does not treat an Instagram post or reel URL as a handle', () => {

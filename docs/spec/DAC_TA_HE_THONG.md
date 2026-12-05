@@ -1,5 +1,5 @@
 # Đặc tả hệ thống — TL Hair Outreach (web nội bộ)
-Phiên bản 1.1, ngày 02/12/2026 (1.1: thêm quy tắc chuẩn hóa SĐT, mục 3.1; Admin không bị giới hạn KPI, mục 6.3; thứ tự xếp lead Mới, mục 6.6; xử lý trùng trong dữ liệu cũ, mục 4). Người viết: Business Analyst. Người duyệt: anh Bính.
+Phiên bản 1.3, ngày 05/12/2026 (1.3: **bỏ toàn bộ chức năng nhắc lại (follow-up)**, Không thành chỉ đánh dấu thủ công — anh Bính chốt 05/12/2026. 1.2: bỏ màn Tiếp cận, chỉ giữ màn Khách hàng; nhận khách, ghi DM, đổi trạng thái **chủ yếu do bot sales làm qua API, web vẫn thao tác được**; sửa thông tin do bot tìm kiếm khách hàng làm qua API — mục 1, 5, 6.2, 6.5, 11; anh Bính chốt 05/12/2026. 1.1: thêm quy tắc chuẩn hóa SĐT, mục 3.1; Admin không bị giới hạn KPI, mục 6.3; thứ tự xếp lead Mới, mục 6.6; xử lý trùng trong dữ liệu cũ, mục 4). Người viết: Business Analyst. Người duyệt: anh Bính.
 Web hiện tại: https://app.tlhairvietnam.com/ (mã nguồn tham chiếu: /workspace/tlhair/repo)
 UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer). Chữ thân dùng Arial, tiêu đề dùng Georgia.
 
@@ -13,9 +13,12 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 | Vai trò | Quyền |
 |---|---|
 | Admin | Toàn quyền, gồm Cài đặt, cho phép đăng trùng media, mở lại khách, thả khách đang giữ |
-| Sales | Nhận khách, nhắn tin, ghi nhật ký, đổi trạng thái khách của mình, đánh dấu đăng media |
+| Sales (bot sales, qua API) | Lấy hàng đợi, nhận khách, ghi nhật ký DM, đổi trạng thái khách của mình, đánh dấu đăng media. Làm chủ yếu qua API; người có vai trò Sales vẫn thao tác được trên web (v1.2) |
+| Bot tìm kiếm khách hàng (qua API) | Đẩy dữ liệu crawl, tìm thêm thông tin khách trên web và điền vào lead (v1.2) |
 | Chỉ xem | Chỉ đọc mọi màn, trừ Cài đặt |
-| Bot (API key) | Theo phạm vi (scope) cấp cho từng key |
+| Bot (API key) | Theo phạm vi (scope) cấp cho từng key, xem mục 11 |
+
+**Phân vai giao diện (v1.2, anh Bính chốt 05/12/2026):** web chỉ còn **màn Khách hàng** (bỏ màn Tiếp cận) để tìm, lọc, xem điểm, lịch sử DM và trạng thái. Nhận khách, ghi DM, đổi trạng thái **chủ yếu do bot sales làm qua API**, nhưng **web vẫn thao tác được** (anh Bính chốt 05/12/2026): Sales làm được trên web với khách của mình, Admin làm được tất cả. Sửa thông tin khách do bot tìm kiếm khách hàng làm qua API; trên web Admin sửa tay được. Web và API dùng chung một bộ quy tắc ở backend (KPI, giữ 24h, chủ lead, Không liên hệ, chỉ nhận lead trong hàng đợi). Mỗi lead ghi rõ ai cập nhật lần cuối (bot tìm kiếm, bot sales, người dùng) và lúc nào; lịch sử hiện điểm cũ → điểm mới khi điểm đổi.
 
 ## 2. Mô hình dữ liệu (tối thiểu)
 - **Lead**: id, tên, loại khách, thị trường, nguồn, địa chỉ, website/domain, placeId, SĐT, WhatsApp, IG, Facebook, email, điểm tiềm năng, trạng thái, kênh đã DM (ig, whatsapp), `owner_id`, `hold_by`, `hold_until`, `do_not_contact` (bool) + `dnc_reason` + `dnc_by` + `dnc_at`, `lost_reason`, `crawl_run_id`, thời điểm tạo/cập nhật.
@@ -24,7 +27,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - **CrawlDuplicate**: crawl_run_id, bản ghi raw, lead trùng (id hoặc "trùng trong cùng lô"), danh sách tiêu chí khớp.
 - **LeadDuplicateLink**: lead_a, lead_b, tiêu chí khớp (dùng cho cột Trùng).
 - **Conversation** (nhật ký trao đổi): lead_id, user_id, kênh (IG/WhatsApp/khác), chiều (gửi/nhận), nội dung, template_id (nếu có), thời điểm, là lần liên hệ đầu (bool).
-- **FollowUp**: lead_id, user_id, hạn nhắc, trạng thái (chờ/đã làm/bỏ).
+- ~~FollowUp~~: bỏ (v1.3).
 - **MessageTemplate**: tên, kênh, nội dung, đang dùng (bool), số lần dùng, số lần được phản hồi.
 - **Media**: thư viện (social | gui_khach), file, mô tả, `allow_repost` (bool), người tải lên.
 - **MediaPost**: media_id, user_id, thời điểm, link bài (tùy chọn).
@@ -60,7 +63,8 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 ## 5. Luồng 3 — Bổ sung liên hệ
 - Bot gọi `PATCH /api/leads/{id}/contacts` với IG/SĐT tìm được (từ website khách...).
 - Trường đang trống ⇒ ghi thẳng vào lead. Trường đã có và khác giá trị ⇒ **giữ giá trị cũ**, lưu giá trị mới vào LeadContact (liên hệ phụ).
-- Sau khi ghi, chạy lại kiểm tra trùng (mục 4) cho lead đó và cập nhật LeadDuplicateLink. Tính lại điểm tiềm năng.
+- Sau khi ghi: chuẩn hóa SĐT (mục 3.1), chạy lại kiểm tra trùng (mục 4) và cập nhật LeadDuplicateLink, **tự tính lại điểm tiềm năng ngay** để hàng đợi của bot sales xếp lại.
+- Bot tìm kiếm khách hàng chủ động lấy lead thiếu thông tin (`GET /api/leads?missing=...`), ưu tiên lead Mới, tìm trên web (website, IG, Google Maps...) rồi điền. Ghi nguồn tìm được vào LeadContact/audit. Đây là đường **duy nhất** sửa thông tin khách ngoài Admin (v1.2).
 
 ## 6. Luồng 4 — Tiếp cận khách (outreach)
 ### 6.1 Trạng thái (6)
@@ -71,41 +75,43 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 | Đã phản hồi | Có ít nhất 1 tin nhận từ khách |
 | Quan tâm | Sales đánh dấu khi khách hỏi giá/mẫu/có nhu cầu rõ |
 | Thành công | Có đơn; nhập giá trị đơn |
-| Không thành | Sales đánh dấu thủ công hoặc hệ thống tự chuyển khi quá số lần nhắc. **Bắt buộc có lý do** |
+| Không thành | Sales đánh dấu thủ công (không có tự chuyển, v1.3). **Bắt buộc có lý do** |
 - Ghi nhật ký tin gửi ⇒ Mới tự lên Đã liên hệ và bật chấm theo kênh. Ghi tin nhận ⇒ tự lên Đã phản hồi (nếu đang thấp hơn).
-- Lý do Không thành chọn từ danh mục (Không phản hồi, Không có nhu cầu, Giá không phù hợp, Đã có nhà cung cấp, Sai đối tượng, Khác + ghi chú). Tự chuyển vì quá số lần nhắc ⇒ lý do "Không phản hồi".
+- Lý do Không thành chọn từ danh mục (Không phản hồi, Không có nhu cầu, Giá không phù hợp, Đã có nhà cung cấp, Sai đối tượng, Khác + ghi chú).
 
 ### 6.2 Nhận khách
 - Danh sách lead Mới sắp xếp theo điểm tiềm năng giảm dần. Không có bước phân công.
-- Nút "Nhận khách": khóa lead cho sales đó trong **24h** (chỉnh được). Pill "Đang giữ · tên · còn Xh".
+- Bot sales lấy hàng đợi qua `GET /api/queue` (lead Mới chưa ai giữ, không Không liên hệ, không phải bản trùng, xếp theo mục 6.6, trả đúng số lượt KPI còn lại). `POST /api/leads/{id}/claim` **chỉ chấp nhận lead nằm trong hàng đợi hiện tại** của key đó, ngoài ra trả 409. Trên web, nút Nhận khách ở màn Khách hàng và trang chi tiết chỉ hiện với lead nằm trong hàng đợi hiện tại của người đó (v1.2). Trang chi tiết có thêm nút "Khách nhắn đến" (ghi tin nhận, lead thuộc người đó, không tính KPI). Nhận khách khóa lead cho sales đó trong **24h** (chỉnh được). Pill "Đang giữ · tên · còn Xh".
 - Hết 24h mà chưa có tin gửi đi ⇒ tự nhả về Mới. Admin có thể nhả sớm.
-- Khi đã có tin gửi đi, lead thuộc sales đó (`owner_id`). Sales khác **không** được nhắn, ghi nhật ký hay nhắc lại lead đó (nút bị khóa, API trả 403).
+- Khi đã có tin gửi đi, lead thuộc sales đó (`owner_id`). Sales khác **không** được nhắn hay ghi nhật ký lead đó (nút bị khóa, API trả 403).
 
 ### 6.3 KPI liên hệ lần đầu (quy tắc bắt buộc)
 - Mỗi sales được **liên hệ lần đầu tối đa 20 khách Mới mỗi ngày** (mặc định 20, chỉnh trong Cài đặt). Ngày tính theo giờ Việt Nam (UTC+7), reset 00:00.
 - Giới hạn chỉ áp cho vai trò Sales; **Admin không bị giới hạn** (anh Bính chốt 02/12/2026).
-- Chỉ đếm tin gửi đầu tiên tới lead Mới. Nhắc lại / trả lời khách cũ **không** tính.
-- Đạt giới hạn ⇒ nút "Nhận khách" và "Đánh dấu đã DM" cho lead Mới bị khóa, hiện "Đã đạt 20/20 hôm nay". Hiển thị bộ đếm X/20 trên màn Tiếp cận.
+- Chỉ đếm tin gửi đầu tiên tới lead Mới. Nhắn tiếp / trả lời khách cũ **không** tính.
+- Giới hạn tính theo từng API key sales (mỗi key tương đương một sales). Đạt giới hạn ⇒ API nhận khách / ghi tin gửi đầu tiên trả 403 "Đã đạt 20/20 hôm nay"; hàng đợi trả rỗng. Bộ đếm X/20 hiện ở Tổng quan.
+- **Khách tự nhắn đến trước**: bot sales ghi tin nhận qua API ⇒ lead thuộc sales đó, lên Đã phản hồi, **không tính KPI**.
 - Lead đang giữ nhưng chưa nhắn cũng tính vào giới hạn khi nhận (không cho nhận vượt số còn lại).
 
 ### 6.4 Không liên hệ (quy tắc bắt buộc)
 - Cờ "Không liên hệ" độc lập với trạng thái, đặt được ở bất kỳ trạng thái nào; bắt buộc nhập lý do; ghi người và thời điểm.
-- Khi bật: chặn mọi thao tác nhắn (Nhận khách, Copy mẫu, Đánh dấu đã DM, tạo nhắc lại; API trả 403), hủy các nhắc lại đang chờ, ẩn khỏi danh sách Mới và Việc hôm nay. Hiển thị badge đỏ "Không liên hệ".
+- Khi bật: chặn mọi thao tác nhắn (Nhận khách, Copy mẫu, Đánh dấu đã DM; API trả 403), ẩn khỏi danh sách Mới và Việc hôm nay. Hiển thị badge đỏ "Không liên hệ".
 - Chỉ Admin được gỡ cờ. Bot crawl gặp lead trùng có cờ này vẫn bỏ qua như thường.
 
 ### 6.5 Nhật ký trao đổi & màn Tiếp cận
 - Mỗi lead có Nhật ký trao đổi: kênh, chiều, nội dung, mẫu đã dùng, thời điểm, khách đã phản hồi chưa.
-- Màn "Outreach" đổi tên thành **"Tiếp cận"** = danh sách việc trong ngày của từng sales: (1) nhắc lại đến hạn, (2) khách đã nhắn chưa trả lời, (3) lead Mới gợi ý theo điểm (trong giới hạn KPI).
-- Mỗi dòng có: chọn mẫu tin, nút Copy, nút "Đánh dấu đã DM" (chọn kênh). Không có AI soạn nháp, không có bước Approve.
-- Sau khi gửi, tự tạo nhắc lại theo khoảng mặc định (chỉnh trong Cài đặt).
-- Quá số lần nhắc tối đa mà khách không phản hồi ⇒ tự chuyển Không thành (lý do Không phản hồi). **Mặc định đề xuất: 3 lần nhắc trong 30 ngày — chờ anh Bính chốt.**
+- **Bỏ màn Tiếp cận (v1.2, anh Bính chốt 05/12/2026).** Danh sách việc trong ngày chuyển thành API cho bot sales (`GET /api/queue`, `GET /api/my-tasks`): (1) khách đã nhắn chưa trả lời, (2) lead Mới gợi ý theo điểm (trong giới hạn KPI).
+- **Hàng đợi lead Mới** (làm rõ 05/12/2026): chỉ trả số lead đúng bằng số lượt KPI còn lại trong ngày (ví dụ còn 20 thì hiện 20), xếp theo thứ tự mục 6.6. Màn Khách hàng mặc định xếp theo thứ tự này, mỗi dòng hiện: **Điểm tiềm năng** (số điểm hiển thị rõ ở đầu dòng, không chia ngưỡng Cao/Vừa/Thấp — anh Bính chốt 05/12/2026), kèm nhãn "Có SĐT · Có IG · Có website", loại khách, thị trường, các kênh liên hệ đang có (biểu tượng IG/WhatsApp/SĐT/website) và số đánh giá Google Maps nếu có. Bộ lọc nhanh: thị trường, kênh (có IG, có SĐT).
+- Bot sales lấy mẫu tin qua API, nhắn trên IG/WhatsApp của xưởng rồi ghi tin đã gửi (kênh, nội dung, template_id) qua API. Không có bước Approve.
+- **Không có chức năng nhắc lại** (v1.3): không tự tạo lịch nhắc, không tự chuyển Không thành.
 - Thư viện mẫu tin mở đầu: tạo/sửa/tắt mẫu, theo dõi số lần dùng và tỷ lệ phản hồi mỗi mẫu.
 
 ### 6.6 Điểm tiềm năng
 - **Thứ tự danh sách Mới** (anh Bính chốt 02/12/2026): điểm tiềm năng giảm dần → thời gian tạo mới hơn trước → số đánh giá Google Maps nhiều hơn trước (lead không có số liệu xếp sau) → tên A–Z.
 - Từ lần crawl tới, bot tìm kiếm khách hàng gửi thêm `reviewsCount` và `rating` từ Apify Google Maps; web lưu vào lead. **Dữ liệu cũ giữ nguyên, không crawl lại.**
 - Đổi tên "Điểm AI" thành "Điểm tiềm năng", 0–100, tính theo độ đầy đủ thông tin, trọng số chỉnh trong Cài đặt.
-- **Trọng số mặc định đề xuất (chờ chốt)**: SĐT/WhatsApp 30, IG 25, website 15, email 10, địa chỉ 10, Facebook 5, loại khách phù hợp 5. Tính lại khi lead thay đổi.
+- **Trọng số mặc định**: SĐT/WhatsApp 30, IG 25, website 15, email 10, địa chỉ 10, Facebook 5, loại khách phù hợp 5. Thứ tự link **Instagram > website > Facebook** (anh Bính chốt 05/12/2026). Tính lại khi lead thay đổi.
+- Phân loại link theo nội dung, không theo ô nhập: link instagram.com tính là IG, link facebook.com tính là Facebook, các link khác (Linktree, trang đặt lịch...) tính là website.
 
 ## 7. Luồng 5 — Media
 - Hai thư viện (2 tab): **Đăng mạng xã hội** và **Gửi khách** (Gửi khách chỉ lưu trữ, chưa làm chức năng gửi).
@@ -115,13 +121,13 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 
 ## 8. Luồng 6 — Báo cáo (lọc theo khoảng thời gian)
 1. **Nguồn khách**: số lần crawl, nhận/thêm mới/trùng, tỷ lệ trùng, lead mới theo ngày, theo nguồn, theo thị trường, chất lượng dữ liệu (thiếu liên hệ), phân bố điểm tiềm năng.
-2. **Tiếp cận**: phễu 6 trạng thái, số đã liên hệ (IG và WhatsApp tách riêng), tỷ lệ phản hồi (= Đã phản hồi / Đã liên hệ), Quan tâm, Thành công + giá trị đơn, tồn đọng (nhắc lại quá hạn), tỷ lệ phản hồi theo mẫu tin và theo kênh, lý do Không thành, số lead Không liên hệ.
+2. **Tiếp cận**: phễu 6 trạng thái, số đã liên hệ (IG và WhatsApp tách riêng), tỷ lệ phản hồi (= Đã phản hồi / Đã liên hệ), Quan tâm, Thành công + giá trị đơn, tỷ lệ phản hồi theo mẫu tin và theo kênh, lý do Không thành, số lead Không liên hệ.
 3. **Media**: số media mỗi thư viện, số đã đăng, chưa đăng.
 - Hiện chỉ có 1 sales ⇒ hiển thị số tổng hệ thống, không so sánh giữa người. Dữ liệu vẫn lưu theo user.
 - "Thiếu liên hệ" = không có SĐT, WhatsApp, IG hay website (chỉ có Facebook/linktree vẫn tính là thiếu).
 
 ## 9. Tổng quan
-- Bỏ khối automation, thay bằng "Việc hôm nay" (nhắc lại đến hạn, tin chưa trả lời, KPI X/20).
+- Bỏ khối automation, thay bằng "Việc hôm nay" (tin chưa trả lời, KPI X/20).
 - Thẻ số liệu lấy số thật, không số giả.
 
 ## 10. Cài đặt
@@ -129,7 +135,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 2. API key cho từng bot: scope, lần dùng cuối, thu hồi, tạo lại (chỉ hiện key 1 lần lúc tạo; lưu hash).
 3. Quy tắc trùng: bật/tắt tiêu chí, ngưỡng.
 4. Trọng số điểm tiềm năng.
-5. Quy tắc tiếp cận: thời gian giữ khách (24h), số lần nhắc tối đa, khoảng nhắc mặc định, **giới hạn liên hệ lần đầu/ngày (mặc định 20)**.
+5. Quy tắc tiếp cận: thời gian giữ khách (24h), **giới hạn liên hệ lần đầu/ngày (mặc định 20)**.
 6. Danh mục: mẫu tin, thị trường, nguồn, loại khách, lý do Không thành, lý do Không liên hệ.
 7. Ghi chú hệ thống (ghi chú dùng chung cho bot, bot đọc qua API).
 
@@ -137,22 +143,32 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - `POST /api/crawl-runs` (scope crawl:write)
 - `GET /api/leads?missing=ig,phone` và `PATCH /api/leads/{id}/contacts` (scope leads:enrich)
 - `GET /api/system-notes` (scope notes:read)
+- Bot sales (scope outreach:write, kèm notes:read, media:write):
+  - `GET /api/queue` — hàng đợi lead Mới (mục 6.2, 6.5)
+  - `GET /api/my-tasks` — khách đã nhắn chưa trả lời
+  - `POST /api/leads/{id}/claim`, `POST /api/leads/{id}/release`
+  - `POST /api/leads/{id}/conversations` (chiều gửi/nhận, kênh, nội dung, template_id)
+  - `PATCH /api/leads/{id}/status` (Không thành bắt buộc lý do)
+  - `GET /api/templates`; media: lấy media chưa đăng, đánh dấu Đã đăng
+  - Không có quyền sửa thông tin liên hệ của lead (trừ khi Admin cấp thêm leads:enrich).
+- Grok Bot (scope stats:read): chỉ số liệu tổng hợp cho báo cáo, **không** trả SĐT/IG/email/tên khách.
+- Mọi quy tắc (KPI, giữ 24h, chủ lead, Không liên hệ, trùng) áp ở backend cho API giống như cho người.
 - Xác thực bằng header `Authorization: Bearer <key>`; mọi lời gọi ghi lần dùng cuối và audit.
 
 ## 12. Tiêu chí nghiệm thu chính
 - Import cùng một file raw 2 lần ⇒ lần 2 thêm mới 0, toàn bộ vào Trùng bỏ qua kèm tiêu chí khớp.
 - Lead đang được sales A giữ hoặc sở hữu ⇒ sales B không nhắn/nhận được (UI khóa, API 403).
-- Sales liên hệ lần đầu khách thứ 21 trong ngày ⇒ bị chặn; nhắc lại khách cũ vẫn được.
-- Lead có cờ Không liên hệ ⇒ mọi thao tác nhắn bị chặn, nhắc lại đang chờ bị hủy.
+- Sales liên hệ lần đầu khách thứ 21 trong ngày ⇒ bị chặn; nhắn tiếp khách cũ vẫn được.
+- Lead có cờ Không liên hệ ⇒ mọi thao tác nhắn bị chặn.
 - Chuyển Không thành không có lý do ⇒ bị chặn.
 - Giữ khách quá 24h không nhắn ⇒ tự về Mới.
 - Ghi tin gửi IG ⇒ Đã liên hệ + chấm hồng; ghi tin nhận ⇒ Đã phản hồi.
+- Bot sales nhận lead không nằm trong hàng đợi hiện tại ⇒ 409. Bot tìm kiếm khách hàng điền IG/SĐT ⇒ điểm tự tính lại và thứ tự hàng đợi đổi theo.
+- Trên web, Sales chỉ thấy nút Nhận khách ở lead trong hàng đợi của mình; không sửa được thông tin liên hệ (chỉ Admin). Thao tác trên web và qua API cho cùng kết quả.
 - Media đã đăng không đăng lại được, trừ khi Admin bật cho phép đăng trùng và người đăng chưa từng đăng.
 
 ## 13. Điểm còn mở (chờ anh Bính chốt, dev dùng giá trị mặc định trước)
-- Số lần nhắc tối đa trước khi Không thành (mặc định 3 lần / 30 ngày).
 - Khách Không thành có được mở lại không (mặc định: chỉ Admin mở lại về Mới).
-- Trọng số điểm tiềm năng (mặc định ở mục 6.6).
 - 14 lead không rõ nguồn (708 lead so với 694 dòng import từ phone.xlsx) cần kiểm tra khi migrate.
 - Tiêu chí và lịch crawl.
 - Màn Nội dung & Reels.

@@ -18,7 +18,7 @@ export function ImportHistory({ embedded = false }: { embedded?: boolean }) {
 
   const body = loading ? <div className="card__body"><LoadingPanel /></div> : error ? <p className="text-danger">{error}</p> : rows.length ? (
     <>
-    <div className="table-wrap">
+    <div className="table-wrap list-scroll-region">
       <table className="table table--plain">
         <thead>
           <tr><th>Ngày</th><th>Nguồn</th><th>Khách mới</th><th>Trùng</th><th>Lỗi</th></tr>
@@ -40,6 +40,6 @@ export function ImportHistory({ embedded = false }: { embedded?: boolean }) {
     </>
   ) : <p className="muted" style={{ padding: 24 }}>Chưa có lần nhập nào.</p>;
 
-  if (embedded) return <section className="card">{body}</section>;
-  return <AppShell title="Lịch sử nhập"><div className="page-body"><section className="card">{body}</section></div></AppShell>;
+  if (embedded) return <section className="card list-card">{body}</section>;
+  return <AppShell title="Lịch sử nhập"><div className="page-body list-page"><section className="card list-card">{body}</section></div></AppShell>;
 }

@@ -17,8 +17,8 @@ const ROLES = [
 ];
 
 const ROLE_SCOPES: Record<string, string[]> = {
-  admin: ['leads:create', 'leads:check', 'leads:read', 'leads:update_status', 'leads:enrich', 'messages:log', 'followups:schedule', 'media:read', 'media:upload', 'media:mark_posted', 'media:delete', 'users:manage', 'keys:manage', 'export:leads', 'imports:create', 'imports:read', 'quotes:write', 'orders:write', 'leads:do_not_contact', 'reports:read'],
-  sales_lead: ['leads:read', 'leads:update_status', 'messages:log', 'followups:schedule', 'media:read', 'media:upload', 'media:mark_posted', 'media:delete', 'export:leads', 'quotes:write', 'orders:write', 'leads:do_not_contact'],
+  admin: ['leads:create', 'leads:check', 'leads:read', 'leads:update_status', 'leads:enrich', 'messages:log', 'media:read', 'media:upload', 'media:mark_posted', 'media:delete', 'users:manage', 'keys:manage', 'export:leads', 'imports:create', 'imports:read', 'quotes:write', 'orders:write', 'leads:do_not_contact', 'reports:read'],
+  sales_lead: ['leads:read', 'leads:update_status', 'messages:log', 'media:read', 'media:upload', 'media:mark_posted', 'media:delete', 'export:leads', 'quotes:write', 'orders:write', 'leads:do_not_contact'],
   lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create'],
   viewer: ['leads:read', 'media:read'],
   reporter: ['reports:read'],
@@ -125,7 +125,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
   }
 
   const body = (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div className="page-body list-page admin-list-page">
       {notice && <p className="text-sm" role="status">{notice}</p>}
       {freshKey && (
         <div className="card card__body">
@@ -135,13 +135,13 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
       {loading ? <LoadingPanel /> : <>
-      <section className="card">
+      <section className="card list-card">
         <div className="card__header">
           <h2 className="card__title">Người dùng</h2>
           <span className="spacer" />
           <button className="btn btn--primary btn--sm" type="button" onClick={() => setInviteOpen(true)}><Plus size={14} />Mời người dùng</button>
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap list-scroll-region">
           <table className="table table--plain">
             <thead><tr><th>Tên</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th /></tr></thead>
             <tbody>
@@ -167,13 +167,13 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
         </div>
         <Pagination page={usersPagination.currentPage} pageSize={usersPagination.pageSize} total={users.length} onPageChange={usersPagination.setPage} onPageSizeChange={usersPagination.setPageSize} />
       </section>
-      <section className="card">
+      <section className="card list-card">
         <div className="card__header">
           <h2 className="card__title">Khóa truy cập</h2>
           <span className="spacer" />
           <button className="btn btn--secondary btn--sm" type="button" onClick={() => { setRole('lead_finder'); setScopes(ROLE_SCOPES.lead_finder); setKeyOpen(true); }}><Plus size={14} />Khóa mới</button>
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap list-scroll-region">
           <table className="table table--plain">
             <thead><tr><th>Tên</th><th>Tiền tố</th><th>Vai trò</th><th>Quyền</th><th /></tr></thead>
             <tbody>

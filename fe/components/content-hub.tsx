@@ -100,7 +100,7 @@ export function ContentHub() {
     setPickerTarget(null);
   }
   return <AppShell title="Nội dung">
-    <div className="page-body">
+    <div className="page-body list-page">
       <Toast message={notice || (isDemo && !demoNoticeDismissed ? 'Đang hiển thị dữ liệu mẫu.' : '')} onClose={() => { setNotice(''); setDemoNoticeDismissed(true); }} />
       <section className="card card__body row"><div><h2 className="card__title">Tạo và duyệt nội dung</h2><p className="muted">Chọn tệp trong Media, rồi gửi bài hoặc reel vào hàng chờ duyệt.</p></div><span className="spacer" /><a className="btn btn--secondary" href="/assets">Mở Media</a></section>
       <section className="content-create panel" aria-label="Tạo Post hoặc Reel">
@@ -285,7 +285,7 @@ function ContentColumn({ title, hint, items, type, busy, action, onDelete, onPre
   return <section className="panel content-column">
     <SectionTitle title={title} hint={hint} />
     {items.length ? <>
-      <div className="content-list">
+      <div className="content-list list-scroll-region">
         {pageItems.map((item, index) => <article className="content-card" key={item._id}>
           <div className={`media-placeholder ${type}`}>
             {((type === 'post' && item.videoUrl) || (type === 'reel' && (item.outputVideoUrl || item.inputVideoUrl)))

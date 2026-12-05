@@ -1,6 +1,6 @@
 'use client';
 
-import { BellOff, MessageSquareReply, Send, Users } from 'lucide-react';
+import { MessageSquareReply, Send, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, getReport, type Report } from '../lib/api';
 import { dayKey, formatNumber, formatPercent, LEAD_STATUSES, shiftDayKey, sourceLabel, statusLabel } from '../lib/presentation';
@@ -67,11 +67,6 @@ export function ReportsView() {
             <div className="stat__label"><span className="stat__icon"><MessageSquareReply size={16} /></span>Tỉ lệ phản hồi</div>
             <div className="stat__value">{report ? formatPercent(report.replyRate) : '—'}</div>
             <div className="stat__hint">{report && report.replies > 0 ? `${formatNumber(report.replies)} tin trả lời` : 'Chưa có tin trả lời'}</div>
-          </article>
-          <article className="card stat">
-            <div className="stat__label"><span className="stat__icon"><BellOff size={16} /></span>Nhắc lại quá hạn</div>
-            <div className="stat__value">{report ? formatNumber(report.overdueFollowUps) : '—'}</div>
-            <div className="stat__hint">Hiện tại</div>
           </article>
         </section>
         <div className="grid-2">

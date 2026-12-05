@@ -30,7 +30,6 @@ Admin có thể tạo key với các scope bot trên tại `POST /api-keys`; t�
 - `POST /leads/:id/messages`: ghi tin gửi/nhận thủ công; hệ thống không gửi tin cho khách.
 - `PATCH /leads/:id/status`: đổi trạng thái; chuyển sang `lost` cần lý do, chỉ Admin mở lại về `new`.
 - `PATCH /leads/:id/do-not-contact`: đặt cờ kèm lý do; chỉ Admin gỡ cờ.
-- `PATCH /leads/:id/follow-up`: tạo hoặc hủy nhắc lại.
 - `GET /reports?from=YYYY-MM-DD&to=YYYY-MM-DD`: báo cáo theo khoảng ngày.
 - `GET /api/settings` và `PATCH /api/settings/:key`: đọc/cập nhật các giá trị cài đặt; cập nhật chỉ Admin.
 - `GET/POST/PATCH /api/message-templates`: thư viện mẫu tin; thao tác tạo và sửa chỉ Admin, usage/reply count được ghi theo nhật ký tin.
@@ -44,13 +43,10 @@ Các giá trị được lưu trong collection `settings` theo key/value. Mặc 
 | --- | ---: | --- |
 | `firstContactLimit` | 20 | Số lead Mới được liên hệ lần đầu mỗi Sales mỗi ngày Việt Nam. |
 | `holdHours` | 24 | Thời gian giữ khách trước khi tự nhả nếu chưa liên hệ. |
-| `maxReminders` | 3 | Số lần nhắc tối đa trước khi chuyển Không thành. |
-| `reminderWindowDays` | 30 | Cửa sổ tính số lần nhắc. |
-| `followUpIntervalDays` | 3 | Khoảng mặc định trước lần nhắc tiếp theo. |
 | `duplicateRules` | name, phone, instagram, placeId, domain bật; tối thiểu 2 | Các tiêu chí và ngưỡng trùng. |
 | `scoreWeights` | phone/WhatsApp 30, IG 25, website 15, email 10, address 10, Facebook 5, loại khách phù hợp 5 | Trọng số Điểm tiềm năng. |
 
-Không có cron hoặc worker định kỳ. Hold hết hạn và nhắc đến hạn được rà soát idempotent khi đọc/ghi nghiệp vụ liên quan.
+Không có cron, scheduler hoặc worker định kỳ. Hold hết hạn được rà soát idempotent khi đọc/ghi nghiệp vụ liên quan.
 
 ### Trạng thái chuyển đổi khi migrate
 
@@ -70,9 +66,9 @@ Lead không có `createdAt` dùng timestamp từ ObjectId khi có thể; nếu k
 ## Frontend (Phase 2)
 
 - Replaced the main dashboard, customer list/detail, outreach, crawl history, media library, reports, and settings routes with Vietnamese system-record screens using the backend API. The older login and forced password-change routes remain in place.
-- Updated app navigation to show Tiếp cận and Lịch sử crawl, keep Nội dung & Reels out of the sidebar, and preserve earlier route redirects. `/follow-ups` now redirects to Tiếp cận and `/content` redirects to Khu lưu trữ.
+- Updated app navigation for Khách hàng and Lịch sử crawl, keep Tiếp cận and Nội dung & Reels out of the sidebar, and preserve applicable route redirects. `/outreach` redirects to Khách hàng and `/content` redirects to Khu lưu trữ.
 - Added the style guide colors, Georgia headings, Arial body text, six status badges, channel indicators, score squares, hold pills, cards, tables, and the two permitted gradient banners. Removed the Google font dependency.
-- Settings has tabs for users, bot keys, duplicate rules, potential score, care rules, catalogs/message templates, KPI, and system notes. Bot scopes match the backend-supported scope list; key secrets appear only in the one-time create/regenerate response.
+- Settings has tabs for users, bot keys, duplicate rules, potential score, care rules (hold duration only), catalogs/message templates, KPI, and system notes. Bot scopes match the backend-supported scope list; key secrets appear only in the one-time create/regenerate response.
 - Added UI helpers for status labels, hold-hour display, and KPI lock text, with built-in Node test coverage.
 - API dependencies to close: the current assets list does not return a `library` field, so legacy media appears in Đăng mạng xã hội and Gửi khách stays empty until the backend persists/exposes the library assignment. Lead reads expose related IDs but not `LeadDuplicateLink.matchedOn`; the UI links available related leads and shows match criteria only when the API supplies them.
 
@@ -87,3 +83,19 @@ Chạy backfill từ `be/` sau khi cấu hình `MONGO_URI`: `npm run build && np
 - Danh sách khách phân trang bằng `limit`/`skip`; mặc định 100 dòng và giới hạn tối đa 200 dòng mỗi lần gọi. Giao diện tải tối đa 100 dòng đầu, giữ nguyên dạng mảng API và có thể yêu cầu trang kế tiếp bằng `skip`.
 - Truy vấn danh sách dùng projection cho các trường hiển thị, `.lean()`, sắp xếp và giới hạn ở MongoDB. Liên kết trùng được lấy theo lô cho cả trang thay vì truy vấn riêng từng khách.
 - Thêm compound indexes cho trạng thái/điểm, cờ Không liên hệ, chủ sở hữu/giữ khách, SĐT cần kiểm tra, thị trường và ngày tạo. Ứng dụng gọi `createIndexes()` khi khởi động để bổ sung index đã khai báo mà không tự xóa index do vận hành quản lý.
+
+## v1.2
+
+Implemented the shared backend queue and claim checks for web and sales API keys, including Vietnam-time first-contact quota reservations, queue flags on lead list/detail results, 24-hour lazy hold release, inbound customer messages, and actor-aware last-update and score-history fields. Added bot endpoints for queue, tasks, claim/release, conversations, status, and templates; crawl, enrichment, notes, stats, and media endpoints use per-key scopes. `/api/stats` returns aggregate funnel, quota, and score distribution only. Contact edits remain Admin-only on web; a bot key with `leads:enrich` can enrich contacts.
+
+The web sidebar no longer shows Tiếp cận; `/outreach` redirects to Khách hàng, and its four KPI cards are on Tổng quan. Khách hàng uses backend claimability and the specified score ordering, and detail supports starting an inbound conversation. Added a dry-run rescore utility at `be/scripts/rescore-leads.ts`, runnable after build as `npm run rescore-leads` (pass `--apply` to write scores and score events).
+
+Decision: Admin claims are not quota- or queue-limited, but a lead held by another actor still cannot be claimed; Admin can release the hold. Inbound records bypass queue and quota, assign an unowned lead to the actor, and are blocked by DNC or another active owner/holder. Website values that point to Instagram (including `instagr.am`) or Facebook (`facebook.com`, `fb.com`, `fb.me`) populate that social identity and score only in that channel; link-in-bio and booking pages, plus other website URLs, count as website contacts. Existing normalized Instagram/Facebook identities remain authoritative. The rescore script reports affected social website links in dry-run; `--apply` updates scores only, and contact-derived fields require `--apply --apply-derived`.
+
+
+## v1.3 — Bỏ nhắc lại
+
+- Gỡ toàn bộ luồng follow-up khỏi nghiệp vụ: không đọc/ghi model hoặc collection FollowUp, không tự tạo reminder khi ghi tin gửi, không còn API đặt/hoàn tất/bỏ qua follow-up, và `GET /api/my-tasks` chỉ trả nhóm khách đã nhắn đến đang chờ trả lời. Schema FollowUp cũ được giữ lại nhưng không đăng ký trong module; collection và dữ liệu Mongo hiện có không bị đụng tới, không migration.
+- Không còn tự chuyển lead sang Không thành sau số lần nhắn. Trạng thái này chỉ do người dùng chuyển thủ công và vẫn bắt buộc lý do hợp lệ; DNC không hủy reminder vì không còn reminder để hủy và vẫn chặn mọi thao tác nhắn.
+- Gỡ bộ lọc/nhóm nhắc lại, trang nhắc lại, metric backlog báo cáo và các cài đặt số lần nhắc/khoảng cách nhắc. Giá trị setting cũ có thể còn trong Mongo nhưng ứng dụng bỏ qua.
+- Dashboard giữ tin cần trả lời, số khách đang giữ và KPI liên hệ lần đầu X/20.

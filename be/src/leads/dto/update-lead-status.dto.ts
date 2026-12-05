@@ -7,7 +7,6 @@ export class UpdateLeadStatusDto {
 
   @IsOptional()
   @IsISO8601()
-  nextFollowUpAt?: string;
 
   @IsOptional()
   @IsString()

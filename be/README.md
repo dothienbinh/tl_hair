@@ -1,6 +1,6 @@
 # TL Hair — system of record
 
-Ứng dụng nội bộ ghi nhận lead, follow-up và thư viện media của TL Hair. Người xem và điều khiển qua web UI. Bot bên ngoài làm việc tìm lead, nhắn tin và đăng bài, rồi ghi kết quả vào API. Ứng dụng **không** tự gọi Apify và **không** tự đăng Instagram hay WhatsApp.
+Ứng dụng nội bộ ghi nhận lead và thư viện media của TL Hair. Người xem và điều khiển qua web UI. Bot bên ngoài làm việc tìm lead, nhắn tin và đăng bài, rồi ghi kết quả vào API. Ứng dụng **không** tự gọi Apify và **không** tự đăng Instagram hay WhatsApp.
 
 Mã crawl, chấm điểm AI và publish Meta vẫn còn trong `src/`. Không còn cron: không có `@nestjs/schedule`, không có job nền. Các route crawl / publish chỉ trả lời khi `AUTOMATION_ENABLED=true` (mặc định `false`), và không có lịch nào gọi chúng. Bật biến đó chỉ khi chủ động cần gọi tay các route cũ; lúc đó mới cần `APIFY_TOKEN`, `OPENAI_API_KEY`, `META_ACCESS_TOKEN`.
 
@@ -91,7 +91,7 @@ Mọi route khác từ chối nếu không đăng nhập và không khai báo va
 | Vai trò | Việc được làm |
 | --- | --- |
 | `admin` | Toàn bộ, gồm quản lý user và API key |
-| `sales_lead` | Đọc lead, đổi trạng thái, ghi tin đã gửi/phản hồi, đặt follow-up, quản lý media và đánh dấu đã đăng |
+| `sales_lead` | Đọc lead, đổi trạng thái, ghi tin đã gửi/phản hồi, quản lý media và đánh dấu đã đăng |
 | `lead_finder` | Tạo lead, kiểm tra trùng, gửi raw Apify vào `/imports`, bổ sung liên hệ khi status là `new` hoặc `qualified`. Không xóa |
 | `viewer` | Chỉ đọc. `phone`, `whatsapp`, `email` và số E.164 bị che trong response |
 | `reporter` | Chỉ `GET /reports`. Không thấy liên hệ, chỉ số tổng hợp |
@@ -108,7 +108,7 @@ curl -c cookies.txt -H 'Content-Type: application/json' \
 
 Mỗi bot có một API key, hash SHA-256 trong Mongo (secret đủ entropy nên không dùng argon2, để tra theo hash). Giá trị `tlh_...` chỉ trả về một lần lúc `POST /api-keys`. Thu hồi bằng `POST /api-keys/:id/revoke`. Key gắn một role và danh sách scope; scope phải nằm trong quyền của role đó.
 
-Scope: `leads:create`, `leads:check`, `leads:read`, `leads:update_status`, `leads:enrich`, `leads:do_not_contact`, `messages:log`, `followups:schedule`, `quotes:write`, `orders:write`, `imports:create`, `imports:read`, `reports:read`, `media:read`, `media:upload`, `media:mark_posted`, `media:delete`, `users:manage`, `keys:manage`, `export:leads`.
+Scope: `leads:create`, `leads:check`, `leads:read`, `leads:update_status`, `leads:enrich`, `leads:do_not_contact`, `messages:log`, `quotes:write`, `orders:write`, `imports:create`, `imports:read`, `reports:read`, `media:read`, `media:upload`, `media:mark_posted`, `media:delete`, `users:manage`, `keys:manage`, `export:leads`.
 
 Gửi key bằng `Authorization: Bearer tlh_...` hoặc `X-Api-Key`. Có header key thì cookie session không được dùng làm fallback.
 
@@ -153,7 +153,7 @@ curl -sS -X PATCH "$API/leads/LEAD_ID/enrich" \
   -d '{"whatsapp":"+84901234567","email":"owner@example.com"}'
 ```
 
-Bot `sales_lead` (scope `leads:update_status`, `messages:log`, `followups:schedule`, `media:mark_posted`):
+Bot `sales_lead` (scope `leads:update_status`, `messages:log`, `media:mark_posted`):
 
 ```bash
 curl -sS -X PATCH "$API/leads/LEAD_ID/status" \
@@ -162,13 +162,6 @@ curl -sS -X PATCH "$API/leads/LEAD_ID/status" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -d '{"status":"assigned","assignedTo":"sales@example.com"}'
-
-curl -sS -X PATCH "$API/leads/LEAD_ID/follow-up" \
-  -H "CF-Access-Client-Id: $CF_ID" \
-  -H "CF-Access-Client-Secret: $CF_SECRET" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"nextFollowUpAt":"2026-12-02T02:00:00.000Z"}'
 
 curl -sS -X POST "$API/leads/LEAD_ID/messages" \
   -H "CF-Access-Client-Id: $CF_ID" \
@@ -233,7 +226,6 @@ Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 | `GET` | `/leads/check` | admin, lead_finder | `leads:check` |
 | `POST` | `/leads` | admin, lead_finder | `leads:create` |
 | `GET` | `/leads`, `/leads/:id` | admin, sales_lead, lead_finder, viewer | `leads:read` |
-| `GET` | `/leads/follow-ups/today`, `/leads/follow-ups/due` | mọi role trừ reporter | `leads:read` |
 | `GET` | `/leads/missing-contact` | admin, sales_lead, lead_finder | `leads:read` |
 | `GET` | `/leads/first-contact-limits` | admin, sales_lead | `messages:log` |
 | `POST` | `/imports` | admin, lead_finder | `imports:create` |
@@ -243,7 +235,6 @@ Local không qua Cloudflare thì bỏ hai header `CF-Access-*`.
 | `GET` | `/leads/export` | admin, sales_lead | `export:leads` |
 | `PATCH` | `/leads/:id/enrich` hoặc `/contact` | admin, lead_finder | `leads:enrich` |
 | `PATCH` | `/leads/:id/status` | admin, sales_lead | `leads:update_status` |
-| `PATCH` | `/leads/:id/follow-up` | admin, sales_lead | `followups:schedule` |
 | `POST` | `/leads/:id/messages` | admin, sales_lead | `messages:log` |
 | `GET` | `/assets` | admin, sales_lead, viewer | `media:read` |
 | `POST` | `/assets/upload` | admin, sales_lead | `media:upload` |
@@ -308,8 +299,7 @@ Tối giản, để designer chỉnh sau:
 - `/login`
 - `/change-password`
 - `/` tổng quan
-- `/leads` danh sách, trạng thái, người phụ trách, follow-up
-- `/follow-ups` việc hôm nay và quá hạn theo `APP_TIMEZONE`
+- `/leads` danh sách, trạng thái, người phụ trách
 - `/missing-contacts` lead `new`/`qualified` thiếu WhatsApp hoặc Instagram
 - `/imports` lịch sử import (admin): actor, run, ngày, số thêm/trùng/lỗi; bấm vào xem raw và từng dòng trùng khớp field nào
 - `/reports` số liệu tổng hợp

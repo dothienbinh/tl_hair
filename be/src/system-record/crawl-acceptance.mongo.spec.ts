@@ -4,7 +4,7 @@ import { Lead, LeadSchema } from '../leads/schemas/lead.schema';
 import { StatusEvent, StatusEventSchema } from '../leads/schemas/status-event.schema';
 import { MessageLog, MessageLogSchema } from '../leads/schemas/message-log.schema';
 import { CommercialDocumentRecord, CommercialSchema } from '../leads/schemas/commercial.schema';
-import { FollowUp, LeadContact, LeadDuplicateLink, MessageTemplate, Setting, SettingSchema, FollowUpSchema, LeadContactSchema, LeadDuplicateLinkSchema, MessageTemplateSchema, CrawlRun, CrawlRunSchema, CrawlDuplicate, CrawlDuplicateSchema } from './schemas';
+import { LeadContact, LeadDuplicateLink, MessageTemplate, Setting, SettingSchema, LeadContactSchema, LeadDuplicateLinkSchema, MessageTemplateSchema, CrawlRun, CrawlRunSchema, CrawlDuplicate, CrawlDuplicateSchema } from './schemas';
 import { LeadsService } from '../leads/leads.service';
 import { SystemRecordService } from './system-record.service';
 import type { Actor } from '../auth/roles';
@@ -33,7 +33,6 @@ describe('crawl acceptance', () => {
     const duplicateModel = connection.model(CrawlDuplicate.name, CrawlDuplicateSchema);
     connection.model(MessageLog.name, MessageLogSchema);
     connection.model(CommercialDocumentRecord.name, CommercialSchema);
-    connection.model(FollowUp.name, FollowUpSchema);
     connection.model(LeadContact.name, LeadContactSchema);
     connection.model(LeadDuplicateLink.name, LeadDuplicateLinkSchema);
     connection.model(MessageTemplate.name, MessageTemplateSchema);
@@ -41,7 +40,7 @@ describe('crawl acceptance', () => {
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
     const leads = new LeadsService(
       leadModel as Model<Lead>, {} as any, {} as any, {} as any, statusModel as Model<StatusEvent>,
-      {} as any, settingModel as Model<Setting>, {} as any, {} as any, {} as any, {} as any,
+      {} as any, settingModel as Model<Setting>, {} as any, {} as any, {} as any,
       {} as any, {} as any, {} as any, audit as any,
     );
     const crawls = new SystemRecordService(runModel as Model<CrawlRun>, duplicateModel as Model<CrawlDuplicate>,

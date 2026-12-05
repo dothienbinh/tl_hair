@@ -102,11 +102,11 @@ export function normalizeInstagram(value?: string | null): string | undefined {
   if (!handle) return undefined;
   handle = handle.replace(/^@+/, '');
 
-  if (handle.includes('instagram.com') || handle.includes('://') || handle.includes('/')) {
+  if (handle.includes('instagram.com') || handle.includes('instagr.am') || handle.includes('://') || handle.includes('/')) {
     try {
       const url = new URL(handle.includes('://') ? handle : `https://${handle}`);
-      const host = url.hostname.replace(/^www\./, '');
-      if (host !== 'instagram.com') return undefined;
+      const host = url.hostname.replace(/^(www|m)\./, '');
+      if (host !== 'instagram.com' && host !== 'instagr.am') return undefined;
       const segment = url.pathname.split('/').filter(Boolean)[0]?.replace(/^@+/, '');
       if (!segment || INSTAGRAM_RESERVED.has(segment)) return undefined;
       handle = segment;

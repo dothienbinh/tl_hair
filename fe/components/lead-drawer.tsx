@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { getLead, getLeadMessages, getStatusHistory, updateLeadStatus, type Lead, type LeadMessage, type StatusEvent } from '../lib/api';
 import { channelLinks, type ChannelLink } from '../lib/channels';
-import { displayAddress, displayNote, formatClock, formatDay, leadSubtitle, relativeFollowUp, sourceLabel, statusChoices, statusLabel } from '../lib/presentation';
+import { displayAddress, displayNote, formatClock, formatDay, leadSubtitle, sourceLabel, statusChoices, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { LostReasonDialog } from './lost-reason-dialog';
 
@@ -71,7 +71,6 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
     }
   }
 
-  const when = relativeFollowUp(lead?.nextFollowUpAt);
   const address = lead ? displayAddress(lead) : '';
   const mapHref = lead?.googleMapsUrl || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : '');
 
@@ -100,8 +99,6 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
                     </select>
                   ) : <span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>}
                 </dd>
-                <dt>Nhắc lại</dt>
-                <dd>{lead.nextFollowUpAt ? <span className={`due ${when.tone === 'overdue' ? 'due--overdue' : when.tone === 'today' ? 'due--today' : ''}`}>{formatDay(lead.nextFollowUpAt).slice(0, 5)} · {when.label.toLowerCase()}</span> : <span className="subtle">—</span>}</dd>
                 <dt>Nguồn</dt>
                 <dd><SourceText source={lead.source} /></dd>
               </dl>

@@ -1,4 +1,4 @@
-import { assertStatusTransition, duplicateMatch, firstContactCountInVietnamDay, holdExpired, isSuitableCustomerType, normalizeMatchName, scoreInputFromRecord, scoreLead, shouldAutoLose } from './rules';
+import { assertStatusTransition, duplicateMatch, firstContactCountInVietnamDay, holdExpired, isSuitableCustomerType, normalizeMatchName, scoreInputFromRecord, scoreLead } from './rules';
 
 describe('system record rules', () => {
   it('normalizes names for duplicate comparison', () => {
@@ -37,12 +37,10 @@ describe('system record rules', () => {
     ], now)).toBe(1);
   });
 
-  it('expires an uncontacted hold at the configured instant and applies the reminder limit lazily', () => {
+  it('expires an uncontacted hold at the configured instant', () => {
     const now = new Date('2026-12-02T00:00:00.000Z');
     expect(holdExpired(new Date(now.getTime() - 1), now)).toBe(true);
     expect(holdExpired(new Date(now.getTime() + 1), now)).toBe(false);
-    expect(shouldAutoLose(3, false, 3)).toBe(true);
-    expect(shouldAutoLose(3, true, 3)).toBe(false);
   });
 
   it('enforces status transitions and a reason for lost leads', () => {

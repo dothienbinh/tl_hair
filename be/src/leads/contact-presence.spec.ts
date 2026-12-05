@@ -10,9 +10,9 @@ describe('usable contact channels', () => {
     expect(hasUsableChannel({ website: 'https://pureglam.example' })).toBe(true);
   });
 
-  it('does not count a shared host, and an Instagram URL still counts', () => {
+  it('counts website social identities and link-in-bio contact sites under their channel policy', () => {
     expect(hasUsableChannel({ website: 'https://instagram.com/pureglam' })).toBe(true);
-    expect(hasUsableChannel({ website: 'https://linktr.ee/pureglam' })).toBe(false);
+    expect(hasUsableChannel({ website: 'https://linktr.ee/pureglam' })).toBe(true);
     expect(hasUsableChannel({ website: 'https://facebook.com/pureglam' })).toBe(false);
     expect(hasUsableChannel({})).toBe(false);
   });

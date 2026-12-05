@@ -12,8 +12,8 @@ export class MessageMediaDto {
 }
 
 export class LogMessageDto {
-  @IsIn(['sent', 'reply', 'outbound', 'inbound', 'note'])
-  direction: 'sent' | 'reply' | 'outbound' | 'inbound' | 'note';
+  @IsIn(['sent', 'received', 'reply', 'outbound', 'inbound', 'note'])
+  direction: 'sent' | 'received' | 'reply' | 'outbound' | 'inbound' | 'note';
 
   @IsIn(['instagram', 'whatsapp', 'email', 'other'])
   channel: 'instagram' | 'whatsapp' | 'email' | 'other';
@@ -30,12 +30,21 @@ export class LogMessageDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(4000)
+  content?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(1000)
   summary?: string;
 
   @IsOptional()
   @IsString()
   templateId?: string;
+
+  @IsOptional()
+  @IsString()
+  template_id?: string;
 
   @IsOptional()
   @IsArray()

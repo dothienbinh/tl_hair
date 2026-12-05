@@ -2,7 +2,7 @@ const LIST_SCROLL_PREFIX = "leads-scroll:";
 
 export function getListScrollElement(): HTMLElement | null {
   if (typeof document === "undefined") return null;
-  const dedicated = document.querySelector<HTMLElement>("[data-scroll=page]");
+  const dedicated = document.querySelector<HTMLElement>(".list-scroll-region[data-scroll=list]");
   if (dedicated) return dedicated;
   const main = document.querySelector<HTMLElement>(".main");
   if (main && ["auto", "scroll"].includes(getComputedStyle(main).overflowY)) {

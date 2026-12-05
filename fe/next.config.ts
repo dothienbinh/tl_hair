@@ -27,7 +27,6 @@ const nextConfig: NextConfig = {
         destination: "/settings?tab=users",
         permanent: false,
       },
-      { source: "/follow-ups", destination: "/outreach", permanent: false },
       { source: "/content", destination: "/assets", permanent: false },
       { source: "/imports/:id", destination: "/leads", permanent: false },
     ];

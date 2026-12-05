@@ -3,7 +3,6 @@ import { expect, test } from '@playwright/test';
 const routes = [
   { label: 'Tổng quan', url: '/' },
   { label: 'Khách hàng', url: '/leads' },
-  { label: 'Tiếp cận', url: '/outreach' },
   { label: 'Lịch sử crawl', url: '/crawl-history' },
   { label: 'Khu lưu trữ', url: '/assets' },
   { label: 'Báo cáo', url: '/reports' },
@@ -65,4 +64,39 @@ test('sidebar DOM stays mounted and visible on every screen switch', async ({ pa
 
   await page.screenshot({ path: 'test-results/sidebar-after.png', fullPage: true });
   await page.evaluate(() => (window as Window & { __sidebarObservation?: { observer: MutationObserver } }).__sidebarObservation?.observer.disconnect());
+});
+
+test('leads list scrolls inside its fixed region without scrolling the document', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Địa chỉ email').fill('admin@example.test');
+  await page.getByLabel('Mật khẩu').fill('test-password');
+  await page.getByRole('button', { name: 'Đăng nhập' }).click();
+  await page.getByRole('link', { name: 'Khách hàng', exact: true }).click();
+  await expect(page).toHaveURL('/leads');
+  const region = page.locator('.list-scroll-region[data-scroll="list"]');
+  await expect(region).toBeVisible();
+  await region.evaluate((element) => {
+    const tbody = element.querySelector('tbody');
+    if (!tbody) throw new Error('leads table body is missing');
+    for (let index = 0; index < 40; index += 1) {
+      const row = document.createElement('tr');
+      row.style.height = '52px';
+      for (let cell = 0; cell < 6; cell += 1) {
+        const td = document.createElement('td');
+        td.textContent = `Test row ${index + 1}`;
+        row.append(td);
+      }
+      tbody.append(row);
+    }
+  });
+  await expect.poll(() => region.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  const pageScroll = await page.evaluate(() => ({
+    documentHeight: document.documentElement.scrollHeight,
+    viewportHeight: document.documentElement.clientHeight,
+    headerPosition: getComputedStyle(document.querySelector('.data-table thead th')!).position,
+    headerBackground: getComputedStyle(document.querySelector('.data-table thead th')!).backgroundColor,
+  }));
+  expect(pageScroll.documentHeight).toBeLessThanOrEqual(pageScroll.viewportHeight);
+  expect(pageScroll.headerPosition).toBe('sticky');
+  expect(pageScroll.headerBackground).not.toBe('rgba(0, 0, 0, 0)');
 });

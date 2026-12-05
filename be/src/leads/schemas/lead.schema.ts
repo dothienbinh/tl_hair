@@ -237,11 +237,11 @@ export class Lead {
   @Prop()
   suitableCustomerType?: boolean;
 
-  @Prop()
+  @Prop({ index: true })
   firstContactAt?: Date;
 
-  @Prop({ index: true })
-  nextFollowUpAt?: Date;
+  @Prop({ type: Object })
+  lastUpdatedBy?: { actorType: string; actorId: string; actorLabel: string; at: Date };
 }
 
 export const LeadSchema = SchemaFactory.createForClass(Lead);

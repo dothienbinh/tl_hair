@@ -14,7 +14,7 @@ type ContactFields = {
   domain?: string | null;
 };
 
-/** Same channels as the customer-list icons: phone, WhatsApp, email, Instagram, or a site that is not a shared host. */
+/** Same channels as the customer-list icons: phone, WhatsApp, email, Instagram, or a website/social URL. */
 export function hasUsableChannel(lead: ContactFields) {
   if (filled(lead.phoneE164) || (!lead.phoneNeedsReview && lead.phoneKeys?.some((key) => filled(key)))) return true;
   if (filled(lead.whatsappE164)) return true;

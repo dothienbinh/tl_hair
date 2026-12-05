@@ -151,7 +151,7 @@ export function AssetLibrary() {
         </>
       ) : undefined}
     >
-      <div className="page-body">
+      <div className="page-body list-page">
         {notice && <p className="text-sm" role="status">{notice}</p>}
         <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
           <div className="chips">
@@ -181,7 +181,7 @@ export function AssetLibrary() {
         </div>
         {visible.length ? (
           <>
-          <div className="media-grid">
+          <div className="media-grid list-scroll-region">
             {pagination.pageItems.map((asset) => {
               const key = `${asset.folder}/${asset.filename}`;
               return (

@@ -14,7 +14,6 @@ import {
   getSystemSettings,
   getStatusHistory,
   logLeadMessage,
-  scheduleFollowUp,
   setDoNotContact,
   updateLeadStatus,
   type CommercialDoc,
@@ -35,7 +34,6 @@ import {
   isoToDmy,
   leadSubtitle,
   maskDmy,
-  relativeFollowUp,
   sourceLabel,
   statusChoices,
   statusLabel,
@@ -100,9 +98,7 @@ export function LeadDetail({ id }: { id: string }) {
   }
 
   const meta = leadSubtitle(lead);
-  const follow = relativeFollowUp(lead.nextFollowUpAt);
   const address = displayAddress(lead);
-  const followUpDay = lead.nextFollowUpAt ? isoToDmy(dayKey(new Date(lead.nextFollowUpAt))) : '';
   const mapHref = lead.googleMapsUrl || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : '');
   const links = contactLinks(lead);
 
@@ -131,17 +127,6 @@ export function LeadDetail({ id }: { id: string }) {
     }
   }
 
-  async function saveFollowUp(value: string) {
-    if (!lead) return;
-    try {
-      const next = value ? fromLocalInput(`${value}T09:00`) : null;
-      if (value && !next) return;
-      setLead(await scheduleFollowUp(lead._id, next));
-      setNotice('');
-    } catch {
-      setNotice('Không lưu được ngày nhắc lại.');
-    }
-  }
 
   async function saveExchange(event?: FormEvent) {
     event?.preventDefault();
@@ -212,17 +197,6 @@ export function LeadDetail({ id }: { id: string }) {
                   </select>
                 ) : <span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>}
               </label>
-              <div className="field">
-                <span className="field__label">Ngày nhắc lại</span>
-                {canSell ? (
-                  <FollowUpDate
-                    value={followUpDay}
-                    tone={follow.tone}
-                    onCommit={(isoDay) => void saveFollowUp(isoDay)}
-                  />
-                ) : <span>{followUpDay || '—'}</span>}
-                {follow.tone !== 'none' && <span className={`text-xs ${follow.tone === 'overdue' ? 'text-danger' : 'muted'}`} style={follow.tone === 'today' ? { color: 'var(--warning)' } : undefined}>{follow.label}</span>}
-              </div>
               {links.length > 0 && (
                 <div>
                   <h3 className="section-title">Liên hệ</h3>
@@ -437,7 +411,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
       {lead.doNotContact && <p>Không liên hệ{lead.doNotContactReason ? `: ${lead.doNotContactReason}` : ''}.</p>}
       {canSell && <button className="btn btn--secondary btn--sm" type="button" onClick={() => void toggleDnc()}>{lead.doNotContact ? 'Bỏ đánh dấu không liên hệ' : 'Đánh dấu không liên hệ'}</button>}
       {dncDialogOpen && <div className="lost-dialog-backdrop"><section className="lost-dialog" role="dialog" aria-modal="true" aria-labelledby="dnc-dialog-title"><h2 id="dnc-dialog-title">Lý do Không liên hệ</h2><label className="lost-dialog__field"><span>Lý do</span><select value={dncReason} onChange={(event) => setDncReason(event.target.value)}><option value="">Chọn lý do</option>{dncReasons.map((item) => <option value={item} key={item}>{item}</option>)}</select></label><div className="lost-dialog__actions"><button className="lost-dialog__cancel" type="button" onClick={() => setDncDialogOpen(false)}>Hủy</button><button className="lost-dialog__confirm" type="button" disabled={!dncReason} onClick={() => void saveDnc()}>Xác nhận</button></div></section></div>}
-      {lead.website && <a className="link text-sm" href={withProtocol(lead.website)} target="_blank" rel="noreferrer"><Globe size={14} />Mở website</a>}
+      {lead.website && <a className="link text-sm" href={/^https?:\/\//i.test(lead.website) ? lead.website : `https://${lead.website}`} target="_blank" rel="noreferrer"><Globe size={14} />Mở website</a>}
     </div>
   );
 }
@@ -453,7 +427,7 @@ function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent
       icon: <span className={`tl-icon ${note ? '' : inbound ? 'tl-icon--in' : 'tl-icon--out'}`}>{note ? <StickyNote size={14} /> : <Send size={14} />}</span>,
       body: (
         <>
-          <div className="tl-head"><b>{message.actorLabel || 'Nhân viên'}</b> {note ? 'ghi chú' : inbound ? 'nhận tin' : 'đã nhắn'}{!note && <> qua <b>{channelName(message.channel)}</b></>}<span className="tl-time">{formatClock(message.occurredAt)}</span></div>
+          <div className="tl-head"><b>{message.actorLabel || 'Nhân viên'}</b> {note ? 'ghi chú' : inbound ? 'nhận tin' : 'đã nhắn'}{!note && <> qua <b>{message.channel === 'instagram' ? 'Instagram' : message.channel === 'whatsapp' ? 'WhatsApp' : message.channel}</b></>}<span className="tl-time">{formatClock(message.occurredAt)}</span></div>
           {(message.body || message.summary) && <div className={`bubble ${note ? 'bubble--note' : inbound ? 'bubble--in' : ''}`}>{displayNote(message.body || message.summary)}</div>}
         </>
       ),
@@ -495,43 +469,4 @@ function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent
     });
   }
   return items.sort((a, b) => Date.parse(b.at || '0') - Date.parse(a.at || '0'));
-}
-
-function FollowUpDate({ value, tone, onCommit }: { value: string; tone: string; onCommit: (isoDay: string) => void }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  return (
-    <input
-      className="input"
-      inputMode="numeric"
-      placeholder="dd/mm/yyyy"
-      aria-label="Ngày nhắc lại"
-      value={text}
-      style={tone === 'overdue' ? { borderColor: 'var(--danger)' } : tone === 'today' ? { borderColor: 'var(--warning)' } : undefined}
-      onChange={(event) => setText(maskDmy(event.target.value))}
-      onBlur={() => {
-        if (!text.trim()) {
-          if (value) onCommit('');
-          return;
-        }
-        const iso = dmyToIso(text);
-        if (!iso) {
-          setText(value);
-          return;
-        }
-        if (isoToDmy(iso) !== value) onCommit(iso);
-      }}
-    />
-  );
-}
-
-function channelName(channel?: string) {
-  if (channel === 'instagram') return 'Instagram';
-  if (channel === 'email') return 'email';
-  if (channel === 'other') return 'kênh khác';
-  return 'WhatsApp';
-}
-
-function withProtocol(value: string) {
-  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
 }

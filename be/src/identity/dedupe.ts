@@ -9,6 +9,9 @@ export type IdentityInput = {
   whatsapp?: string | null;
   instagram?: string | null;
   instagramUrl?: string | null;
+  /** Existing normalized identity values take precedence over a website URL. */
+  instagramHandle?: string | null;
+  facebookPath?: string | null;
   website?: string | null;
   email?: string | null;
   placeId?: string | null;
@@ -32,9 +35,9 @@ export type LeadIdentity = {
   phoneNeedsReview: boolean;
   phoneKeys: string[];
   instagramHandle?: string;
-  /** Host, or host+path for a store locator. Absent for social and directory sites. */
+  /** Host, or host+path for shared contact pages and store locators. Absent for social hosts. */
   websiteDomain?: string;
-  /** Display host. Absent when the URL is a shared social, link, booking, or directory site. */
+  /** Display host. Absent when the URL belongs to a shared social network. */
   domain?: string;
   /** Host used to group branches that were not merged. */
   chainHost?: string;
@@ -99,7 +102,10 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   const phoneE164 = phoneRaw ? normalizePhone(phoneRaw, region) : undefined;
   const whatsappE164 = whatsappRaw ? normalizePhone(whatsappRaw, region) : undefined;
   const site = describeWebsite(websiteRaw);
-  const instagramHandle = (instagramRaw ? normalizeInstagram(instagramRaw) : undefined) ?? site.instagramHandle;
+  const instagramHandle = (instagramRaw ? normalizeInstagram(instagramRaw) : undefined)
+    ?? blank(input.instagramHandle)?.toLowerCase()
+    ?? site.instagramHandle;
+  const facebookPath = blank(input.facebookPath)?.toLowerCase() ?? site.facebookPath;
   const email = emailRaw ? normalizeEmail(emailRaw) : undefined;
   const explicitPlaceId = placeRaw ? normalizePlaceId(placeRaw) : undefined;
   const placeId = explicitPlaceId ?? placeIdFromMapsUrl(input.mapsUrl) ?? placeIdFromMapsUrl(input.googleMapsUrl);
@@ -113,7 +119,7 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   const dedupeKeys = [
     ...phoneKeys.map((value) => `phone:${value}`),
     instagramHandle ? `instagram:${instagramHandle}` : undefined,
-    site.facebookPath ? `facebook:${site.facebookPath}` : undefined,
+    facebookPath ? `facebook:${facebookPath}` : undefined,
     site.websiteDomain ? `website:${site.websiteDomain}` : undefined,
     placeId ? `place:${placeId}` : undefined,
   ].filter((value): value is string => Boolean(value));
@@ -127,7 +133,7 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
     websiteDomain: site.websiteDomain,
     domain: site.domain,
     chainHost: site.chainHost,
-    facebookPath: site.facebookPath,
+    facebookPath,
     email,
     placeId,
     dedupeKeys,

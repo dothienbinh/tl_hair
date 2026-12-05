@@ -1,5 +1,5 @@
-import { SystemOutreach } from "../../components/system-screens";
+import { redirect } from "next/navigation";
 
 export default function OutreachPage() {
-  return <SystemOutreach />;
+  redirect("/leads");
 }

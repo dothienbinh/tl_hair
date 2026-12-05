@@ -7,14 +7,13 @@ import {
   LogOut,
   Settings,
   Users,
-  Send,
   History,
   BarChart3 as ChartIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { getFollowUpsDue, logout } from "../lib/api";
+import { logout } from "../lib/api";
 import { APP_TZ, initials } from "../lib/presentation";
 import { readLastLeadsListUrl, subscribeToLastLeadsListUrl } from "../lib/leads-list-url";
 import { useSession } from "./session-context";
@@ -35,13 +34,6 @@ const nav = [
     icon: Users,
     label: "Khách hàng",
     roles: ["admin", "sales_lead", "lead_finder", "viewer"],
-  },
-  {
-    href: "/outreach",
-    icon: Send,
-    label: "Tiếp cận",
-    roles: ["admin", "sales_lead", "viewer"],
-    count: true,
   },
   {
     href: "/crawl-history",
@@ -125,7 +117,6 @@ function ShellFrame({
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
-  const [dueCount, setDueCount] = useState<number>();
   const [leadsListUrl, setLeadsListUrl] = useState("/leads");
   const menuRef = useRef<HTMLDivElement>(null);
   const links = nav.filter(
@@ -150,14 +141,6 @@ function ShellFrame({
     timeZone: APP_TZ,
   }).format(new Date());
 
-  useEffect(() => {
-    if (!session || session.role === "reporter") return;
-    void getFollowUpsDue()
-      .then((result) =>
-        setDueCount(result.today.length + result.overdue.length),
-      )
-      .catch(() => setDueCount(0));
-  }, [session]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -210,9 +193,6 @@ function ShellFrame({
               >
                 <Icon size={18} strokeWidth={1.75} />
                 <span>{item.label}</span>
-                {item.count && dueCount !== undefined && dueCount > 0 && (
-                  <em className="nav-item__count">{dueCount}</em>
-                )}
               </Link>
             );
           })}

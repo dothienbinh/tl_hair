@@ -9,7 +9,7 @@ import { CommercialDocumentRecord } from '../leads/schemas/commercial.schema';
 import { Lead } from '../leads/schemas/lead.schema';
 import { MessageLog } from '../leads/schemas/message-log.schema';
 import { StatusEvent } from '../leads/schemas/status-event.schema';
-import { CrawlRun, MessageTemplate } from '../system-record/schemas';
+import { CrawlRun, MessageTemplate, Setting } from '../system-record/schemas';
 import { buildReport } from './report';
 import { leadSeenAtExpression } from './seen-at';
 
@@ -24,15 +24,32 @@ export class ReportsService {
     @InjectModel(ImportRun.name) private readonly imports: Model<ImportRun>,
     @InjectModel(CrawlRun.name) private readonly crawls: Model<CrawlRun>,
     @InjectModel(MessageTemplate.name) private readonly templates: Model<MessageTemplate>,
+    @InjectModel(Setting.name) private readonly settings: Model<Setting>,
     private readonly assetsService: AssetsService,
   ) {}
+
+  async stats() {
+    const { start, end } = zonedDayRange();
+    const [funnel, scores, firstContactSent, heldReservations, setting] = await Promise.all([
+      this.leads.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
+      this.leads.aggregate([{ $group: { _id: { $switch: { branches: [
+        { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, then: '0-39' },
+        { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }, then: '40-69' },
+      ], default: '70-100' } }, count: { $sum: 1 } } }]).exec(),
+      this.messages.countDocuments({ firstContact: true, occurredAt: { $gte: start, $lt: end } }).exec(),
+      this.leads.countDocuments({ holdClaimedAt: { $gte: start, $lt: end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec(),
+      this.settings.findOne({ key: 'firstContactLimit' }).lean().exec(),
+    ]);
+    const limit = typeof setting?.value?.value === 'number' ? setting.value.value : 20;
+    const used = firstContactSent + heldReservations;
+    return { funnel: funnel.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })), quota: { used, limit, remaining: Math.max(limit - used, 0) }, scoreDistribution: scores.map((row) => ({ range: row._id, count: row.count })) };
+  }
 
   async summary(from?: string, to?: string) {
     const range = parseReportRange(from, to);
     if (!range) throw new BadRequestException('from and to must be a valid date range');
     const timezone = appTimeZone();
-    const today = zonedDayRange();
-    const [leadsByDay, statusCounts, messagesSent, replies, overdueFollowUps, mediaPosted, importsByDay, revenue, close,
+    const [leadsByDay, statusCounts, messagesSent, replies, mediaPosted, importsByDay, revenue, close,
       crawlTotals, contactQuality, contactChannels, contactPeople, lostReasons, templateRows, templateMetrics, dncCount, mediaLibraries] = await Promise.all([
       this.leads.aggregate([
         { $addFields: { seenAt: leadSeenAtExpression() } },
@@ -50,10 +67,6 @@ export class ReportsService {
       this.leads.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]).exec(),
       this.messages.countDocuments({ direction: { $in: ['outbound', 'sent'] }, occurredAt: { $gte: range.start, $lt: range.end } }).exec(),
       this.messages.countDocuments({ direction: { $in: ['inbound', 'reply'] }, occurredAt: { $gte: range.start, $lt: range.end } }).exec(),
-      this.leads.countDocuments({
-        nextFollowUpAt: { $lt: today.start },
-        status: { $nin: ['won', 'lost', 'archived'] },
-      }).exec(),
       this.media.countDocuments({ posted: true, postedAt: { $gte: range.start, $lt: range.end } }).exec(),
       this.imports.aggregate([
         { $match: { createdAt: { $gte: range.start, $lt: range.end } } },
@@ -169,7 +182,6 @@ export class ReportsService {
       replies,
       contactedLeads: people.sent ?? 0,
       repliedLeads: people.replied ?? 0,
-      overdueFollowUps,
       mediaPosted,
       importsByDay: importsByDay.map((row) => ({
         date: String(row._id),

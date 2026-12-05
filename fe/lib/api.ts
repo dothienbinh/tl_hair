@@ -41,12 +41,13 @@ export type Lead = {
     matchedOn: string[];
   }>;
   secondaryContacts?: Array<{ kind: string; value: string }>;
-  nextFollowUpAt?: string;
   placeId?: string;
   profileUrl?: string;
   sourceActor?: string;
   sourceRunId?: string;
   doNotContact?: boolean;
+  inQueue?: boolean;
+  canClaim?: boolean;
   doNotContactReason?: string;
   lostReason?: string;
   orderValue?: number;
@@ -559,16 +560,11 @@ export function logout() {
   return request<{ ok: boolean }>("/auth/logout", { method: "POST" });
 }
 
-export function getFollowUps() {
-  return request<Lead[]>("/leads/follow-ups/today");
-}
-
 export function updateLeadStatus(
   id: string,
   body: {
     status: string;
-    nextFollowUpAt?: string;
-    lostReason?: string;
+      lostReason?: string;
     lostReasonNote?: string;
   },
 ) {
@@ -580,13 +576,6 @@ export function updateLeadStatus(
 
 export async function clearDuplicateLabel(id: string): Promise<Lead> {
   return request<Lead>(`/leads/${id}/duplicate-label`, { method: 'PATCH' });
-}
-
-export function scheduleFollowUp(id: string, nextFollowUpAt: string | null) {
-  return request<Lead>(`/leads/${encodeURIComponent(id)}/follow-up`, {
-    method: "PATCH",
-    body: JSON.stringify({ nextFollowUpAt }),
-  });
 }
 
 export function getUsers() {
@@ -728,10 +717,6 @@ export function reprocessImport(id: string) {
   );
 }
 
-export function getFollowUpsDue() {
-  return request<{ today: Lead[]; overdue: Lead[] }>("/leads/follow-ups/due");
-}
-
 export async function getMissingContacts() {
   const rows: Array<Lead & { missingWhatsapp: boolean; missingInstagram: boolean }> = [];
   const limit = 200;
@@ -769,6 +754,12 @@ export type StatusEvent = {
   actorLabel?: string;
   lostReason?: string;
 };
+
+export type ScoreEvent = { oldScore: number; newScore: number; at: string; actorLabel?: string };
+
+export function getScoreHistory(id: string) {
+  return request<ScoreEvent[]>(`/leads/${encodeURIComponent(id)}/score-history`);
+}
 
 export function getLeadMessages(id: string) {
   return request<LeadMessage[]>(`/leads/${encodeURIComponent(id)}/messages`);
@@ -841,7 +832,6 @@ export type Report = {
   messagesSent: number;
   replies: number;
   replyRate: number | null;
-  overdueFollowUps: number;
   mediaPosted: number;
   importsByDay: {
     date: string;

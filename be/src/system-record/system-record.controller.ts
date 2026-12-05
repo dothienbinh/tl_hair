@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
@@ -99,15 +99,16 @@ export class SystemRecordController {
 
   @Get('leads')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
-  @Scopes('leads:read')
+  @Scopes('leads:enrich')
   missingLeads(@Query('missing') missing: string | undefined, @CurrentActor() actor: Actor) {
     return this.records.listMissing(missing, actor);
   }
 
   @Patch('leads/:id/contacts')
-  @Roles('admin', 'lead_finder')
+  @Roles('admin', 'lead_finder', 'sales_lead')
   @Scopes('leads:enrich')
   enrich(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    if (actor.role !== 'admin' && actor.kind !== 'bot') throw new ForbiddenException('Chỉ Admin hoặc bot có scope leads:enrich được bổ sung liên hệ');
     return this.records.enrich(id, body, actor);
   }
 

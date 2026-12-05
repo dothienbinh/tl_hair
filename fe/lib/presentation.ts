@@ -47,11 +47,11 @@ export const scopeLabels: Record<string, string> = {
   'leads:update_status': 'Đổi trạng thái',
   'leads:enrich': 'Bổ sung liên hệ',
   'messages:log': 'Ghi trao đổi',
-  'followups:schedule': 'Đặt nhắc lại',
   'media:read': 'Xem media',
   'media:upload': 'Tải media',
   'media:mark_posted': 'Đánh dấu đã đăng',
   'media:delete': 'Xóa media',
+  'media:write': 'Quản lý media',
   'users:manage': 'Quản lý người dùng',
   'keys:manage': 'Quản lý khóa',
   'export:leads': 'Xuất khách',
@@ -61,6 +61,10 @@ export const scopeLabels: Record<string, string> = {
   'orders:write': 'Ghi đơn',
   'leads:do_not_contact': 'Không liên hệ',
   'reports:read': 'Xem báo cáo',
+  'outreach:write': 'Thao tác tiếp cận',
+  'notes:read': 'Đọc ghi chú hệ thống',
+  'stats:read': 'Xem số liệu tổng hợp',
+  'crawl:write': 'Ghi lần crawl',
 };
 
 export const outreachEntryMethodLabels: Record<string, string> = {
@@ -343,15 +347,6 @@ export function dayDiffFromToday(iso?: string | null) {
   const target = Date.parse(`${dayKey(date)}T00:00:00Z`);
   const today = Date.parse(`${dayKey(new Date())}T00:00:00Z`);
   return Math.round((target - today) / 86_400_000);
-}
-
-export function relativeFollowUp(iso?: string | null): { label: string; tone: 'overdue' | 'today' | 'future' | 'none' } {
-  const diff = dayDiffFromToday(iso);
-  if (diff === null) return { label: '—', tone: 'none' };
-  if (diff === 0) return { label: 'Hôm nay', tone: 'today' };
-  if (diff > 0) return { label: `Sau ${diff} ngày`, tone: 'future' };
-  const days = Math.abs(diff);
-  return { label: `Quá hạn ${days} ngày`, tone: 'overdue' };
 }
 
 export function shiftDayKey(key: string, days: number) {

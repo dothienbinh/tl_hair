@@ -65,3 +65,32 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .screen-stats{margin-bottom:0}
 .pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;flex-wrap:wrap}.pagination>small{color:var(--text-3);font-size:12px}.pagination>div{display:flex;align-items:center;gap:8px}.pagination>div>span{white-space:nowrap}.pagination__size{display:inline-flex;align-items:center;gap:6px;color:var(--text-2);font-size:12px}.pagination__size select{min-height:34px;padding:0 8px;border:1px solid var(--border);border-radius:7px;background:#fff;color:var(--text)}
 .media-card>.status-pill{display:inline-flex;align-items:center;max-width:100%;height:auto;min-height:22px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.score-square{display:inline-grid;place-items:center;width:32px;min-width:32px;height:32px;padding:0;border-radius:4px;background:#E6EEFC;color:#2558B8;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.score-square{width:32px;min-width:32px;height:32px;padding:0;border-radius:4px;background:#E6EEFC;color:#2558B8;font-size:14px}
+
+/* Shared fixed-height list layout: page chrome stays in place while rows scroll. */
+.main:has(.list-page){display:flex;flex-direction:column;overflow:hidden}
+.main:has(.list-page)>.page-header{flex:none}
+.main:has(.list-page)>.page-body,.main:has(.list-page)>.page-content{flex:1;min-height:0;overflow:hidden}
+.list-page{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:16px}
+.list-page>.toolbar,.list-page>.tabs,.list-page>.screen-stats,.list-page>.outreach-quota-line,.list-page>.gradient-banner,.list-page>.pagination{flex:none}
+.list-scroll-region{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.list-scroll-region thead th{position:sticky;top:0;z-index:2;background:#FAFBFC;box-shadow:0 1px 0 var(--border)}
+.list-page>.list-scroll-region{width:100%}
+.list-card{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
+.list-card>.list-scroll-region{flex:1;min-height:0}
+.list-page .pagination{margin-top:12px;flex:none}
+.settings-row-list{width:100%;min-height:0}
+.settings-row-list>.settings-row:first-child{border-top:0}
+@media(max-height:700px){.list-page{padding-top:8px;padding-bottom:10px;gap:12px}.page-header{min-height:68px;padding-top:12px;padding-bottom:8px}.list-page .screen-stats{gap:10px}.list-page .screen-stat{padding:12px 14px}.list-page>.list-scroll-region{min-height:100px}}
+@media(max-width:720px){.list-page{padding-bottom:10px}.list-page>.list-scroll-region{min-height:100px}.list-page .pagination{margin-top:8px}.list-card{padding:14px}}
+.list-page>.screen-card{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
+.list-page>.screen-card>.settings-row-list{flex:1;overflow:auto}
+.admin-list-page>.list-card{flex:1}
+.list-card>.pagination{flex:none}
+.list-page>.panel,.list-page>.card{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
+.list-page>.outreach-layout{flex:1;min-height:0}
+.modal-card{display:flex;flex-direction:column;overflow:hidden}
+.modal-list-region{width:100%;flex:1;min-height:0}
+.list-page>.content-grid{flex:1;min-height:0}
+.content-grid>.content-column{display:flex;flex-direction:column;min-height:0;overflow:hidden}
