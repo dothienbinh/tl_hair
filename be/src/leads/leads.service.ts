@@ -31,6 +31,7 @@ import { Lead, LeadDocument } from './schemas/lead.schema';
 import { MessageLog } from './schemas/message-log.schema';
 import { StatusEvent } from './schemas/status-event.schema';
 import { ScoreEvent } from './schemas/score-event.schema';
+import { User } from '../auth/schemas/user.schema';
 import { isNoOpStatusChange } from './status-history.util';
 import { LeadContact, LeadDuplicateLink, MessageTemplate, Setting } from '../system-record/schemas';
 
@@ -73,6 +74,7 @@ export class LeadsService implements OnModuleInit {
     private readonly assets: AssetsService,
     private readonly audit: AuditService,
     @Optional() @InjectModel(ScoreEvent.name) private readonly scoreEventModel?: Model<ScoreEvent>,
+    @Optional() @InjectModel(User.name) private readonly userModel?: Model<User>,
   ) {}
 
   async onModuleInit() {
@@ -459,6 +461,8 @@ export class LeadsService implements OnModuleInit {
     await this.expireHolds();
     const lead = await this.findOne(id);
     const presented = await this.presentWithDuplicates(lead, actor) as Record<string, unknown>;
+    const updatedBy = presented.lastUpdatedBy as { actorType?: string; actorId?: string; actorLabel?: string } | undefined;
+    if (updatedBy) updatedBy.actorLabel = await this.resolveStoredActorLabel(updatedBy.actorType, updatedBy.actorId, updatedBy.actorLabel);
     const queueIds = new Set((await this.currentQueue(actor)).leads.map((item) => String(item._id)));
     presented.inQueue = queueIds.has(id);
     presented.canClaim = actor.role === 'admin'
@@ -469,7 +473,12 @@ export class LeadsService implements OnModuleInit {
 
   async scoreHistory(id: string) {
     await this.findOne(id);
-    return this.scoreEventModel ? this.scoreEventModel.find({ leadId: id }).sort({ at: 1 }).lean().exec() : [];
+    if (!this.scoreEventModel) return [];
+    const events = await this.scoreEventModel.find({ leadId: id }).sort({ at: 1 }).lean().exec();
+    return Promise.all(events.map(async (event) => ({
+      ...event,
+      actorLabel: await this.resolveStoredActorLabel(event.actorType, event.actorId, event.actorLabel),
+    })));
   }
 
   async myTasks(actor: Actor) {
@@ -701,6 +710,7 @@ export class LeadsService implements OnModuleInit {
     await this.expireHolds();
     const lead = await this.findOne(id);
     const occurredAt = this.now();
+    const actorLabel = await this.displayActorLabel(actor);
     if (input.direction === 'note') {
       const text = input.body?.trim() || input.text?.trim() || input.summary?.trim();
       if (!text) throw new BadRequestException('Note text is required');
@@ -712,9 +722,9 @@ export class LeadsService implements OnModuleInit {
         occurredAt,
         actorType: actor.kind,
         actorId: actor.id,
-        actorLabel: this.actorLabel(actor),
+        actorLabel,
       });
-      this.markUpdated(lead, actor);
+      this.markUpdated(lead, actor, actorLabel);
       await lead.save();
       return { message: this.presentMessage(message.toObject() as unknown as Record<string, unknown>), lead: this.present(lead, actor), firstContact: false, limit: null };
     }
@@ -726,9 +736,9 @@ export class LeadsService implements OnModuleInit {
       if (holder && holder !== actor.id) throw new ForbiddenException('Lead is locked to another sales user');
       if (!holder) {
         lead.ownerId = actor.id;
-        lead.ownerLabel = actor.label;
+        lead.ownerLabel = actorLabel;
       }
-      this.markUpdated(lead, actor);
+      this.markUpdated(lead, actor, actorLabel);
     } else {
       this.assertOwner(lead, actor);
     }
@@ -782,7 +792,7 @@ export class LeadsService implements OnModuleInit {
       media: input.media,
       actorType: actor.kind,
       actorId: actor.id,
-        actorLabel: this.actorLabel(actor),
+      actorLabel,
     });
     if (direction === 'outbound' && isFirstContactChannel(input.channel)) {
       await this.leadModel.updateOne({ _id: lead._id }, { $addToSet: { contactedChannels: input.channel } }).exec();
@@ -802,8 +812,8 @@ export class LeadsService implements OnModuleInit {
       lead.lastContactedAt = occurredAt;
       lead.firstContactAt = lead.firstContactAt ?? (firstContact ? occurredAt : undefined);
       lead.ownerId = lead.ownerId ?? actor.id;
-      lead.ownerLabel = lead.ownerLabel ?? actor.label;
-      this.markUpdated(lead, actor);
+      lead.ownerLabel = lead.ownerLabel ?? actorLabel;
+      this.markUpdated(lead, actor, actorLabel);
       lead.holdBy = undefined;
       lead.holdByLabel = undefined;
       lead.holdUntil = undefined;
@@ -891,7 +901,13 @@ export class LeadsService implements OnModuleInit {
   async listMessages(id: string) {
     await this.findOne(id);
     const messages = await this.messageModel.find({ leadId: id }).sort({ occurredAt: 1 }).lean().exec();
-    return messages.map((message) => this.presentMessage(message as unknown as Record<string, unknown>));
+    return Promise.all(messages.map(async (message) => {
+      const row = message as unknown as Record<string, unknown>;
+      return this.presentMessage({
+        ...row,
+        actorLabel: await this.resolveStoredActorLabel(String(row.actorType ?? ''), String(row.actorId ?? ''), String(row.actorLabel ?? '')),
+      });
+    }));
   }
 
   async findForDailyOutreach() {
@@ -1385,15 +1401,27 @@ export class LeadsService implements OnModuleInit {
     if (owner !== actor.id) throw new ForbiddenException('Lead is locked to another sales user');
   }
 
-  private markUpdated(lead: LeadDocument, actor: Actor) {
-    lead.lastUpdatedBy = this.updatedBy(actor);
+  private markUpdated(lead: LeadDocument, actor: Actor, actorLabel?: string) {
+    lead.lastUpdatedBy = this.updatedBy(actor, actorLabel);
   }
 
-  private updatedBy(actor: Actor) {
+  private updatedBy(actor: Actor, actorLabel?: string) {
     const actorType = actor.kind === 'bot'
       ? actor.role === 'lead_finder' ? 'search_bot' : 'sales_bot'
       : actor.role === 'admin' ? 'admin' : 'user';
-    return { actorType, actorId: actor.id, actorLabel: this.actorLabel(actor), at: this.now() };
+    return { actorType, actorId: actor.id, actorLabel: actorLabel ?? this.actorLabel(actor), at: this.now() };
+  }
+
+  private async displayActorLabel(actor: Actor) {
+    if (actor.kind === 'bot' || actor.role === 'admin' || !this.userModel) return this.actorLabel(actor);
+    const user = await this.userModel.findById(actor.id).select('name').lean().exec();
+    return user?.name?.trim() || this.actorLabel(actor);
+  }
+
+  private async resolveStoredActorLabel(actorType?: string, actorId?: string, fallback?: string) {
+    if (actorType !== 'user' || !actorId || !this.userModel) return fallback;
+    const user = await this.userModel.findById(actorId).select('name').lean().exec();
+    return user?.name?.trim() || fallback;
   }
 
   private actorLabel(actor: Actor) {
@@ -1403,7 +1431,7 @@ export class LeadsService implements OnModuleInit {
 
   private async recordScoreChange(leadId: string, oldScore: number, newScore: number, actor: Actor) {
     if (oldScore === newScore || !this.scoreEventModel) return;
-    const updated = this.updatedBy(actor);
+    const updated = this.updatedBy(actor, await this.displayActorLabel(actor));
     await this.scoreEventModel.create({ leadId, oldScore, newScore, ...updated, at: updated.at });
   }
 

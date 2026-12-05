@@ -58,7 +58,7 @@ const nav = [
 
 const roleLabels: Record<string, string> = {
   admin: "Quản trị",
-  sales_lead: "Sales & CSKH",
+  sales_lead: "Kinh doanh",
   lead_finder: "Tìm khách",
   viewer: "Chỉ xem",
   reporter: "Báo cáo",

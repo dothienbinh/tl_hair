@@ -77,6 +77,7 @@ export type Lead = {
   importedAt?: string;
   firstSeenAt?: string;
   updatedAt?: string;
+  lastUpdatedBy?: { actorType?: string; actorId?: string; actorLabel?: string; at?: string };
 };
 
 export function mediaSrc(url: string) {
@@ -736,6 +737,7 @@ export type LeadMessage = {
   summary?: string;
   occurredAt: string;
   actorLabel?: string;
+  actorType?: string;
 };
 
 export type CommercialDoc = {
@@ -755,7 +757,7 @@ export type StatusEvent = {
   lostReason?: string;
 };
 
-export type ScoreEvent = { oldScore: number; newScore: number; at: string; actorLabel?: string };
+export type ScoreEvent = { oldScore: number; newScore: number; at: string; actorLabel?: string; actorType?: string };
 
 export function getScoreHistory(id: string) {
   return request<ScoreEvent[]>(`/leads/${encodeURIComponent(id)}/score-history`);

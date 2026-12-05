@@ -59,13 +59,14 @@ import {
   kpiCounterText,
   statusLabel,
 } from "../lib/system-ui.mjs";
-import { categoryLabel, countryName, filterStatusHistory, formatMoney, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
+import { categoryLabel, countryName, filterStatusHistory, formatDate, formatMoney, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
 import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
 import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
 import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
+import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
 
 import { Pagination, useListPagination } from "./ui";
 
@@ -85,14 +86,13 @@ const compareNewQueue = (a: Lead, b: Lead) => scoreValue(b) - scoreValue(a)
   || (b.reviewsCount ?? b.reviewCount ?? -1) - (a.reviewsCount ?? a.reviewCount ?? -1)
   || new Intl.Collator('vi').compare(a.businessName, b.businessName);
 const hoursText = (until?: string) => `${holdHoursRemaining(until ?? "")}h`;
-const dateText = (value?: string | null) =>
-  value
-    ? new Intl.DateTimeFormat("vi-VN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: "Asia/Ho_Chi_Minh",
-      }).format(new Date(value))
-    : "—";
+const dateText = (value?: string | null) => value ? formatDate(value) : "—";
+const displayActorLabel = (value?: string) => value?.includes("@") ? value.split("@")[0] : value || "Người dùng";
+function messageErrorText(cause: unknown) {
+  if (cause instanceof ApiError && cause.status === 403) return "Bạn chưa có quyền ghi tin nhắn này. Nhận khách trước khi nhắn hoặc kiểm tra cờ Không liên hệ.";
+  if (cause instanceof ApiError && cause.status === 429) return "Đã hết hạn mức DM hôm nay. Vui lòng thử lại ngày mai.";
+  return "Không ghi được tin nhắn. Hãy kiểm tra quyền giữ khách và cờ Không liên hệ.";
+}
 
 function ChannelDots({ lead }: { lead: Lead }) {
   const channels = lead.contactedChannels ?? [];
@@ -214,7 +214,7 @@ export function SystemDashboard() {
             <h2>Việc hôm nay</h2>
             <p className="muted">Liên hệ lần đầu hôm nay</p>
             <p className="kpi-big">
-              {limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />}
+              {limits ? session?.role === "admin" ? limits.used : `${limits.used}/${limits.limit}` : <SkeletonBlock />}
             </p>
             <p className="subtle">
               {countsByStatus ? `Khách đang giữ: ${countsByStatus.held} · Cần trả lời: ${countsByStatus.replied}` : <SkeletonBlock />}
@@ -407,7 +407,7 @@ export function SystemLeads() {
     <AppShell
       title="Khách hàng"
       actions={
-        <button className="primary-button" onClick={() => void load()}>
+        <button className="btn btn--secondary" onClick={() => void load()}>
           Làm mới danh sách
         </button>
       }
@@ -431,18 +431,20 @@ export function SystemLeads() {
             ))}
           </select>
           <select value={country} onChange={(e) => { setCountry(e.target.value); updateFilterParam("country", e.target.value === "all" ? "" : e.target.value); }}>
-            <option value="all">Tất cả thị trường</option>
+            <option value="all">Tất cả quốc gia</option>
             {countries.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
           <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>
-          <select value={quickFilter} onChange={(event) => { setQuickFilter(event.target.value); updateFilterParam("quick", event.target.value === "all" ? "" : event.target.value); }} aria-label="Lọc nhanh"><option value="all">Tất cả khách</option><option value="new">Lead mới</option><option value="mine">Của tôi</option><option value="reply">Cần trả lời</option></select>
           <select value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); updateFilterParam("channel", event.target.value === "all" ? "" : event.target.value); }} aria-label="Lọc kênh"><option value="all">Mọi kênh</option><option value="ig">Có IG</option><option value="phone">Có SĐT</option></select>
           <select value={sort} onChange={(event) => { setSort(event.target.value); updateFilterParam("sort", event.target.value === "score" ? "" : event.target.value); }} aria-label="Sắp xếp khách hàng"><option value="score">Điểm tiềm năng cao nhất</option><option value="created">Mới cập nhật</option><option value="name">Tên A–Z</option></select>
           <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
           <label className="filter-check"><input type="checkbox" checked={duplicateOnly} onChange={(event) => { setDuplicateOnly(event.target.checked); updateFilterParam("duplicate", event.target.checked ? "1" : ""); }} /> Bản trùng</label>
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
+        </div>
+        <div className="quick-filter-chips" role="group" aria-label="Lọc nhanh">
+          {([["new", "Lead mới"], ["mine", "Của tôi"], ["reply", "Cần trả lời"]] as const).map(([value, label]) => <button key={value} className={`filter-chip ${quickFilter === value ? "is-active" : ""}`} type="button" aria-pressed={quickFilter === value} onClick={() => { const next = quickFilter === value ? "all" : value; setQuickFilter(next); updateFilterParam("quick", next === "all" ? "" : next); }}>{label}</button>)}
         </div>
         <div className="table-wrap list-scroll-region" data-scroll="list">
           <table className="data-table leads-table">
@@ -559,6 +561,8 @@ export function SystemLeadDetail() {
   const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[] }>(`lead:${id}`)?.value;
   const [messages, setMessages] = useState<LeadMessage[]>(detailCache?.messages ?? []);
   const [scoreHistory, setScoreHistory] = useState<ScoreEvent[]>([]);
+  const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [history, setHistory] = useState<
     Array<{
       from?: string;
@@ -588,14 +592,15 @@ export function SystemLeadDetail() {
   const [contactSaving, setContactSaving] = useState(false);
   const [contactDraft, setContactDraft] = useState({ phone: "", whatsapp: "", instagramUrl: "", email: "", website: "", facebook: "", address: "", street: "" });
   const load = () =>
-    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id), getScoreHistory(id)])
-      .then(([l, m, h, counter, settings, orderRows, scoreRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows, scoreHistory: scoreRows })), {
-      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows, scoreHistory: scoreRows }) => {
+    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id), getScoreHistory(id), getMessageTemplates()])
+      .then(([l, m, h, counter, settings, orderRows, scoreRows, templateRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows, scoreHistory: scoreRows, templates: templateRows })), {
+      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows, scoreHistory: scoreRows, templates: templateRows }) => {
         setLead(leadData);
         setMessages(messageRows);
         setHistory(historyRows);
         setOrders(orderRows);
         setScoreHistory(scoreRows);
+        setTemplates(templateRows.filter((template) => template.active));
         setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
         const first = counter.channels[0];
         if (first) setLimits({ used: first.used, limit: first.limit });
@@ -678,10 +683,33 @@ export function SystemLeadDetail() {
       setEntryText("");
       setError("");
       await load();
+    } catch (cause) {
+      setError(messageErrorText(cause));
+    }
+  }
+  async function copyTemplate() {
+    const template = templates.find((item) => item._id === selectedTemplateId);
+    if (!template) return;
+    try {
+      await navigator.clipboard.writeText(template.body);
+      setError("Đã sao chép mẫu tin.");
     } catch {
-      setError(
-        "Không ghi được trao đổi. Hãy kiểm tra quyền giữ khách và cờ Không liên hệ.",
-      );
+      setError("Không thể sao chép mẫu tin trên trình duyệt này.");
+    }
+  }
+  async function markDirectMessage() {
+    const template = templates.find((item) => item._id === selectedTemplateId);
+    if (!template) {
+      setError("Vui lòng chọn mẫu tin trước khi đánh dấu đã DM.");
+      return;
+    }
+    try {
+      await logLeadMessage(id, { direction: "outbound", channel: template.channel, text: template.body, templateId: template._id });
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
+      setError("");
+      await load();
+    } catch (cause) {
+      setError(messageErrorText(cause));
     }
   }
   async function saveOrder() {
@@ -696,11 +724,16 @@ export function SystemLeadDetail() {
       setError("Không lưu được đơn hàng.");
     }
   }
-  const firstContactLocked = Boolean(lead.status === "new" && entryDirection === "outbound" && limits && limits.used >= limits.limit);
-  const hasRecordPermission =
-    canSell &&
-    !lead.doNotContact &&
-    (admin || lead.ownerId === session?.id || lead.holdBy === session?.id || (entryDirection === "inbound" && !lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id)));
+  const currentHolder = lead.ownerId ?? lead.holdBy;
+  const heldByOther = Boolean(currentHolder && currentHolder !== session?.id);
+  const readonly = !canSell;
+  const inboundAvailable = !lead.doNotContact && !lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id) && !readonly;
+  const outboundDisabledReason = disabledContactReason({ doNotContact: lead.doNotContact, canSell: !readonly, heldByOther, holderLabel: lead.ownerLabel || lead.holdByLabel });
+  const canSendOutbound = !lead.doNotContact && (admin || (canSell && !heldByOther && currentHolder === session?.id));
+  const firstContactLocked = Boolean(!admin && lead.status === "new" && entryDirection === "outbound" && limits && limits.used >= limits.limit);
+  const hasRecordPermission = !lead.doNotContact && (entryDirection === "inbound"
+    ? inboundAvailable
+    : canSendOutbound);
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
     <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
@@ -725,14 +758,14 @@ export function SystemLeadDetail() {
               )}
               <Score lead={lead} />
             </div>
-            {scoreHistory.map((event, index) => <p className="subtle" key={`${event.at}-${index}`}>Điểm {event.oldScore} → {event.newScore} · {event.actorLabel || "Hệ thống"} · {dateText(event.at)}</p>)}
+            {lead.lastUpdatedBy && <p className="subtle">Cập nhật lần cuối bởi {lead.lastUpdatedBy.actorLabel || conversationActorLabel(lead.lastUpdatedBy.actorType)} · {dateText(lead.lastUpdatedBy.at)}</p>}
           </div>
           {lead.holdBy ? (
             <span className="hold-pill">
               Đang giữ · {lead.holdByLabel} · còn {hoursText(lead.holdUntil)}
             </span>
           ) : (
-            canSell && lead.canClaim &&
+            canSell && (lead.canClaim || lead.inQueue) &&
             lead.status === "new" &&
             !lead.doNotContact && (
               <button className="primary-button" disabled={session?.role !== "admin" && Boolean(limits && limits.used >= limits.limit)} title={session?.role !== "admin" && limits && limits.used >= limits.limit ? kpiCounterText(limits.used, limits.limit) : undefined} onClick={() => void claim()}>
@@ -740,7 +773,15 @@ export function SystemLeadDetail() {
               </button>
             )
           )}
-          {!lead.doNotContact && !lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id) && canSell && !lead.canClaim && <button className="outline-button" type="button" onClick={() => { setEntryDirection("inbound"); document.getElementById("lead-conversation-entry")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Khách nhắn đến</button>}
+          {inboundAvailable && <button className="outline-button" type="button" onClick={() => { setEntryDirection("inbound"); document.getElementById("lead-conversation-entry")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Khách nhắn đến</button>}
+          <div className="action-row lead-message-actions">
+            <select aria-label="Chọn mẫu tin" value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
+              <option value="">Chọn mẫu tin</option>
+              {templates.map((template) => <option key={template._id} value={template._id}>{template.name} · {template.channel}</option>)}
+            </select>
+            <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId} title={!canSendOutbound ? outboundDisabledReason : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void copyTemplate()}>Sao chép mẫu tin</button>
+            <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId || firstContactLocked} title={!canSendOutbound ? outboundDisabledReason : firstContactLocked ? kpiCounterText(limits?.used ?? 0, limits?.limit ?? 20) : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void markDirectMessage()}>Đánh dấu đã DM</button>
+          </div>
         </section>
         <div className="screen-grid cols-2">
           <section className="screen-card">
@@ -755,6 +796,7 @@ export function SystemLeadDetail() {
             <Contact
               label="Instagram"
               value={lead.instagramUrl || lead.instagramHandle}
+              linkKind="instagram"
             />
             <Contact
               label="WhatsApp / Điện thoại"
@@ -762,7 +804,7 @@ export function SystemLeadDetail() {
               phoneNeedsReview={lead.phoneNeedsReview}
             />
             <Contact label="Email" value={lead.email} />
-            <Contact label="Website" value={lead.website} />
+            <Contact label="Website" value={lead.website} linkKind="website" />
             <Contact label="Facebook" value={lead.facebook} />
             <Contact label="Địa chỉ" value={lead.address || lead.street} />
             {(lead.rating != null || lead.reviewsCount != null || lead.reviewCount != null) && <Contact label="Đánh giá Google Maps" value={`${lead.rating ?? '—'}${(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}`} />}
@@ -853,7 +895,7 @@ export function SystemLeadDetail() {
                   )}
                   <p>{m.body || m.summary || "—"}</p>
                   <small>
-                    {dateText(m.occurredAt)} · {m.actorLabel || "—"}
+                    {dateText(m.occurredAt)} · {conversationActorLabel(m.actorType, m.actorLabel)}
                   </small>
                 </div>
               </div>
@@ -916,6 +958,11 @@ export function SystemLeadDetail() {
             </div>
           </section>
           <section className="screen-card">
+            <h2>Lịch sử điểm</h2>
+            {scoreHistory.length === 0 && <p className="subtle">Chưa có lịch sử điểm</p>}
+            {scoreHistory.map((event, index) => <p className="history-line" key={`${event.at}-${index}`}>{event.oldScore} → {event.newScore} · {conversationActorLabel(event.actorType, event.actorLabel)} · {dateText(event.at)}</p>)}
+          </section>
+          <section className="screen-card">
             <h2>Đơn hàng</h2>
             {orders.map((order) => <p className="history-line" key={order._id}>{order.lines.map((line) => line.product).join(", ")} · {formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</p>)}
             {orders.length === 0 && <p className="subtle">Chưa ghi nhận đơn hàng.</p>}
@@ -957,11 +1004,27 @@ export function SystemLeadDetail() {
     </AppShell>
   );
 }
-function Contact({ label, value, phoneNeedsReview }: { label: string; value?: string; phoneNeedsReview?: boolean }) {
+function Contact({ label, value, phoneNeedsReview, linkKind }: { label: string; value?: string; phoneNeedsReview?: boolean; linkKind?: "website" | "instagram" }) {
+  const isLink = Boolean(value && linkKind);
+  let href = value || "";
+  let display = value || "Chưa có";
+  if (value && linkKind) {
+    if (linkKind === "website") {
+      href = /^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`;
+      display = websiteDomain(value);
+    } else {
+      href = /^https?:\/\//i.test(value) ? value : `https://www.instagram.com/${value.replace(/^@/, "")}/`;
+      try {
+        const url = new URL(href);
+        display = `${url.hostname.replace(/^www\./i, "")}${url.pathname.replace(/\/$/, "")}`;
+        if (display.length > 36) display = `${display.slice(0, 33)}…`;
+      } catch { display = value; }
+    }
+  }
   return (
     <div className="contact-line">
       <span>{label}</span>
-      <strong>{value || "Chưa có"}{phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</strong>
+      <strong>{isLink ? <a href={href} target="_blank" rel="noopener noreferrer" title={value}>{display}</a> : display}{phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</strong>
     </div>
   );
 }
@@ -1470,7 +1533,7 @@ export function SystemAssets() {
                 {tab === "social" && a.posted && (
                   <div className="archive-media-statuses" aria-label="Trạng thái đăng">
                     <span className="status-pill status-won">
-                      Đã đăng · {a.postedByLabel || "Người dùng"} · {dateText(a.postedAt)}
+                      Đã đăng · {displayActorLabel(a.postedByLabel)} · {dateText(a.postedAt)}
                     </span>
                     {a.allowRepost && <span className="status-pill status-won archive-media-count">{a.postCount ?? 0} lần</span>}
                   </div>
@@ -1596,8 +1659,10 @@ export function SystemReports() {
               <h3>Đã liên hệ theo kênh</h3>
               {report.contactChannels.map((row) => <p className="history-line" key={row.channel}>{row.channel === "instagram" ? "Instagram" : row.channel === "whatsapp" ? "WhatsApp" : row.channel} · {row.count}</p>)}
               <h3>Lý do Không thành</h3>
-              {report.lostReasons.map((row) => <p className="history-line" key={row.reason}>{row.reason} · {row.count}</p>)}
+              {report.lostReasons.length === 0 && <p className="subtle">Chưa có dữ liệu</p>}
+              {report.lostReasons.map((row) => <p className="history-line" key={row.reason}>{row.reason.toLowerCase() === "unknown" ? "Không rõ" : row.reason} · {row.count}</p>)}
               <h3>Hiệu quả mẫu tin</h3>
+              {report.templatePerformance.length === 0 && <p className="subtle">Chưa có dữ liệu</p>}
               {report.templatePerformance.map((row) => <p className="history-line" key={row.id}>{row.name} · Dùng {row.used} · Phản hồi {row.replies} · {row.replyRate === null ? "—" : `${Math.round(row.replyRate * 100)}%`}</p>)}
             </section>
             <section className="screen-card">
@@ -1939,9 +2004,9 @@ function UsersSettings({
           required
         />
         <select value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="sales_lead">Sales</option>
+          <option value="sales_lead">Kinh doanh</option>
           <option value="viewer">Chỉ xem</option>
-          <option value="admin">Admin</option>
+          <option value="admin">Quản trị</option>
         </select>
         <button className="primary-button">Thêm người dùng</button>
       </form>
@@ -1950,12 +2015,12 @@ function UsersSettings({
           <div>
             <strong>{u.name}</strong>
             <small>
-              {u.email} · {({ admin: "Admin", sales_lead: "Sales", viewer: "Chỉ xem", lead_finder: "Tìm khách", reporter: "Báo cáo" } as Record<string, string>)[u.role] ?? "Vai trò khác"}
+              {u.email} · {({ admin: "Quản trị", sales_lead: "Kinh doanh", viewer: "Chỉ xem", lead_finder: "Tìm khách", reporter: "Báo cáo" } as Record<string, string>)[u.role] ?? "Vai trò khác"}
             </small>
           </div>
           <div className="action-row">
           <select aria-label={`Vai trò của ${u.name}`} value={u.role} onChange={(e) => void updateUser(u._id, { role: e.target.value }).then(refresh)}>
-            <option value="admin">Admin</option><option value="sales_lead">Sales</option><option value="viewer">Chỉ xem</option>
+            <option value="admin">Quản trị</option><option value="sales_lead">Kinh doanh</option><option value="viewer">Chỉ xem</option>
           </select>
           <button className="outline-button" type="button" onClick={() => void updateUser(u._id, { active: !u.active }).then(refresh)}>{u.active ? "Tắt tài khoản" : "Bật tài khoản"}</button>
           <span
@@ -1996,7 +2061,7 @@ function ApiKeyForm({
         onChange={(e) => setName(e.target.value)}
         required
       />
-      <select value={role} onChange={(event) => { const nextRole = event.target.value; setRole(nextRole); setScopes(nextRole === "sales_lead" ? ["outreach:write", "notes:read", "media:write"] : nextRole === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"]); }} aria-label="Vai trò API key"><option value="lead_finder">Bot tìm khách</option><option value="sales_lead">Bot sales</option><option value="reporter">Bot thống kê</option></select>
+      <select value={role} onChange={(event) => { const nextRole = event.target.value; setRole(nextRole); setScopes(nextRole === "sales_lead" ? ["outreach:write", "notes:read", "media:write"] : nextRole === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"]); }} aria-label="Vai trò API key"><option value="lead_finder">Bot tìm khách</option><option value="sales_lead">Bot kinh doanh</option><option value="reporter">Bot thống kê</option></select>
       <div className="scope-list">
         {available.map((scope) => (
           <label key={scope}>

@@ -10,7 +10,7 @@ import { LoadingPanel, Pagination, useListPagination } from './ui';
 
 const ROLES = [
   { id: 'admin', label: 'Quản trị' },
-  { id: 'sales_lead', label: 'Sales & CSKH' },
+  { id: 'sales_lead', label: 'Kinh doanh' },
   { id: 'lead_finder', label: 'Tìm khách' },
   { id: 'viewer', label: 'Chỉ xem' },
   { id: 'reporter', label: 'Báo cáo' },

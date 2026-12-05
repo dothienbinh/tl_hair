@@ -1,14 +1,17 @@
 'use client';
 
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, FileText, Globe, Map, PencilLine, Plus, RefreshCw, Send, StickyNote, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, FileText, Globe, Map, PencilLine, Plus, RefreshCw, Send, StickyNote, X, Clipboard } from 'lucide-react';
 import Link from 'next/link';
 import { FormEvent, useEffect, useState, type ReactNode } from 'react';
 import {
   clearDuplicateLabel,
+  claimLead,
   addCommercial,
   ApiError,
   getLead,
   getLeadMessages,
+  getScoreHistory,
+  getMessageTemplates,
   getOrders,
   getQuotes,
   getSystemSettings,
@@ -19,6 +22,8 @@ import {
   type CommercialDoc,
   type Lead,
   type LeadMessage,
+  type ScoreEvent,
+  type MessageTemplate,
   type StatusEvent,
 } from '../lib/api';
 import {
@@ -29,6 +34,7 @@ import {
   displayNote,
   dmyToIso,
   formatClock,
+  formatDate,
   formatMoney,
   fromLocalInput,
   isoToDmy,
@@ -55,6 +61,9 @@ export function LeadDetail({ id }: { id: string }) {
   const [tab, setTab] = useState<Tab>('activity');
   const [messages, setMessages] = useState<LeadMessage[]>([]);
   const [history, setHistory] = useState<StatusEvent[]>([]);
+  const [scoreHistory, setScoreHistory] = useState<ScoreEvent[]>([]);
+  const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [templateId, setTemplateId] = useState('');
   const [quotes, setQuotes] = useState<CommercialDoc[]>([]);
   const [orders, setOrders] = useState<CommercialDoc[]>([]);
   const [lostDialogOpen, setLostDialogOpen] = useState(false);
@@ -83,6 +92,8 @@ export function LeadDetail({ id }: { id: string }) {
   function loadActivity() {
     void getLeadMessages(id).then(setMessages).catch(() => setMessages([]));
     void getStatusHistory(id).then(setHistory).catch(() => setHistory([]));
+    void getScoreHistory(id).then(setScoreHistory).catch(() => setScoreHistory([]));
+    void getMessageTemplates().then(setTemplates).catch(() => setTemplates([]));
     void getQuotes(id).then(setQuotes).catch(() => setQuotes([]));
     void getOrders(id).then(setOrders).catch(() => setOrders([]));
   }
@@ -101,6 +112,14 @@ export function LeadDetail({ id }: { id: string }) {
   const address = displayAddress(lead);
   const mapHref = lead.googleMapsUrl || (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : '');
   const links = contactLinks(lead);
+  const currentHolder = lead.ownerId ?? lead.holdBy;
+  const heldByOther = Boolean(currentHolder && currentHolder !== session?.id);
+  const canReceiveInbound = canSell && !lead.doNotContact && !heldByOther;
+  const canContact = Boolean(isAdmin || (canSell && currentHolder === session?.id));
+  const contactDisabledReason = lead.doNotContact ? 'Khách có cờ Không liên hệ'
+    : !canSell ? 'Bạn chỉ có quyền xem'
+      : heldByOther ? `Khách đang được giữ bởi ${lead.ownerLabel || lead.holdByLabel || 'người khác'}`
+        : !canContact ? 'Nhận khách trước khi nhắn' : '';
 
   async function saveStatus(status: string) {
     if (!lead) return;
@@ -136,6 +155,7 @@ export function LeadDetail({ id }: { id: string }) {
         direction: kind,
         channel: kind === 'note' ? 'other' : channel,
         text: text.trim(),
+        ...(kind === 'outbound' && templateId ? { templateId } : {}),
       });
       setLead(result.lead);
       setText('');
@@ -143,8 +163,30 @@ export function LeadDetail({ id }: { id: string }) {
       setNotice('');
       loadActivity();
     } catch (cause) {
-      setNotice(cause instanceof ApiError && cause.status === 403 ? 'Khách này đang được đánh dấu không liên hệ.' : 'Không lưu được trao đổi.');
+      setNotice(cause instanceof ApiError && cause.status === 403 ? cause.message.includes('Không liên hệ') ? 'Khách có cờ Không liên hệ.' : cause.message.includes('locked') ? 'Khách đang được giữ bởi người khác.' : 'Nhận khách trước khi nhắn.' : cause instanceof ApiError && cause.status === 429 ? 'Đã đạt giới hạn liên hệ lần đầu hôm nay.' : 'Không lưu được trao đổi.');
     }
+  }
+
+  async function recordInbound() {
+    if (!lead) return;
+    try {
+      await logLeadMessage(lead._id, { direction: 'inbound', channel: 'other', summary: 'Khách nhắn đến' });
+      setNotice('Đã ghi nhận khách nhắn đến.');
+      const result = await getLead(lead._id); setLead(result.data); loadActivity();
+    } catch { setNotice('Không ghi nhận được tin nhắn đến.'); }
+  }
+
+  async function copyTemplate() {
+    const selected = templates.find((item) => item._id === templateId) ?? templates[0];
+    if (!selected) { setNotice('Chưa có mẫu tin để sao chép.'); return; }
+    try { await navigator.clipboard.writeText(selected.body); setNotice('Đã sao chép mẫu tin.'); }
+    catch { setNotice('Không sao chép được mẫu tin.'); }
+  }
+
+  async function takeLead() {
+    if (!lead) return;
+    try { await claimLead(lead._id); const result = await getLead(lead._id); setLead(result.data); setNotice('Đã nhận khách.'); }
+    catch (cause) { setNotice(cause instanceof ApiError && cause.status === 429 ? 'Đã đạt giới hạn liên hệ lần đầu hôm nay.' : 'Không thể nhận khách này.'); }
   }
 
   async function saveQuote(event: FormEvent<HTMLFormElement>) {
@@ -223,6 +265,13 @@ export function LeadDetail({ id }: { id: string }) {
             <div className="card__body" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               {tab === 'activity' && (
                 <>
+                  <div className="row" style={{ flexWrap: 'wrap' }}>
+                    {lead.canClaim && <button className="btn btn--primary btn--sm" type="button" onClick={() => void takeLead()}>Nhận khách</button>}
+                    <button className="btn btn--secondary btn--sm" type="button" disabled={!canReceiveInbound} title={!canReceiveInbound ? (lead.doNotContact ? 'Khách có cờ Không liên hệ' : !canSell ? 'Bạn chỉ có quyền xem' : `Khách đang được giữ bởi ${lead.ownerLabel || lead.holdByLabel || 'người khác'}`) : undefined} onClick={() => void recordInbound()}><ArrowDownLeft size={14} />Khách nhắn đến</button>
+                    <label className="muted text-xs">Mẫu tin <select className="select select--auto" value={templateId} onChange={(event) => setTemplateId(event.target.value)}><option value="">Chọn mẫu tin</option>{templates.map((item) => <option value={item._id} key={item._id}>{item.name}</option>)}</select></label>
+                    <button className="btn btn--secondary btn--sm" type="button" disabled={!canContact || templates.length === 0} title={!canContact ? contactDisabledReason : templates.length === 0 ? 'Chưa có mẫu tin' : undefined} onClick={() => void copyTemplate()}><Clipboard size={14} />Sao chép mẫu tin</button>
+                    <button className="btn btn--secondary btn--sm" type="button" disabled={!canContact} title={!canContact ? contactDisabledReason : undefined} onClick={() => { setKind('outbound'); setComposerOpen(true); }}><Send size={14} />Đánh dấu đã DM</button>
+                  </div>
                   {canSell && (
                     composerOpen ? (
                       <form className="composer is-focused" onSubmit={(event) => void saveExchange(event)}>
@@ -235,6 +284,7 @@ export function LeadDetail({ id }: { id: string }) {
                               <option value="other">Khác</option>
                             </select>
                           )}
+                          {kind === 'outbound' && templates.length > 0 && <select className="select select--auto" aria-label="Mẫu tin" value={templateId} onChange={(event) => { setTemplateId(event.target.value); const selected = templates.find((item) => item._id === event.target.value); if (selected) { setText(selected.body); setChannel(selected.channel); } }}><option value="">Không dùng mẫu</option>{templates.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select>}
                           <div className="segmented">
                             <button className={kind === 'outbound' ? 'is-active' : ''} type="button" onClick={() => setKind('outbound')}><ArrowUpRight size={14} />Đã gửi</button>
                             <button className={kind === 'inbound' ? 'is-active' : ''} type="button" onClick={() => setKind('inbound')}><ArrowDownLeft size={14} />Khách trả lời</button>
@@ -269,6 +319,10 @@ export function LeadDetail({ id }: { id: string }) {
                       {timeline.map((item) => <li className="tl-item" key={item.key}>{item.icon}<div className="tl-body">{item.body}</div></li>)}
                     </ul>
                   ) : <p className="muted">Chưa có hoạt động.</p>}
+                  <section className="card card__body score-history-card">
+                    <h3 className="section-title">Lịch sử điểm</h3>
+                    {scoreHistory.length ? <ul className="history-list">{scoreHistory.map((event, index) => <li key={`${event.at}-${index}`}><span>{event.oldScore} → {event.newScore}</span><span className="muted">{event.actorLabel || '—'} · {formatDate(event.at)}</span></li>)}</ul> : <p className="muted">Chưa có lịch sử điểm</p>}
+                  </section>
                 </>
               )}
               {tab === 'commercial' && (
@@ -371,6 +425,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
     ['Danh mục', lead.categories?.filter(Boolean).join(', ')],
     ['Lý do không thành', lead.lostReason],
     ['Nguồn', lead.source ? sourceLabel(lead.source) : ''],
+    ['Cập nhật gần nhất', lead.lastUpdatedBy?.actorLabel ? `${lead.lastUpdatedBy.actorLabel}${lead.lastUpdatedBy.at ? ` · ${formatDate(lead.lastUpdatedBy.at)}` : ''}` : ''],
   ].filter(([, value]) => value);
 
   async function toggleDnc() {
@@ -399,7 +454,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
       {facts.map(([label, value]) => (
         <div className="row" key={label} style={{ alignItems: 'flex-start' }}>
           <span className="muted" style={{ width: 140, flex: 'none' }}>{label}</span>
-          <span>{value}</span>
+          {label === 'Website' && lead.website ? <a className="website-domain" href={/^https?:\/\//i.test(lead.website) ? lead.website : `https://${lead.website}`} target="_blank" rel="noopener noreferrer" title={lead.website}>{websiteDomain(lead.website)}</a> : <span>{value}</span>}
         </div>
       ))}
       {isAdmin && lead.placeId && (
@@ -411,9 +466,14 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
       {lead.doNotContact && <p>Không liên hệ{lead.doNotContactReason ? `: ${lead.doNotContactReason}` : ''}.</p>}
       {canSell && <button className="btn btn--secondary btn--sm" type="button" onClick={() => void toggleDnc()}>{lead.doNotContact ? 'Bỏ đánh dấu không liên hệ' : 'Đánh dấu không liên hệ'}</button>}
       {dncDialogOpen && <div className="lost-dialog-backdrop"><section className="lost-dialog" role="dialog" aria-modal="true" aria-labelledby="dnc-dialog-title"><h2 id="dnc-dialog-title">Lý do Không liên hệ</h2><label className="lost-dialog__field"><span>Lý do</span><select value={dncReason} onChange={(event) => setDncReason(event.target.value)}><option value="">Chọn lý do</option>{dncReasons.map((item) => <option value={item} key={item}>{item}</option>)}</select></label><div className="lost-dialog__actions"><button className="lost-dialog__cancel" type="button" onClick={() => setDncDialogOpen(false)}>Hủy</button><button className="lost-dialog__confirm" type="button" disabled={!dncReason} onClick={() => void saveDnc()}>Xác nhận</button></div></section></div>}
-      {lead.website && <a className="link text-sm" href={/^https?:\/\//i.test(lead.website) ? lead.website : `https://${lead.website}`} target="_blank" rel="noreferrer"><Globe size={14} />Mở website</a>}
+      {lead.website && <a className="link text-sm" href={/^https?:\/\//i.test(lead.website) ? lead.website : `https://${lead.website}`} target="_blank" rel="noopener noreferrer"><Globe size={14} />Mở website</a>}
     </div>
   );
+}
+
+function websiteDomain(value: string) {
+  try { return new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`).hostname.replace(/^www\./i, ''); }
+  catch { return value; }
 }
 
 function timelineItems(lead: Lead, messages: LeadMessage[], history: StatusEvent[], savedNote?: string) {

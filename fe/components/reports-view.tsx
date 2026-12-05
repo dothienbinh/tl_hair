@@ -3,7 +3,7 @@
 import { MessageSquareReply, Send, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, getReport, type Report } from '../lib/api';
-import { dayKey, formatNumber, formatPercent, LEAD_STATUSES, shiftDayKey, sourceLabel, statusLabel } from '../lib/presentation';
+import { dayKey, formatDay, formatNumber, formatPercent, LEAD_STATUSES, shiftDayKey, sourceLabel, statusLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
 import { LoadingPanel } from './ui';
 
@@ -69,20 +69,20 @@ export function ReportsView() {
             <div className="stat__hint">{report && report.replies > 0 ? `${formatNumber(report.replies)} tin trả lời` : 'Chưa có tin trả lời'}</div>
           </article>
         </section>
-        <div className="grid-2">
+        <div className="reports-grid">
           <section className="card">
             <div className="card__header"><h2 className="card__title">Khách mới theo ngày</h2></div>
             <div className="card__body">
               <div className="bars">
                 {days.map((day) => (
-                  <div className="bars__col" key={day.date} title={`${day.date}: ${day.count}`}>
+                  <div className="bars__col" key={day.date} title={`${formatDay(day.date)}: ${day.count}`}>
                     {day.count > 0 && <span className="bars__val">{formatNumber(day.count)}</span>}
                     <div className={`bars__bar ${day.count ? '' : 'is-muted'}`} style={{ height: `${day.count ? Math.max((day.count / maxDay) * 100, 4) : 1}%` }} />
                   </div>
                 ))}
               </div>
               <div className="bars__labels">
-                {days.map((day, index) => <span key={day.date}>{index % labelStep === 0 || index === days.length - 1 ? day.date.slice(8, 10) + '/' + day.date.slice(5, 7) : ''}</span>)}
+                {days.map((day, index) => <span key={day.date}>{index % labelStep === 0 || index === days.length - 1 ? formatDay(day.date) : ''}</span>)}
               </div>
             </div>
           </section>
@@ -97,6 +97,14 @@ export function ReportsView() {
                 </div>
               ))}
             </div>
+          </section>
+          <section className="card">
+            <div className="card__header"><h2 className="card__title">Hiệu quả mẫu tin</h2></div>
+            <div className="card__body">{report.templatePerformance.length ? <ul className="list">{report.templatePerformance.map((item) => <li className="list__item" key={item.id}><span>{item.name}</span><span className="muted">{formatNumber(item.used)} lần · {formatPercent(item.replyRate)}</span></li>)}</ul> : <p className="muted">Chưa có dữ liệu</p>}</div>
+          </section>
+          <section className="card">
+            <div className="card__header"><h2 className="card__title">Lý do Không thành</h2></div>
+            <div className="card__body">{report.lostReasons.length ? <ul className="list">{report.lostReasons.map((item) => <li className="list__item" key={item.reason}><span>{item.reason.toLowerCase() === 'unknown' ? 'Không rõ' : item.reason}</span><span className="muted">{formatNumber(item.count)}</span></li>)}</ul> : <p className="muted">Chưa có dữ liệu</p>}</div>
           </section>
         </div>
         </>}

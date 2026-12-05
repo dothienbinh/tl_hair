@@ -73,6 +73,7 @@ export const outreachEntryMethodLabels: Record<string, string> = {
 };
 
 export function statusLabel(status?: string) {
+  if (status?.trim().toLowerCase() === 'unknown') return 'Không rõ';
   return statusLabels[status ?? ''] ?? 'Không rõ';
 }
 
@@ -86,6 +87,7 @@ export function statusChoices(current: string, isAdmin: boolean) {
 }
 
 export function sourceLabel(source?: string) {
+  if (source?.trim().toLowerCase() === 'unknown') return 'Không rõ';
   if (!source?.trim()) return 'Nhập tay';
   const value = source.toLowerCase();
   if (value.startsWith('sheet:') || value.includes('sheet')) {
@@ -144,6 +146,7 @@ const regionNames = new Intl.DisplayNames(['vi'], { type: 'region' });
 export function countryName(value?: string) {
   const raw = value?.trim();
   if (!raw) return '';
+  if (raw.toLowerCase() === 'unknown') return 'Không rõ';
   if (!/^[A-Za-z]{2}$/.test(raw)) return raw;
   if (raw.toUpperCase() === 'US') return 'Mỹ';
   try {
@@ -167,6 +170,18 @@ const categoryLabels: Record<string, string> = {
   'nail salon': 'Tiệm nail',
   'wig shop': 'Cửa hàng tóc giả',
   'beauty supply store': 'Cửa hàng phụ kiện làm đẹp',
+  'beauty product supplier': 'Nhà cung cấp sản phẩm làm đẹp',
+  'beauty products supplier': 'Nhà cung cấp sản phẩm làm đẹp',
+  'beauty products wholesaler': 'Nhà bán buôn sản phẩm làm đẹp',
+  'beauty supply wholesaler': 'Nhà bán buôn vật tư làm đẹp',
+  'hair product supplier': 'Nhà cung cấp sản phẩm tóc',
+  'hair products supplier': 'Nhà cung cấp sản phẩm tóc',
+  'hair extension supplier': 'Nhà cung cấp tóc nối',
+  'wig supplier': 'Nhà cung cấp tóc giả',
+  'beauty products store': 'Cửa hàng sản phẩm làm đẹp',
+  'cosmetics wholesaler': 'Nhà bán buôn mỹ phẩm',
+  'beauty school': 'Trường đào tạo làm đẹp',
+  'beauty products': 'Sản phẩm làm đẹp',
   'cosmetics store': 'Cửa hàng mỹ phẩm',
   'makeup artist': 'Chuyên viên trang điểm',
   spa: 'Spa',
@@ -181,6 +196,7 @@ export function categoryLabel(value?: string) {
   const raw = value?.trim();
   if (!raw) return '';
   const normalized = raw.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (normalized === 'unknown') return 'Không rõ';
   const aliases: Record<string, string> = {
     'hair extension supplier': 'hair extensions supplier',
     'hair extensions supplier': 'hair extensions supplier',

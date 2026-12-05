@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import fs from 'node:fs';
 
 const routes = [
   { label: 'Tổng quan', url: '/' },
@@ -8,6 +9,14 @@ const routes = [
   { label: 'Báo cáo', url: '/reports' },
   { label: 'Cài đặt', url: '/settings' },
 ];
+
+async function loginAsAdmin(page: Page) {
+  await page.goto('/login');
+  await page.getByLabel('Địa chỉ email').fill('admin@example.test');
+  await page.getByLabel('Mật khẩu').fill('test-password');
+  await page.getByRole('button', { name: 'Đăng nhập' }).click();
+  await expect(page).toHaveURL('/');
+}
 
 test('sidebar DOM stays mounted and visible on every screen switch', async ({ page }) => {
   await page.goto('/login');
@@ -99,4 +108,42 @@ test('leads list scrolls inside its fixed region without scrolling the document'
   expect(pageScroll.documentHeight).toBeLessThanOrEqual(pageScroll.viewportHeight);
   expect(pageScroll.headerPosition).toBe('sticky');
   expect(pageScroll.headerBackground).not.toBe('rgba(0, 0, 0, 0)');
+});
+
+test('live lead detail shows message actions and score history, and saves SE-fix-1 screenshots', async ({ page }) => {
+  const shotDir = '/home/dothienbinh/tlhair-codex-logs/se-fix-1-shots';
+  fs.mkdirSync(shotDir, { recursive: true });
+  await loginAsAdmin(page);
+
+  await page.goto('/leads/lead-playwright');
+  await expect(page.getByRole('heading', { name: 'Salon Exemple' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Nhận khách' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Khách nhắn đến' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sao chép mẫu tin' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đánh dấu đã DM' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lịch sử điểm' })).toBeVisible();
+  await expect(page.getByText('55 → 72 · Admin')).toBeVisible();
+  await expect(page.getByText('Bot sales')).toBeVisible();
+  await page.getByLabel('Chọn mẫu tin').selectOption('template-1');
+  await page.screenshot({ path: `${shotDir}/lead-detail.png`, fullPage: true });
+
+  await page.goto('/leads');
+  await expect(page.getByRole('group', { name: 'Lọc nhanh' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lead mới' })).toBeVisible();
+  await page.screenshot({ path: `${shotDir}/customers.png`, fullPage: true });
+
+  const screenshotRoutes = [
+    { url: '/', file: 'overview.png' },
+    { url: '/reports', file: 'reports.png' },
+    { url: '/assets', file: 'archive.png' },
+    { url: '/settings', file: 'settings-users.png' },
+  ];
+  for (const route of screenshotRoutes) {
+    await page.goto(route.url);
+    await expect(page.locator('aside.sidebar')).toBeVisible();
+    if (route.url === '/reports') {
+      await expect(page.getByText('Chưa có dữ liệu').first()).toBeVisible();
+    }
+    await page.screenshot({ path: `${shotDir}/${route.file}`, fullPage: true });
+  }
 });

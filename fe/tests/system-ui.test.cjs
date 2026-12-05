@@ -40,6 +40,12 @@ test("translates customer categories and formats unknown imported values", () =>
   assert.equal(categoryLabel("hair extension supplier"), "Nhà cung cấp tóc nối");
   assert.equal(categoryLabel("Hair extension technician"), "Thợ nối tóc");
   assert.equal(categoryLabel("hair salon"), "Salon tóc");
+  assert.equal(categoryLabel("Hair salon"), "Salon tóc");
+  assert.equal(categoryLabel("Beauty salon"), "Salon làm đẹp");
+  assert.equal(categoryLabel("Nail salon"), "Tiệm nail");
+  assert.equal(categoryLabel("Beauty Product Supplier"), "Nhà cung cấp sản phẩm làm đẹp");
+  assert.equal(presentationExports.countryName("unknown"), "Không rõ");
+  assert.equal(presentationExports.sourceLabel("unknown"), "Không rõ");
   assert.equal(categoryLabel("salon"), "Salon tóc");
   assert.equal(categoryLabel("wig shop"), "Cửa hàng tóc giả");
   assert.equal(categoryLabel("wig_supplier"), "Nhà cung cấp tóc giả");
@@ -144,4 +150,23 @@ test("shows remaining first-contact quota without going below zero", () => {
   assert.equal(remainingQuota(7, 20), 13);
   assert.equal(remainingQuota(21, 20), 0);
   assert.equal(remainingQuotaText(7, 20), "Còn 13 khách cần DM hôm nay");
+});
+
+test("formats website domains and conversation actors for lead detail", async () => {
+  const { websiteDomain, conversationActorLabel } = await import("../lib/lead-detail-helpers.mjs");
+  assert.equal(websiteDomain("https://www.example.co.uk/about?ref=1"), "example.co.uk");
+  assert.equal(websiteDomain("salon.example"), "salon.example");
+  assert.equal(websiteDomain(""), "");
+  assert.equal(conversationActorLabel("sales_bot"), "Bot sales");
+  assert.equal(conversationActorLabel("search_bot"), "Bot tìm kiếm");
+  assert.equal(conversationActorLabel("admin"), "Admin");
+  assert.equal(conversationActorLabel("user", "Nguyễn An"), "Nguyễn An");
+});
+
+test("explains why a lead cannot be contacted", async () => {
+  const { disabledContactReason } = await import("../lib/lead-detail-helpers.mjs");
+  assert.equal(disabledContactReason({ doNotContact: true, canSell: true }), "Khách có cờ Không liên hệ");
+  assert.equal(disabledContactReason({ canSell: false }), "Bạn chỉ có quyền xem");
+  assert.equal(disabledContactReason({ canSell: true, heldByOther: true, holderLabel: "Linh" }), "Khách đang được giữ bởi Linh");
+  assert.equal(disabledContactReason({ canSell: true }), "Nhận khách trước khi nhắn");
 });

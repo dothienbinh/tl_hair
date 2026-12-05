@@ -1,5 +1,6 @@
 import { ForbiddenException, BadRequestException, HttpException } from '@nestjs/common';
 import { LeadsService } from './leads.service';
+import { LeadsController, SalesApiController } from './leads.controller';
 
 const actor = { kind: 'user', id: 'sales-a', role: 'sales_lead', scopes: [], label: 'Sales A' } as const;
 const admin = { ...actor, id: 'admin-1', role: 'admin' as const, label: 'Admin' };
@@ -383,5 +384,74 @@ describe('sales lead workflow', () => {
 
     expect(lead.status).toBe('replied');
     expect(lead.save).toHaveBeenCalled();
+  });
+
+  it('blocks web mark-DM on an unclaimed lead with 403', async () => {
+    const service = createService({ _id: { toString: () => 'lead-unclaimed' }, status: 'new' });
+    await expect(service.logMessage('lead-unclaimed', { direction: 'outbound', channel: 'instagram' }, actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('returns 429 for a sales first outbound contact over quota', async () => {
+    const lead = { _id: { toString: () => 'lead-quota' }, status: 'new', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.firstContactUsage = jest.fn().mockResolvedValue({ channel: 'instagram', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+    await expect(service.logMessage('lead-quota', { direction: 'outbound', channel: 'instagram' }, actor)).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('does not limit an admin first outbound contact', async () => {
+    const lead = { _id: { toString: () => 'lead-admin-quota' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.messageModel.countDocuments = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(0) }));
+    const result = await service.logMessage('lead-admin-quota', { direction: 'outbound', channel: 'instagram' }, admin);
+    expect(result.firstContact).toBe(true);
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+  });
+
+  it('records inbound on an unowned lead without reserving first-contact quota', async () => {
+    const lead: any = { _id: { toString: () => 'lead-inbound-unowned' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    const result = await service.logMessage('lead-inbound-unowned', { direction: 'inbound', channel: 'whatsapp', summary: 'Khách nhắn đến' }, actor);
+    expect(result.firstContact).toBe(false);
+    expect(result.message).toMatchObject({ actorType: 'user', actorLabel: 'Sales A' });
+    expect(lead.ownerId).toBe(actor.id);
+    expect(lead.lastUpdatedBy).toMatchObject({ actorType: 'user', actorLabel: 'Sales A' });
+    expect(lead.status).toBe('replied');
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+  });
+
+  it('routes the web and sales API mark-DM actions through the same message service rules', async () => {
+    const service = createService({});
+    service.logMessage = jest.fn().mockResolvedValue({ firstContact: true, message: { direction: 'outbound' } });
+    const web = await LeadsController.prototype.logMessage.call({ leads: service } as any, 'lead-1', { direction: 'outbound', channel: 'instagram' } as any, actor as any);
+    const api = await SalesApiController.prototype.conversations.call({ leads: service } as any, 'lead-1', { direction: 'sent', channel: 'instagram' } as any, actor as any);
+    expect(service.logMessage).toHaveBeenNthCalledWith(1, 'lead-1', expect.objectContaining({ direction: 'outbound' }), actor);
+    expect(service.logMessage).toHaveBeenNthCalledWith(2, 'lead-1', expect.objectContaining({ direction: 'outbound' }), actor);
+    expect(api).toEqual(web);
+  });
+
+  it('records score changes with old and new values plus the acting user', async () => {
+    const service = createService({});
+    service.scoreEventModel = { create: jest.fn().mockResolvedValue(undefined) };
+    await (LeadsService.prototype as any).recordScoreChange.call(service, 'lead-score', 31, 46, actor);
+    expect(service.scoreEventModel.create).toHaveBeenCalledWith(expect.objectContaining({
+      leadId: 'lead-score', oldScore: 31, newScore: 46, actorType: 'user', actorId: actor.id, actorLabel: actor.label,
+    }));
+  });
+
+  it('returns stored actor labels from the messages endpoint data', async () => {
+    const message = { _id: 'message-1', leadId: 'lead-1', direction: 'outbound', actorType: 'user', actorId: actor.id, actorLabel: 'sales-a@example.test' };
+    const service = createService({});
+    service.messageModel.find = jest.fn(() => ({ sort() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue([message]) }));
+    service.userModel = { findById: jest.fn(() => ({ select() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue({ name: 'Sales A' }) })) };
+    await expect(service.listMessages('lead-1')).resolves.toEqual([expect.objectContaining({ actorType: 'user', actorLabel: 'Sales A' })]);
+  });
+
+  it('uses the user display name for new conversation and last-update actor labels', async () => {
+    const lead: any = { _id: { toString: () => 'lead-named-actor' }, status: 'contacted', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.userModel = { findById: jest.fn(() => ({ select() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue({ name: 'Lê An' }) })) };
+    const result = await service.logMessage('lead-named-actor', { direction: 'inbound', channel: 'whatsapp', summary: 'Khách nhắn đến' }, actor);
+    expect(result.message.actorLabel).toBe('Lê An');
+    expect(lead.lastUpdatedBy.actorLabel).toBe('Lê An');
   });
 });

@@ -8,6 +8,7 @@ import { MediaDelivery, MediaDeliverySchema } from './schemas/media-delivery.sch
 import { MediaFlag, MediaFlagSchema } from './schemas/media-flag.schema';
 import { MediaPost, MediaPostSchema } from '../system-record/schemas';
 import { AuditModule } from '../audit/audit.module';
+import { User, UserSchema } from '../auth/schemas/user.schema';
 
 @Module({
   imports: [AuditModule, MongooseModule.forFeature([
@@ -16,6 +17,7 @@ import { AuditModule } from '../audit/audit.module';
     { name: MediaFlag.name, schema: MediaFlagSchema },
     { name: MediaDelivery.name, schema: MediaDeliverySchema },
     { name: MediaPost.name, schema: MediaPostSchema },
+    { name: User.name, schema: UserSchema },
   ])],
   controllers: [AssetsController],
   providers: [AssetsService],

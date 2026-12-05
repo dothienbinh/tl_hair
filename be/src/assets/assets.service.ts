@@ -9,6 +9,7 @@ import { MediaDelivery } from './schemas/media-delivery.schema';
 import { MediaFlag } from './schemas/media-flag.schema';
 import { MediaPost } from '../system-record/schemas';
 import { AuditService } from '../audit/audit.service';
+import { User } from '../auth/schemas/user.schema';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 
@@ -38,6 +39,7 @@ export class AssetsService {
     @InjectModel(MediaFlag.name) private readonly flagModel: Model<MediaFlag>,
     @InjectModel(MediaDelivery.name) private readonly deliveryModel: Model<MediaDelivery>,
     @InjectModel(MediaPost.name) private readonly mediaPostModel: Model<MediaPost>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
     private readonly audit: AuditService,
   ) {
     this.storageRoot = resolve(process.cwd(), this.config.get<string>('UPLOAD_DIR', 'uploads'));
@@ -230,6 +232,8 @@ export class AssetsService {
     const fileStat = await stat(target).catch(() => null);
     if (!fileStat?.isFile()) throw new NotFoundException('Không tìm thấy file trong Khu lưu trữ.');
     const postedAt = details?.postedAt ? new Date(details.postedAt) : new Date();
+    const user = posted && actor.kind === 'user' ? await this.userModel.findById(actor.id).select('name').lean().exec() : null;
+    const actorLabel = user?.name?.trim() || actor.label;
     if (posted && Number.isNaN(postedAt.getTime())) throw new BadRequestException('postedAt is not a valid date');
     if (posted) {
       const flagBefore = await this.flagModel.findOne({ folder, filename }).lean().exec();
@@ -240,7 +244,7 @@ export class AssetsService {
       if (!canMarkMediaPosted(Boolean(flagBefore?.allowRepost), priorPosts.length, alreadyPostedByActor, flagBefore?.posted === true)) {
         throw new ConflictException(flagBefore?.allowRepost ? 'Bạn đã đăng media này rồi.' : 'Media đã được đăng; Admin cần bật cho phép đăng trùng.');
       }
-      await this.mediaPostModel.create({ mediaId, userId: actor.id, userLabel: actor.label, postedAt, postUrl: details?.postUrl?.trim() || undefined });
+      await this.mediaPostModel.create({ mediaId, userId: actor.id, userLabel: actorLabel, postedAt, postUrl: details?.postUrl?.trim() || undefined });
     }
     const flag = await this.flagModel.findOneAndUpdate(
       { folder, filename },
@@ -253,7 +257,7 @@ export class AssetsService {
             channel: details?.channel,
             actorType: actor.kind,
             actorId: actor.id,
-            actorLabel: actor.label,
+            actorLabel,
           },
         }
         : { $set: { posted: false, actorType: actor.kind, actorId: actor.id }, $unset: { postedAt: 1, postUrl: 1, channel: 1 } },

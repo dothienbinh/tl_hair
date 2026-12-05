@@ -4,6 +4,7 @@ import { AiModule } from '../ai/ai.module';
 import { ApifyModule } from '../apify/apify.module';
 import { AssetsModule } from '../assets/assets.module';
 import { AuditModule } from '../audit/audit.module';
+import { User, UserSchema } from '../auth/schemas/user.schema';
 import { AuthModule } from '../auth/auth.module';
 import { Lead, LeadSchema } from './schemas/lead.schema';
 import { CommercialDocumentRecord, CommercialSchema } from './schemas/commercial.schema';
@@ -26,6 +27,7 @@ import { LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSch
       { name: MessageLog.name, schema: MessageLogSchema },
       { name: StatusEvent.name, schema: StatusEventSchema },
       { name: ScoreEvent.name, schema: ScoreEventSchema },
+      { name: User.name, schema: UserSchema },
       { name: CommercialDocumentRecord.name, schema: CommercialSchema },
       { name: Setting.name, schema: SettingSchema },
       { name: LeadContact.name, schema: LeadContactSchema },

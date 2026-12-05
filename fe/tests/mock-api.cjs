@@ -19,6 +19,15 @@ const report = {
   contactChannels: [], lostReasons: [], templatePerformance: [],
   doNotContact: 0, mediaLibraries: [],
 };
+const lead = {
+  _id: 'lead-playwright', businessName: 'Salon Exemple', country: 'US', city: 'New York',
+  type: 'hair salon', status: 'new', canClaim: true, inQueue: true, score: 72, potentialScore: 72,
+  instagramUrl: 'https://www.instagram.com/salon.exemple/profile/?utm_source=test',
+  website: 'https://www.example-salon.com/about?ref=playwright',
+  lastUpdatedBy: { actorType: 'user', actorId: 'playwright-admin', actorLabel: 'Playwright Admin', at: '2026-12-01T10:00:00.000Z' },
+};
+const template = { _id: 'template-1', name: 'Mẫu chào salon', channel: 'instagram', body: 'Xin chào Salon Exemple!', active: true, usageCount: 1, replyCount: 0 };
+const message = { _id: 'message-1', direction: 'outbound', channel: 'instagram', body: 'Xin chào, tôi muốn giới thiệu sản phẩm tóc.', occurredAt: '2026-12-01T10:00:00.000Z', actorType: 'sales_bot', actorLabel: 'Bot sales' };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://localhost:3000');
@@ -38,6 +47,14 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && path === '/leads/first-contact-limits') {
     return send({ date: '2026-12-02', channels: [{ channel: 'instagram', used: 0, limit: 50, remaining: 50 }] });
   }
+  if (req.method === 'GET' && path === '/leads/lead-playwright/messages') return send([message]);
+  if (req.method === 'GET' && path === '/leads/lead-playwright/score-history') return send([{ oldScore: 55, newScore: 72, at: '2026-12-01T09:00:00.000Z', actorType: 'admin', actorLabel: 'Admin' }]);
+  if (req.method === 'GET' && path === '/leads/lead-playwright/status-history') return send([]);
+  if (req.method === 'GET' && path === '/leads/lead-playwright/orders') return send([]);
+  if (req.method === 'GET' && path === '/leads/lead-playwright') return send(lead);
+  if (req.method === 'GET' && path === '/leads' && url.searchParams.has('limit')) return send([lead]);
+  if (req.method === 'GET' && path === '/api/message-templates') return send([template]);
+  if (req.method === 'GET' && path === '/users') return send([{ _id: 'playwright-admin', name: 'Playwright Admin', email: 'admin@example.test', role: 'admin', active: true }]);
   if (req.method === 'GET' && path === '/assets') return send({ folders: [], assets: [] });
   if (req.method === 'GET' && path === '/reports') return send(report);
   if (req.method === 'GET' && path === '/api/settings') return send({});
