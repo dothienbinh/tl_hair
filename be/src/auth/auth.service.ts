@@ -74,16 +74,14 @@ export class AuthService implements OnModuleInit {
       .findOne({ email: normalized })
       .select('+passwordHash')
       .exec();
-
-    console.log(user);
-    // if (
-    //   !user?.active ||
-    //   !user.passwordHash ||
-    //   !(await argon2.verify(user.passwordHash, password))
-    // ) {
-    //   await this.loginAttempts.recordFailure(normalized, ip);
-    //   throw new UnauthorizedException('Authentication required');
-    // }
+    if (
+      !user?.active ||
+      !user.passwordHash ||
+      !(await argon2.verify(user.passwordHash, password))
+    ) {
+      await this.loginAttempts.recordFailure(normalized, ip);
+      throw new UnauthorizedException('Authentication required');
+    }
     await this.loginAttempts.clear(normalized, ip);
     const token = randomBytes(32).toString('base64url');
     const hours = this.sessionTtlHours();
@@ -148,13 +146,11 @@ export class AuthService implements OnModuleInit {
       .findById(actor.id)
       .select('+passwordHash')
       .exec();
-
-    console.log(user);
-    // if (!user?.active || !user.passwordHash)
-    //   throw new UnauthorizedException('Authentication required');
-    // if (!(await argon2.verify(user.passwordHash, input.currentPassword))) {
-    //   throw new BadRequestException('Current password is incorrect');
-    // }
+    if (!user?.active || !user.passwordHash)
+      throw new UnauthorizedException('Authentication required');
+    if (!(await argon2.verify(user.passwordHash, input.currentPassword))) {
+      throw new BadRequestException('Current password is incorrect');
+    }
     const policyError = passwordPolicyError(
       input.newPassword,
       input.currentPassword,
