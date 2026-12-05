@@ -145,6 +145,18 @@ function Score({ lead }: { lead: Lead }) {
   );
 }
 
+function LeadListScore({ lead }: { lead: Lead }) {
+  const value = scoreValue(lead);
+  return (
+    <span
+      className={`score-square score-list ${value >= 70 ? "high" : value >= 40 ? "medium" : ""}`}
+      title="Điểm tiềm năng"
+    >
+      {value}
+    </span>
+  );
+}
+
 export function SystemDashboard() {
   const session = useSession();
   const overviewCache = readCache<{ leads: Lead[]; limits?: { used: number; limit: number }; statusCounts: { statuses: Record<string, number>; total: number; held: number; replied: number } }>("overview")?.value;
@@ -437,6 +449,7 @@ export function SystemLeads() {
             <colgroup>
               <col style={{ width: "35%" }} />
               <col style={{ width: "14%" }} />
+              <col style={{ width: "7%" }} />
               <col style={{ width: "8%" }} />
               <col style={{ width: "12%" }} />
               <col style={{ width: "12%" }} />
@@ -446,6 +459,7 @@ export function SystemLeads() {
               <tr>
                 <th>Khách hàng</th>
                 <th>Thị trường</th>
+                <th>Điểm</th>
                 <th>Trùng</th>
                 <th>Trạng thái</th>
                 <th>Người giữ</th>
@@ -457,7 +471,6 @@ export function SystemLeads() {
               {pagination.pageItems.map((lead) => (
                 <tr key={lead._id}>
                   <td>
-                    <Score lead={lead} />
                     <Link
                       className="lead-name-link"
                       href={`/leads/${lead._id}`}
@@ -473,6 +486,9 @@ export function SystemLeads() {
                   <td>
                     {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
                       "—"}
+                  </td>
+                  <td>
+                    <LeadListScore lead={lead} />
                   </td>
                   <td>
                     {lead.duplicateMatches?.length ? (
@@ -1439,7 +1455,7 @@ export function SystemAssets() {
             Gửi khách
           </button>
         </div>
-        <div className="media-square-grid list-scroll-region">
+        <div className="media-square-grid archive-media-grid list-scroll-region">
           {!loaded && Array.from({ length: 6 }, (_, index) => <div key={`media-loading-${index}`} className="skeleton media-square" />)}
           {pagination.pageItems.map((a) => (
               <article className="media-card" key={a.filename}>
@@ -1452,9 +1468,12 @@ export function SystemAssets() {
                 </div>
                 <strong>{a.originalName}</strong>
                 {tab === "social" && a.posted && (
-                  <span className="status-pill status-won">
-                    Đã đăng · {a.postedByLabel || "Người dùng"} · {dateText(a.postedAt)}{a.allowRepost ? ` · ${a.postCount ?? 0} lần` : ""}
-                  </span>
+                  <div className="archive-media-statuses" aria-label="Trạng thái đăng">
+                    <span className="status-pill status-won">
+                      Đã đăng · {a.postedByLabel || "Người dùng"} · {dateText(a.postedAt)}
+                    </span>
+                    {a.allowRepost && <span className="status-pill status-won archive-media-count">{a.postCount ?? 0} lần</span>}
+                  </div>
                 )}
                 {tab === "social" && (!a.posted || (a.allowRepost && !a.postedByUserIds?.includes(session?.id ?? ""))) && (session?.role === "sales_lead" || admin) ? (
                   <button
