@@ -24,3 +24,8 @@ export function conversationActorLabel(actorType, actorLabel) {
   if (actorType === 'user') return 'Người dùng';
   return 'Hệ thống';
 }
+
+export function lostReasonOptions(noOutbound, configured = ['Không phản hồi', 'Không có nhu cầu', 'Giá không phù hợp', 'Đã có nhà cung cấp', 'Sai đối tượng', 'Khác']) {
+  if (!noOutbound) return configured;
+  return ['Sai đối tượng', 'Khác'];
+}

@@ -106,6 +106,10 @@ export function ReportsView() {
             <div className="card__header"><h2 className="card__title">Lý do Không thành</h2></div>
             <div className="card__body">{report.lostReasons.length ? <ul className="list">{report.lostReasons.map((item) => <li className="list__item" key={item.reason}><span>{item.reason.toLowerCase() === 'unknown' ? 'Không rõ' : item.reason}</span><span className="muted">{formatNumber(item.count)}</span></li>)}</ul> : <p className="muted">Chưa có dữ liệu</p>}</div>
           </section>
+          <section className="card">
+            <div className="card__header"><h2 className="card__title">Bỏ trước khi nhắn</h2></div>
+            <div className="card__body">{report.bySales?.length ? <ul className="list">{report.bySales.map((sales) => <li className="list__item" key={sales.id}><span>{sales.name}</span><span className="muted">{formatNumber(sales.droppedBeforeMessage)}</span></li>)}</ul> : <p className="muted">Chưa có dữ liệu</p>}</div>
+          </section>
         </div>
         </>}
       </div>

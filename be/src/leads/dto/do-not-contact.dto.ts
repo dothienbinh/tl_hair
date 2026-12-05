@@ -1,11 +1,11 @@
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class DoNotContactDto {
-  @IsBoolean()
+  @IsBoolean({ message: 'Trường doNotContact phải là true hoặc false' })
   doNotContact: boolean;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(500)
+  @IsString({ message: 'Lý do Không liên hệ phải là văn bản' })
+  @MaxLength(500, { message: 'Lý do Không liên hệ tối đa 500 ký tự' })
   reason?: string;
 }

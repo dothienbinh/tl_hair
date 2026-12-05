@@ -2,15 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { getSystemSettings } from '../lib/api';
+import { lostReasonOptions } from '../lib/lead-detail-helpers.mjs';
 
 const DEFAULT_REASONS = ['Không phản hồi', 'Không có nhu cầu', 'Giá không phù hợp', 'Đã có nhà cung cấp', 'Sai đối tượng', 'Khác'];
 
 export function LostReasonDialog({
   onClose,
   onConfirm,
+  noOutbound = false,
 }: {
   onClose: () => void;
   onConfirm: (reason: string, note?: string) => void | Promise<void>;
+  noOutbound?: boolean;
 }) {
   const [reasons, setReasons] = useState(DEFAULT_REASONS);
   const [reason, setReason] = useState('');
@@ -30,7 +33,8 @@ export function LostReasonDialog({
     return () => { active = false; };
   }, []);
 
-  const canConfirm = Boolean(reason) && (reason !== 'Khác' || Boolean(note.trim())) && !busy;
+  const options = lostReasonOptions(noOutbound, reasons);
+  const canConfirm = options.includes(reason) && (reason !== 'Khác' || Boolean(note.trim())) && !busy;
 
   async function confirm() {
     if (!canConfirm) return;
@@ -48,11 +52,12 @@ export function LostReasonDialog({
     <div className="lost-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <section className="lost-dialog" role="dialog" aria-modal="true" aria-labelledby="lost-dialog-title">
         <h2 id="lost-dialog-title">Chuyển Không thành</h2>
+        {noOutbound && <p className="muted">Chưa nhắn khách: chỉ chọn “Sai đối tượng” hoặc “Khác” (cần ghi chú).</p>}
         <label className="lost-dialog__field">
           <span>Lý do</span>
           <select value={reason} onChange={(event) => setReason(event.target.value)}>
             <option value="">Chọn lý do</option>
-            {reasons.map((item) => <option key={item} value={item}>{item}</option>)}
+            {options.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
         {reason === 'Khác' && (

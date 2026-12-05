@@ -234,7 +234,7 @@ export class AssetsService {
     const postedAt = details?.postedAt ? new Date(details.postedAt) : new Date();
     const user = posted && actor.kind === 'user' ? await this.userModel.findById(actor.id).select('name').lean().exec() : null;
     const actorLabel = user?.name?.trim() || actor.label;
-    if (posted && Number.isNaN(postedAt.getTime())) throw new BadRequestException('postedAt is not a valid date');
+    if (posted && Number.isNaN(postedAt.getTime())) throw new BadRequestException('Thời điểm đăng không hợp lệ');
     if (posted) {
       const flagBefore = await this.flagModel.findOne({ folder, filename }).lean().exec();
       const mediaId = `${folder}/${filename}`;
@@ -309,7 +309,7 @@ export class AssetsService {
       });
     } catch (error) {
       if (typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000) {
-        throw new ConflictException('This media item was already sent to the lead');
+        throw new ConflictException('Tài nguyên này đã được gửi cho khách');
       }
       throw error;
     }

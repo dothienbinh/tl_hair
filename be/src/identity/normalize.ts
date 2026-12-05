@@ -77,7 +77,7 @@ const INSTAGRAM_RESERVED = new Set([
  */
 export function normalizePhone(value?: string | null, region?: string | null): string | undefined {
   if (!value) return undefined;
-  const trimmed = value.trim();
+  const trimmed = value.trim().replace(/[’']+$/g, '').trim();
   if (!trimmed) return undefined;
   const explicitCountry = /^\s*(\+|00)/.test(trimmed);
   let candidate = trimmed.startsWith('00') ? `+${trimmed.slice(2).trim()}` : trimmed;

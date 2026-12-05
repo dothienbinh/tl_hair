@@ -1,4 +1,6 @@
 import mongoose, { Connection, Model } from 'mongoose';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Lead, LeadSchema } from '../leads/schemas/lead.schema';
 import { StatusEvent, StatusEventSchema } from '../leads/schemas/status-event.schema';
@@ -66,5 +68,63 @@ describe('crawl acceptance', () => {
     expect(flagged).toMatchObject({ phone: 'not a number', phoneNeedsReview: true });
     expect(flagged?.phoneE164).toBeUndefined();
     expect(flagged?.phoneKeys ?? []).toEqual([]);
+  }, 180_000);
+
+  it('maps original sheet headers, calling codes, Maps place ids, robust row errors, and suspected name-city matches', async () => {
+    const leadModel = connection.model(Lead.name, LeadSchema);
+    const settingModel = connection.model(Setting.name, SettingSchema);
+    const statusModel = connection.model(StatusEvent.name, StatusEventSchema);
+    const runModel = connection.model(CrawlRun.name, CrawlRunSchema);
+    const duplicateModel = connection.model(CrawlDuplicate.name, CrawlDuplicateSchema);
+    connection.model(MessageLog.name, MessageLogSchema);
+    connection.model(CommercialDocumentRecord.name, CommercialSchema);
+    connection.model(LeadContact.name, LeadContactSchema);
+    connection.model(LeadDuplicateLink.name, LeadDuplicateLinkSchema);
+    connection.model(MessageTemplate.name, MessageTemplateSchema);
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const leads = new LeadsService(leadModel as Model<Lead>, {} as any, {} as any, {} as any,
+      statusModel as Model<StatusEvent>, {} as any, settingModel as Model<Setting>, {} as any, {} as any,
+      {} as any, {} as any, {} as any, {} as any, audit as any);
+    const crawls = new SystemRecordService(runModel as Model<CrawlRun>, duplicateModel as Model<CrawlDuplicate>,
+      {} as any, settingModel as Model<Setting>, {} as any, leads, audit as any);
+    const bot: Actor = { kind: 'bot', id: 'key-se11', role: 'lead_finder', scopes: ['crawl:write'], label: 'Crawler' };
+    const originalFixture = JSON.parse(readFileSync(join(__dirname, 'fixtures/crawl-original-columns.json'), 'utf8')) as Record<string, unknown>[];
+    const camelFixture = JSON.parse(readFileSync(join(__dirname, 'fixtures/crawl-camel-placeid.json'), 'utf8')) as Record<string, unknown>[];
+    const originalColumns = { ...originalFixture[0], Title: 'SE11 Original Columns', 'Country Code': null, 'url map': 'https://www.google.com/maps/search/?query=salon&query_place_id=ChIJSE11OriginalAcceptance00001' };
+    const mapped = await crawls.createCrawl({ records: [originalColumns] }, bot);
+    expect(mapped.results).toEqual([expect.objectContaining({ row: 0, status: 'added', leadId: expect.any(String) })]);
+    expect(await leadModel.findOne({ businessName: 'SE11 Original Columns' }).lean().exec()).toMatchObject({
+      phone: "(415) 555-0171'", phoneE164: '+14155550171', countryCode: 'US', city: 'Testville',
+      placeId: 'ChIJSE11OriginalAcceptance00001',
+    });
+    const camelColumns: Record<string, unknown> = { ...camelFixture[0], title: 'SE11 Camel Columns' };
+    delete camelColumns.placeId;
+    const camelResult = await crawls.createCrawl({ records: [camelColumns] }, bot);
+    expect(camelResult.results[0]).toMatchObject({ row: 0, status: 'added' });
+    expect(await leadModel.findOne({ businessName: 'SE11 Camel Columns' }).lean().exec()).toMatchObject({ placeId: 'ChIJTESTUSA0000000000000000001' });
+
+    await expect(crawls.createCrawl({ records: [] }, bot)).rejects.toThrow('Không có bản ghi nào để nhập');
+    const broken = await crawls.createCrawl({ records: [null, 1, 'rác', []] as unknown as Record<string, unknown>[] }, bot);
+    expect(broken).toMatchObject({ received: 4, added: 0, errors: 4 });
+    expect(broken.results.every((item: any) => item.status === 'error' && item.reason)).toBe(true);
+
+    const unidentifiable = { businessName: 'SE11 Suspected Salon', city: 'Fixture City' };
+    await crawls.createCrawl({ records: [unidentifiable] }, bot);
+    const suspected = await crawls.createCrawl({ records: [unidentifiable] }, bot);
+    expect(suspected).toMatchObject({ added: 1, suspected: 1, results: [expect.objectContaining({ status: 'suspected_duplicate', criteria: ['name', 'city'] })] });
+    expect(await leadModel.findById((suspected.results[0] as any).leadId).lean().exec()).toMatchObject({ suspectedDuplicate: true, suspectedDuplicateCriteria: ['name', 'city'] });
+
+    const identifierPresent = await crawls.createCrawl({ records: [
+      { businessName: 'SE11 Branch Salon', city: 'Fixture City', phone: '+12125550181', countryCode: 'US' },
+      { businessName: 'SE11 Branch Salon', city: 'Fixture City', phone: '+12125550182', countryCode: 'US' },
+    ] }, bot);
+    expect(identifierPresent.results.map((row: any) => row.status)).toEqual(['added', 'added']);
+    expect((await leadModel.find({ businessName: 'SE11 Branch Salon' }).lean().exec()).every((lead) => !lead.suspectedDuplicate)).toBe(true);
+    const domainPresent = await crawls.createCrawl({ records: [
+      { businessName: 'SE11 Domain Salon', city: 'Fixture City', domain: 'first-fixture.example' },
+      { businessName: 'SE11 Domain Salon', city: 'Fixture City', domain: 'second-fixture.example' },
+    ] }, bot);
+    expect(domainPresent.results.map((row: any) => row.status)).toEqual(['added', 'added']);
+    expect((await leadModel.find({ businessName: 'SE11 Domain Salon' }).lean().exec()).every((lead) => !lead.suspectedDuplicate)).toBe(true);
   }, 180_000);
 });

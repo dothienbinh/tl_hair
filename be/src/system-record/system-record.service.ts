@@ -21,44 +21,66 @@ export class SystemRecordService {
 
   async createCrawl(input: { records: Record<string, unknown>[]; criteria?: Record<string, unknown>; rawFile?: unknown }, actor: Actor) {
     if (!Array.isArray(input.records)) throw new BadRequestException('records phải là một danh sách');
+    if (!input.records.length) throw new BadRequestException('Không có bản ghi nào để nhập');
     const run = await this.runs.create({ bot: actor.label, criteria: input.criteria ?? {}, rawFile: input.rawFile ?? input.records, received: input.records.length });
     let added = 0;
     let duplicates = 0;
     let errors = 0;
     const batchLeadIds = new Set<string>();
-    for (const raw of input.records) {
-      const name = this.value(raw, 'businessName', 'name', 'title');
-      if (!name) { errors += 1; continue; }
-      const result = await this.leads.ingest({
-        businessName: name,
-        customerType: this.value(raw, 'customerType', 'type', 'categoryName'),
-        country: this.value(raw, 'country'), market: this.value(raw, 'market'), countryCode: this.value(raw, 'countryCode'), callingCode: this.value(raw, 'callingCode'),
-        state: this.value(raw, 'state'), city: this.value(raw, 'city'),
-        address: this.value(raw, 'address'), website: this.value(raw, 'website'),
-        placeId: this.value(raw, 'placeId'), phone: this.value(raw, 'phone'), whatsapp: this.value(raw, 'whatsapp'),
-        instagram: this.value(raw, 'instagram', 'instagramUrl'), facebook: this.value(raw, 'facebook'), email: this.value(raw, 'email'),
-        mapsUrl: this.value(raw, 'mapsUrl', 'googleMapsUrl'), source: this.value(raw, 'source') ?? 'crawl',
-        rating: this.numeric(raw.rating) ?? this.numeric(raw.totalScore),
-        reviewsCount: this.integer(raw.reviewsCount),
-      }, actor);
-      if (result.outcome === 'added') { added += 1; batchLeadIds.add(result.leadId); continue; }
-      if (result.outcome === 'error') { errors += 1; continue; }
-      duplicates += 1;
-      await this.duplicatesModel.create({
-        crawlRunId: run._id.toString(),
-        rawRecord: raw,
-        leadId: result.leadId,
-        leadName: result.matches.find((match) => match.id === result.leadId)?.businessName,
-        matchedOn: result.matchedOn,
-        sameBatch: batchLeadIds.has(result.leadId),
-      });
+    const results: Array<Record<string, unknown>> = [];
+    for (let index = 0; index < input.records.length; index += 1) {
+      const raw = input.records[index];
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        errors += 1;
+        results.push({ row: index, status: 'error', reason: 'Bản ghi phải là một đối tượng' });
+        continue;
+      }
+      try {
+        const row = this.normalizedRecord(raw as Record<string, unknown>);
+        const name = this.value(row, 'businessName');
+        if (!name) {
+          errors += 1;
+          results.push({ row: index, status: 'error', reason: 'Thiếu tên khách hàng' });
+          continue;
+        }
+        const countryCode = this.value(row, 'countryCode');
+        const callingCode = this.value(row, 'callingCode') ?? (typeof row.callingCode === 'number' && Number.isFinite(row.callingCode) ? String(Math.trunc(row.callingCode)) : undefined);
+        const inferredCountry = !countryCode && callingCode ? this.callingCountry(callingCode) : undefined;
+        const result = await this.leads.ingest({
+          businessName: name,
+          customerType: this.value(row, 'customerType', 'type', 'categoryName'), type: this.value(row, 'categoryName'),
+          country: this.value(row, 'country') ?? inferredCountry, market: this.value(row, 'market'), countryCode: countryCode ?? inferredCountry, callingCode,
+          state: this.value(row, 'state') ?? this.addressParts(this.value(row, 'address')).state,
+          city: this.value(row, 'city') ?? this.addressParts(this.value(row, 'address')).city,
+          address: this.value(row, 'address'), street: this.value(row, 'street'),
+          website: this.value(row, 'website', 'domain', 'websiteDomain'), placeId: this.value(row, 'placeId'), phone: this.value(row, 'phone'), whatsapp: this.value(row, 'whatsapp'),
+          instagram: this.value(row, 'instagram', 'instagramUrl'), facebook: this.value(row, 'facebook'), email: this.value(row, 'email'),
+          mapsUrl: this.value(row, 'mapsUrl', 'googleMapsUrl', 'url'), source: this.value(row, 'source') ?? 'crawl',
+          rating: this.numeric(row.rating) ?? this.numeric(row.totalScore), reviewsCount: this.integer(row.reviewsCount) ?? this.integer(row.reviewCount),
+        }, actor);
+        if (result.outcome === 'added') {
+          added += 1; batchLeadIds.add(result.leadId);
+          results.push({ row: index, status: result.suspectedDuplicateOf ? 'suspected_duplicate' : 'added', leadId: result.leadId,
+            ...(result.suspectedDuplicateOf ? { matchedLeadId: result.suspectedDuplicateOf, criteria: ['name', 'city'] } : {}) });
+          continue;
+        }
+        if (result.outcome === 'error') { errors += 1; results.push({ row: index, status: 'error', reason: result.reason }); continue; }
+        duplicates += 1;
+        await this.duplicatesModel.create({ crawlRunId: run._id.toString(), rawRecord: raw, leadId: result.leadId,
+          leadName: result.matches.find((match) => match.id === result.leadId)?.businessName,
+          matchedOn: result.matchedOn, sameBatch: batchLeadIds.has(result.leadId) });
+        results.push({ row: index, status: 'duplicate', matchedLeadId: result.leadId, criteria: result.matchedOn });
+      } catch (error) {
+        errors += 1;
+        results.push({ row: index, status: 'error', reason: error instanceof Error ? error.message : 'Không thể xử lý bản ghi' });
+      }
     }
     run.added = added;
     run.duplicates = duplicates;
     run.errorCount = errors;
     await run.save();
     await this.audit.record({ action: 'crawl.run', actor, targetType: 'crawl_run', targetId: run._id.toString(), metadata: { received: input.records.length, added, duplicates, errors } });
-    return { id: run._id.toString(), received: run.received, added, duplicates, errors };
+    return { id: run._id.toString(), received: run.received, added, duplicates, suspected: results.filter((item) => item.status === 'suspected_duplicate').length, errors, results };
   }
 
   listCrawls(limit = 50, skip = 0) {
@@ -88,7 +110,14 @@ export class SystemRecordService {
     return note;
   }
 
-  enrich(id: string, body: UpdateLeadContactDto, actor: Actor) { return this.leads.enrich(id, body, actor); }
+  enrich(id: string, body: UpdateLeadContactDto, actor: Actor) {
+    if (!Object.keys(body ?? {}).length) throw new BadRequestException('Không có thông tin để cập nhật');
+    return this.leads.enrich(id, body, actor);
+  }
+  enrichByPlace(placeId: string, body: UpdateLeadContactDto, actor: Actor) {
+    if (!Object.keys(body ?? {}).length) throw new BadRequestException('Không có thông tin để cập nhật');
+    return this.leads.enrichByPlaceId(placeId, body, actor);
+  }
 
   async settings() {
     const stored = await this.settingsModel.find().lean().exec();
@@ -126,22 +155,49 @@ export class SystemRecordService {
     return template;
   }
 
-  async listMissing(missing: string | undefined, actor: Actor) {
+  async listMissing(missing: string | undefined, actor: Actor, options: { page?: number; limit?: number; search?: string; status?: string } = {}) {
     const requested = new Set((missing ?? '').split(',').map((part) => part.trim().toLowerCase()).filter(Boolean));
-    if (!requested.size) return this.leads.findAll({}, actor);
+    const page = Math.max(1, Math.floor(options.page ?? 1));
+    const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
+    if (!requested.size) return this.leads.findMissingPage(actor, [], { ...options, page, limit });
     const allowed = new Set(['ig', 'phone', 'whatsapp', 'website', 'email', 'facebook', 'address']);
     if ([...requested].some((key) => !allowed.has(key))) throw new BadRequestException('Trường missing không hợp lệ');
-    const all = await this.leads.findAll({}, actor);
-    return all.filter((lead) => [...requested].some((key) => {
-      if (key === 'ig') return !lead['instagramHandle'] && !lead['instagramUrl'];
-      if (key === 'phone') return !lead['phoneE164'];
-      return !lead[key];
-    }));
+    return this.leads.findMissingPage(actor, [...requested], { ...options, page, limit });
   }
 
   private value(record: Record<string, unknown>, ...keys: string[]) {
     for (const key of keys) if (typeof record[key] === 'string' && (record[key] as string).trim()) return (record[key] as string).trim();
     return undefined;
+  }
+
+  private normalizedRecord(record: Record<string, unknown>) {
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(record)) {
+      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const aliases: Record<string, string> = {
+        title: 'businessName', businessname: 'businessName', name: 'businessName', phone: 'phone', phoneunformatted: 'phone',
+        countrycode: 'countryCode', categoryname: 'categoryName', urlmap: 'mapsUrl', url: 'mapsUrl',
+        googlemapsurl: 'googleMapsUrl', mapsurl: 'mapsUrl', placeid: 'placeId', callingcode: 'callingCode', domain: 'website', websitedomain: 'website',
+        instagram: 'instagram', instagramurl: 'instagramUrl', website: 'website', street: 'street', address: 'address',
+        country: 'country', city: 'city', state: 'state', whatsapp: 'whatsapp', email: 'email', facebook: 'facebook',
+        reviews: 'reviewsCount', reviewcount: 'reviewsCount', reviewscount: 'reviewsCount', rating: 'rating',
+        scrapedat: 'scrapedAt', source: 'source', market: 'market', type: 'type', customertype: 'customerType',
+      };
+      const target = aliases[normalized] ?? key;
+      if (result[target] === undefined) result[target] = value;
+    }
+    return result;
+  }
+
+  private callingCountry(value: string) {
+    const code = value.replace(/^\+/, '').trim();
+    return ({ '1': 'US', '52': 'MX', '44': 'GB', '61': 'AU', '84': 'VN' } as Record<string, string>)[code];
+  }
+
+  private addressParts(value?: string) {
+    const parts = value?.split(',').map((part) => part.trim()).filter(Boolean) ?? [];
+    if (parts.length < 3) return {};
+    return { city: parts.slice(0, -2).join(', '), state: parts.at(-2) };
   }
 
   private numeric(value: unknown) { const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN; return Number.isFinite(number) ? number : undefined; }

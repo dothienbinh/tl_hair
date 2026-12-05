@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthService } from './auth.service';
-import { ALLOW_DURING_PASSWORD_CHANGE, AUTHENTICATED_ONLY, IS_PUBLIC, ROLES_KEY, SCOPES_KEY } from './decorators';
+import { ALLOW_DURING_PASSWORD_CHANGE, AUTHENTICATED_ONLY, IS_PUBLIC, ROLES_KEY, SCOPES_KEY, SCOPES_ANY_KEY } from './decorators';
 import { decideAccess, type Role, type Scope } from './roles';
 
 export function passwordChangeRequiredBody() {
@@ -31,6 +31,7 @@ export class AccessGuard implements CanActivate {
       authenticatedOnly: this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ONLY, [handler, type]),
       roles: this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [handler, type]),
       scopes: this.reflector.getAllAndOverride<Scope[]>(SCOPES_KEY, [handler, type]),
+      scopesAny: this.reflector.getAllAndOverride<Scope[]>(SCOPES_ANY_KEY, [handler, type]),
     });
     if (decision.ok === false) {
       if (decision.status === 401) throw new UnauthorizedException(decision.message);

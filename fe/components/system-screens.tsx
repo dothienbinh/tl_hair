@@ -59,7 +59,7 @@ import {
   kpiCounterText,
   statusLabel,
 } from "../lib/system-ui.mjs";
-import { categoryLabel, countryName, filterStatusHistory, formatDate, formatMoney, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
+import { categoryLabel, countryName, filterStatusHistory, formatDate, formatDateOnly, formatMoney, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
@@ -478,7 +478,7 @@ export function SystemLeads() {
                       href={`/leads/${lead._id}`}
                       scroll={false}
                     >
-                        {lead.businessName}
+                    {lead.businessName} {session?.role === 'admin' && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}
                     </Link>
                     <div className="subtle">
                       {categoryLabel(lead.type || lead.customerType) || "—"}
@@ -506,6 +506,7 @@ export function SystemLeads() {
                   </td>
                   <td>
                     <StatusBadge lead={lead} />
+                    {session?.role === 'admin' && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}
                     {lead.hiddenAsDuplicate && <span className="badge badge--muted">Bản trùng</span>}
                     {lead.doNotContact && (
                       <span className="dnc-badge">Không liên hệ</span>
@@ -739,11 +740,11 @@ export function SystemLeadDetail() {
     <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
       <div className="page-body detail-page">
         {error && <p className="notice">{error}</p>}
-        {lead.hiddenAsDuplicate && <section className="screen-card duplicate-label"><strong>Bản trùng</strong><p>Khách chính: {lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn bản trùng.'))}>Bỏ nhãn bản trùng</button>}</section>}
+        {(lead.hiddenAsDuplicate || lead.suspectedDuplicate) && <section className="screen-card duplicate-label"><strong>{lead.suspectedDuplicate ? 'Nghi trùng' : 'Bản trùng'}</strong><p>{lead.suspectedDuplicate ? `Tiêu chí: ${(lead.suspectedDuplicateCriteria ?? ['name', 'city']).join(', ')}` : `Khách chính: ${lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}`}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn trùng.'))}>Bỏ nhãn trùng</button>}</section>}
         <section className="screen-card detail-header">
           <div>
             <p className="page-eyebrow">HỒ SƠ KHÁCH HÀNG</p>
-            <h1>{lead.businessName}</h1>
+            <h1>{lead.businessName} {admin && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}</h1>
             <p className="muted">
               {categoryLabel(lead.type || lead.customerType) || "Chưa phân loại"} ·{" "}
               {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
@@ -758,7 +759,7 @@ export function SystemLeadDetail() {
               )}
               <Score lead={lead} />
             </div>
-            {lead.lastUpdatedBy && <p className="subtle">Cập nhật lần cuối bởi {lead.lastUpdatedBy.actorLabel || conversationActorLabel(lead.lastUpdatedBy.actorType)} · {dateText(lead.lastUpdatedBy.at)}</p>}
+            {lead.lastUpdatedBy && <p className="lead-last-updated">Cập nhật lần cuối bởi {lead.lastUpdatedBy.actorLabel || conversationActorLabel(lead.lastUpdatedBy.actorType)} · {dateText(lead.lastUpdatedBy.at)}</p>}
           </div>
           {lead.holdBy ? (
             <span className="hold-pill">
@@ -876,13 +877,14 @@ export function SystemLeadDetail() {
                       : "Khác"}
                 </span>
                 <div>
+                  <div className="history-row-title">
                   <strong>
                     {m.direction === "inbound" || m.direction === "reply"
                       ? "Khách đã trả lời"
                       : "Đã liên hệ"}
                   </strong>
                   {(m.direction === "outbound" || m.direction === "sent") && (
-                    <span className="subtle">
+                    <span className="reply-state-pill">
                       {messages.some(
                         (reply) =>
                           (reply.direction === "inbound" ||
@@ -893,6 +895,7 @@ export function SystemLeadDetail() {
                         : "Chưa trả lời"}
                     </span>
                   )}
+                  </div>
                   <p>{m.body || m.summary || "—"}</p>
                   <small>
                     {dateText(m.occurredAt)} · {conversationActorLabel(m.actorType, m.actorLabel)}
@@ -1000,7 +1003,7 @@ export function SystemLeadDetail() {
           ) : null}
         </div>
       </div>
-      {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
+      {lostDialogOpen && <LostReasonDialog noOutbound={!messages.some((message) => ['outbound', 'sent'].includes(message.direction))} onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
     </AppShell>
   );
 }
@@ -1531,12 +1534,13 @@ export function SystemAssets() {
                 </div>
                 <strong>{a.originalName}</strong>
                 {tab === "social" && a.posted && (
-                  <div className="archive-media-statuses" aria-label="Trạng thái đăng">
-                    <span className="status-pill status-won">
-                      Đã đăng · {displayActorLabel(a.postedByLabel)} · {dateText(a.postedAt)}
-                    </span>
-                    {a.allowRepost && <span className="status-pill status-won archive-media-count">{a.postCount ?? 0} lần</span>}
-                  </div>
+                  <>
+                    <div className="archive-media-statuses" aria-label="Trạng thái đăng">
+                      <span className="status-pill status-won">Đã đăng</span>
+                      {a.allowRepost && <span className="status-pill status-won archive-media-count">{a.postCount ?? 0} lần</span>}
+                    </div>
+                    <p className="archive-media-meta">{displayActorLabel(a.postedByLabel)} · {dateText(a.postedAt)}</p>
+                  </>
                 )}
                 {tab === "social" && (!a.posted || (a.allowRepost && !a.postedByUserIds?.includes(session?.id ?? ""))) && (session?.role === "sales_lead" || admin) ? (
                   <button
@@ -1624,38 +1628,35 @@ export function SystemReports() {
         </div>
         {!report && !loaded && <div className="screen-grid cols-2"><DetailSkeleton /><DetailSkeleton /></div>}
         {report && (
-          <div className="screen-grid cols-2">
+          <>
+          <div className="report-stat-grid">
+            <Stat label="Lượt crawl" value={report.crawl.runs} />
+            <Stat label="Khách đã nhận" value={report.crawl.received} />
+            <Stat label="Tin đã gửi" value={report.messagesSent} />
+            <Stat label="Tỷ lệ phản hồi" value={report.replyRate === null ? "—" : `${Math.round(report.replyRate * 100)}%`} />
+          </div>
+          <div className="screen-grid cols-2 reports-grid">
             <section className="screen-card">
               <h2>Nguồn khách</h2>
-              <Stat label="Lượt crawl" value={report.crawl.runs} />
-              <Stat label="Đã nhận" value={report.crawl.received} />
-              <Stat label="Thêm mới" value={report.crawl.added} />
-              <Stat label="Trùng bỏ qua" value={report.crawl.duplicates} />
-              <Stat label="Lỗi dữ liệu" value={report.crawl.errors} />
-              <Stat label="Tỷ lệ trùng" value={report.crawl.received ? `${Math.round(report.crawl.duplicates / report.crawl.received * 100)}%` : "—"} />
-              <Stat label="Thiếu liên hệ" value={report.contactQuality.missing} />
-              <Stat label="SĐT cần kiểm tra" value={report.contactQuality.phoneNeedsReview} />
+              <p className="history-line">Thêm mới · {report.crawl.added}</p>
+              <p className="history-line">Trùng bỏ qua · {report.crawl.duplicates}</p>
+              <p className="history-line">Lỗi dữ liệu · {report.crawl.errors}</p>
+              <p className="history-line">Tỷ lệ trùng · {report.crawl.received ? `${Math.round(report.crawl.duplicates / report.crawl.received * 100)}%` : "—"}</p>
+              <p className="history-line">Thiếu liên hệ · {report.contactQuality.missing}</p>
+              <p className="history-line">SĐT cần kiểm tra · {report.contactQuality.phoneNeedsReview}</p>
               <h3>Khách mới theo nguồn và thị trường</h3>
-              {report.leadsByDay.map((row) => <p className="history-line" key={`${row.date}-${row.source}-${row.country}`}>{row.date} · {sourceLabel(row.source)} · {countryName(row.country)} · {row.count}</p>)}
+              {report.leadsByDay.map((row) => <p className="history-line" key={`${row.date}-${row.source}-${row.country}`}>{formatDateOnly(row.date)} · {sourceLabel(row.source)} · {countryName(row.country)} · {row.count}</p>)}
               <h3>Phân bố điểm tiềm năng</h3>
               {report.contactQuality.scoreBands.map((row) => <p className="history-line" key={row.band}>{row.band} · {row.count}</p>)}
             </section>
+            <div className="reports-right-column">
             <section className="screen-card">
               <h2>Hiệu quả tiếp cận</h2>
-              <Stat label="Tin đã gửi" value={report.messagesSent} />
-              <Stat label="Đã phản hồi" value={report.replies} />
-              <Stat
-                label="Tỷ lệ phản hồi"
-                value={
-                  report.replyRate === null
-                    ? "—"
-                    : `${Math.round(report.replyRate * 100)}%`
-                }
-              />
-              <Stat label="Không liên hệ" value={report.doNotContact} />
+              <p className="history-line">Đã phản hồi · {report.replies}</p>
+              <p className="history-line">Không liên hệ · {report.doNotContact}</p>
               {STATUSES.map((status) => <p className="history-line" key={status}>{statusLabel(status)} · {report.statusCounts.find((r) => r.status === status)?.count ?? 0}</p>)}
               {report.revenue.map((row) => <p className="history-line" key={row.currency}>Giá trị đơn hàng · {formatMoney(row.total, row.currency)} · {row.orders} đơn</p>)}
-              <Stat label="Thành công" value={report.statusCounts.find((r) => r.status === "won")?.count ?? 0} />
+              <p className="history-line">Thành công · {report.statusCounts.find((r) => r.status === "won")?.count ?? 0}</p>
               <h3>Đã liên hệ theo kênh</h3>
               {report.contactChannels.map((row) => <p className="history-line" key={row.channel}>{row.channel === "instagram" ? "Instagram" : row.channel === "whatsapp" ? "WhatsApp" : row.channel} · {row.count}</p>)}
               <h3>Lý do Không thành</h3>
@@ -1667,10 +1668,12 @@ export function SystemReports() {
             </section>
             <section className="screen-card">
               <h2>Media</h2>
-              <Stat label="Đã đăng" value={report.mediaPosted} />
+              <p className="history-line">Đã đăng · {report.mediaPosted}</p>
               {report.mediaLibraries.map((row) => <p className="history-line" key={row.library}>{row.library === "social" ? "Đăng mạng xã hội" : "Gửi khách"} · Tổng {row.total} · Đã đăng {row.posted} · Chưa đăng {row.unposted}</p>)}
             </section>
+            </div>
           </div>
+          </>
         )}
       </div>
     </AppShell>

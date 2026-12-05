@@ -35,6 +35,12 @@ export type Lead = {
   holdByLabel?: string;
   holdUntil?: string;
   contactedChannels?: string[];
+  firstContactAt?: string;
+  lastContactedAt?: string;
+  suspectedDuplicate?: boolean;
+  suspectedDuplicateOf?: string;
+  suspectedDuplicateCriteria?: string[];
+  droppedBeforeMessage?: { actor: string; at: string };
   duplicateMatches?: Array<{
     id: string;
     businessName: string;
@@ -852,6 +858,8 @@ export type Report = {
   templatePerformance: { id: string; name: string; channel: string; used: number; replies: number; replyRate: number | null }[];
   doNotContact: number;
   mediaLibraries: { library: string; total: number; posted: number; unposted: number }[];
+  bySales?: { id: string; name: string; droppedBeforeMessage: number }[];
+  droppedBeforeMessage?: number;
 };
 
 export function getReport(range?: { from?: string; to?: string }) {

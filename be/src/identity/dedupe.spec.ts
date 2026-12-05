@@ -46,6 +46,8 @@ describe('shared dedupe identity', () => {
     const us = inspectIdentity({ phone: '(559) 431-7394', country: 'United States' });
     expect(us.phoneE164).toBe('+15594317394');
     expect(us.phoneNeedsReview).toBe(false);
+    expect(inspectIdentity({ phone: "(212) 555-0175'", callingCode: '1' }).phoneE164).toBe('+12125550175');
+    expect(inspectIdentity({ phone: "55 1234 5671'", callingCode: '52' }).phoneE164).toBe('+525512345671');
   });
 
   it('does not dedupe a shared host, and turns a profile URL into a handle or page', () => {

@@ -2,23 +2,20 @@ import { IsIn, IsISO8601, IsOptional, IsString, MaxLength } from 'class-validato
 import { LEAD_STATUSES } from '../../common/constants';
 
 export class UpdateLeadStatusDto {
-  @IsIn(LEAD_STATUSES)
+  @IsIn(LEAD_STATUSES, { message: 'Trạng thái khách hàng không hợp lệ' })
   status: (typeof LEAD_STATUSES)[number];
 
   @IsOptional()
-  @IsISO8601()
-
-  @IsOptional()
-  @IsString()
+  @IsString({ message: 'Ghi chú phải là văn bản' })
   note?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(100)
+  @IsString({ message: 'Lý do Không thành phải là văn bản' })
+  @MaxLength(100, { message: 'Lý do Không thành tối đa 100 ký tự' })
   lostReason?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(500)
+  @IsString({ message: 'Ghi chú lý do phải là văn bản' })
+  @MaxLength(500, { message: 'Ghi chú lý do tối đa 500 ký tự' })
   lostReasonNote?: string;
 }

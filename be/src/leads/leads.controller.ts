@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query }
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CurrentActor } from '../auth/current-actor.decorator';
-import { RequiresAutomation, Roles, Scopes } from '../auth/decorators';
+import { RequiresAutomation, Roles, Scopes, ScopesAny } from '../auth/decorators';
 import type { Actor } from '../auth/roles';
 import { CheckLeadQueryDto } from './dto/check-lead-query.dto';
 import { CreateLeadDto } from './dto/create-lead.dto';
@@ -260,7 +260,24 @@ export class SalesApiController {
   myTasks(@CurrentActor() actor: Actor) { return this.leads.myTasks(actor); }
 
   @Get('templates')
-  templates() { return this.leads.listTemplates(); }
+  templates() { return this.leads.listTemplates().then((rows) => rows.map((row) => ({ id: String(row._id), name: row.name, channel: row.channel, body: row.body }))); }
+
+  @Get('leads/:id')
+  @Roles('admin', 'sales_lead', 'lead_finder')
+  @Scopes()
+  @ScopesAny('outreach:write', 'leads:enrich')
+  detail(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.salesView(id, actor); }
+
+  @Get('leads/:id/conversations')
+  @Roles('admin', 'sales_lead')
+  @Scopes('outreach:write')
+  conversationsList(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.salesConversations(id, actor); }
+
+  @Post('leads/:id/orders')
+  orders(@Param('id') id: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) { return this.leads.addCommercial(id, 'order', body, actor); }
+
+  @Patch('leads/:id/do-not-contact')
+  doNotContact(@Param('id') id: string, @Body() body: DoNotContactDto, @CurrentActor() actor: Actor) { return this.leads.setDoNotContact(id, body, actor); }
 
   @Post('leads/:id/claim')
   claim(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.claimLead(id, actor); }

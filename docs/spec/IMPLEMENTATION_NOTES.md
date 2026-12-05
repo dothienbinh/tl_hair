@@ -111,3 +111,37 @@ Decision: Admin claims are not quota- or queue-limited, but a lead held by anoth
 - Khu lưu trữ: giảm khoảng đệm ảnh, giữ pill đăng gọn; API ghi tên người đăng từ user record khi có, giao diện dùng phần trước `@` làm fallback cho nhãn email. Cài đặt dùng nhãn vai trò Kinh doanh nhất quán.
 - Component mapping sau rà soát route: `/leads/[id]` render `SystemLeadDetail` từ `fe/components/system-screens.tsx`; toàn bộ sửa đổi lead detail của SE-fix-1 phải nằm tại đây. `fe/components/lead-detail.tsx` hiện không được route nào import và được giữ nguyên. `/leads`, `/`, `/reports`, `/assets`, `/settings` lần lượt render `SystemLeads`, `SystemDashboard`, `SystemReports`, `SystemAssets`, `SystemSettings` cũng từ `system-screens.tsx`; phần cài đặt users dùng `SystemSettings` tab Người dùng & vai trò. `fe/components/reports-view.tsx` cũng không được route nào import; empty states báo cáo đã được thêm vào `SystemReports`. `/admin` vẫn render `AdminPanel`. Các thay đổi SE-fix-1 ở các trang này được xác nhận trên component route đang dùng.
 - Kiểm tra: backend `npm run build && npm test -- --runInBand` (31 suites, 147 tests); frontend `npm run build && npm test` (14 tests); `cd fe && npm run test:sidebar` (3 Playwright tests: sidebar bền vững, vùng cuộn danh sách cố định, và lead detail live). Screenshot sau sửa lưu tại `/home/dothienbinh/tlhair-codex-logs/se-fix-1-shots/`.
+# SE-11 — API bot theo đặc tả v1.3 (06/12/2026)
+
+Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authorization: Bearer <key>`.
+
+| Bot | Method / path | Scope | Request | Response |
+|---|---|---|---|---|
+| Tìm khách | `POST /api/crawl-runs` | `crawl:write` | `{records: object[], criteria?, rawFile?}`; nhận header Sheet gốc hoặc camelCase | `{id, received, added, duplicates, suspected, errors, results:[{row,status,leadId?,matchedLeadId?,criteria?,reason?}]}`; trạng thái từng dòng: `added`, `duplicate`, `suspected_duplicate`, `error` |
+| Tìm khách | `GET /api/leads?missing=ig,phone&page=1&limit=50&search=...&status=new` | `leads:enrich` | Query phân trang; limit tối đa 100 | `{items, total, page, limit}`; thông tin lead gồm `placeId`, city, country, website và trường hiện có |
+| Tìm khách | `GET /api/leads/{id}` | `leads:enrich` hoặc `outreach:write` | — | Chi tiết lead; scope tìm khách được đọc, không có quyền đọc hội thoại |
+| Tìm khách | `PATCH /api/leads/{id}/contacts` | `leads:enrich` | Một hoặc nhiều trường liên hệ | Lead đã cập nhật, `conflicts:[{field,existing,incoming}]`, `warnings` |
+| Tìm khách | `PATCH /api/leads/by-place/{placeId}/contacts` | `leads:enrich` | Như endpoint enrich theo id | Như endpoint enrich theo id |
+| Grok Bot | `GET /api/stats?from=YYYY-MM-DD&to=YYYY-MM-DD` | `stats:read` | Ngày theo `Asia/Ho_Chi_Minh`; mặc định hôm nay | Báo cáo tổng hợp gồm funnel snapshot 6 trạng thái, `funnelInRange`, tin theo kênh, reply rate, lost reasons, doanh thu, leads/imports/crawl theo ngày, phân bố điểm, quota và `bySales`; không trả dữ liệu liên hệ hoặc tên khách |
+| Grok Bot | `GET /api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` | `stats:read` | Như `/api/stats` | Cùng payload `/api/stats` |
+| Sales | `GET /api/queue` | `outreach:write` | `limit?` | `{leads, quota, remaining, limit, used}`; lead có `rating`, `reviewsCount` |
+| Sales | `GET /api/my-tasks` | `outreach:write` | — | `{awaitingReply: Lead[]}` |
+| Sales | `POST /api/leads/{id}/claim`, `POST /api/leads/{id}/release` | `outreach:write` | — | Lead đã nhận hoặc thả; claim ngoài queue trả 409 |
+| Sales | `GET /api/leads/{id}` | `outreach:write` | — | Chi tiết lead nếu thuộc sở hữu/đang giữ hoặc còn trong queue; trường hợp khác trả 403 |
+| Sales | `GET /api/leads/{id}/conversations` | `outreach:write` | — | Hội thoại với cùng điều kiện quyền như chi tiết lead |
+| Sales | `POST /api/leads/{id}/conversations` | `outreach:write` | `{direction,channel,content,template_id?}` | Tin nhắn, lead và trạng thái tính KPI |
+| Sales | `PATCH /api/leads/{id}/status` | `outreach:write` | `{status,lostReason?,lostReasonNote?}` | Lead đã chuyển trạng thái; trước tin gửi chỉ nhận lý do `Sai đối tượng` hoặc `Khác` kèm ghi chú |
+| Sales | `POST /api/leads/{id}/orders` | `outreach:write` | `{currency,lines:[{product,quantity,unitPrice}],note?}` | Đơn hàng đã ghi; cần ghi đơn trước khi chuyển `won` |
+| Sales | `PATCH /api/leads/{id}/do-not-contact` | `outreach:write` | `{doNotContact:true,reason}`; chỉ Admin được gửi `false` | Lead có cờ Không liên hệ; trước outbound sẽ giải phóng lượt giữ và ghi `droppedBeforeMessage` |
+| Sales | `GET /api/system-notes`, `GET /api/templates` | `notes:read`, `outreach:write` | — | Ghi chú đang hoạt động; mẫu hoạt động `{id,name,channel,body}` |
+| Sales | `GET /api/assets`, `PATCH /api/assets/posted` | `media:write` | Bộ lọc ngày; hoặc `{folder,filename,posted,postUrl?,postedAt?,channel?}` | Danh sách media; hoặc kết quả đánh dấu đã đăng. Alias giữ nguyên `/assets` |
+
+**Báo cáo:** `funnel` là snapshot trạng thái hiện tại của toàn bộ lead; `funnelInRange` đếm sự kiện trạng thái phát sinh trong khoảng ngày được yêu cầu. `bySales` chỉ mang id và tên hiển thị nhân sự/khóa sales cùng số liệu tổng hợp. “Bỏ trước khi nhắn” được lưu theo actor và thời điểm, không bao gồm hội thoại hay định danh khách.
+
+### Product designer v8
+
+- Báo cáo định dạng ngày nguồn bằng helper dùng chung thành `dd/mm/yyyy`; chuỗi ngày thuần `YYYY-MM-DD` được giữ đúng ngày lịch, không bị lệch theo múi giờ. Bốn chỉ số tổng hợp nằm trên một hàng gọn, chuyển thành lưới 2×2 ở màn hình hẹp; phần nguồn khách và cột hiệu quả/media được kéo giãn cân bằng.
+- Khu lưu trữ giảm đệm dọc trong thẻ ảnh. Nhãn đăng chỉ còn pill “Đã đăng”; người đăng và thời gian nằm dưới ở cỡ 13px, màu `#5B6475`, cho phép xuống dòng. Số lượt đăng lại vẫn là pill riêng khi bật `allowRepost`.
+- Nhật ký trao đổi tách “Khách đã trả lời”/“Chưa trả lời” thành pill có khoảng cách riêng với tiêu đề mục.
+- Dòng cập nhật gần nhất và nhãn kênh trong chi tiết khách dùng chữ 13px màu `#5B6475`.
+- Frontend unit test kiểm tra `2026-11-07` hiển thị thành `07/11/2026`.

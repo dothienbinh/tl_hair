@@ -16,6 +16,8 @@ export type Report = {
   templatePerformance: { id: string; name: string; channel: string; used: number; replies: number; replyRate: number | null }[];
   doNotContact: number;
   mediaLibraries: { library: string; total: number; posted: number; unposted: number }[];
+  bySales?: { id: string; name: string; droppedBeforeMessage: number }[];
+  droppedBeforeMessage?: number;
 };
 
 export type ReportFacts = {

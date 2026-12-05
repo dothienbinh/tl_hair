@@ -89,6 +89,18 @@ export class Lead {
   @Prop()
   duplicateOf?: string;
 
+  @Prop({ default: false, index: true })
+  suspectedDuplicate?: boolean;
+
+  @Prop()
+  suspectedDuplicateOf?: string;
+
+  @Prop({ type: [String], default: [] })
+  suspectedDuplicateCriteria?: string[];
+
+  @Prop({ type: Object })
+  droppedBeforeMessage?: { actor: string; actorLabel?: string; at: Date };
+
   @Prop({ type: [String] })
   categories?: string[];
 

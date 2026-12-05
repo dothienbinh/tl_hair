@@ -133,3 +133,16 @@ export class AssetsController {
     return this.assets.deleteAsset(folder, filename, actor);
   }
 }
+
+@Controller('api/assets')
+@Roles('admin', 'sales_lead')
+@Scopes('media:write')
+export class AssetsApiAliasController {
+  constructor(private readonly assets: AssetsService) {}
+  @Get()
+  list(@Query('year') year?: string, @Query('month') month?: string, @Query('day') day?: string) { return this.assets.list({ year, month, day }); }
+  @Patch('posted')
+  markPosted(@Body() body: MarkPostedDto, @CurrentActor() actor: Actor) {
+    return this.assets.markPosted(body.folder, body.filename, body.posted, actor, { postUrl: body.postUrl, postedAt: body.postedAt, channel: body.channel });
+  }
+}

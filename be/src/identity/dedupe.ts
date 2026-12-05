@@ -58,10 +58,10 @@ export type MatchableLead = {
   placeId?: string | null;
 };
 
-const INSTAGRAM_ERROR = 'Instagram value must be a handle or a profile URL, without @.';
-const WEBSITE_ERROR = 'Website must include a domain name.';
-const EMAIL_ERROR = 'Email address is not valid.';
-const PLACE_ERROR = 'placeId must be a Google place id (letters, numbers, _ or -).';
+const INSTAGRAM_ERROR = 'Instagram cần là tên tài khoản hoặc đường dẫn trang cá nhân hợp lệ.';
+const WEBSITE_ERROR = 'Website cần có tên miền hợp lệ.';
+const EMAIL_ERROR = 'Email không hợp lệ.';
+const PLACE_ERROR = 'Mã Google Maps không hợp lệ.';
 
 export function normalizePlaceId(value?: string | null): string | undefined {
   if (!value) return undefined;
@@ -78,10 +78,14 @@ export function placeIdFromMapsUrl(value?: string | null): string | undefined {
   if (!trimmed) return undefined;
   try {
     const url = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`);
-    return normalizePlaceId(url.searchParams.get('query_place_id') ?? url.searchParams.get('place_id'));
+    const queryId = url.searchParams.get('query_place_id') ?? url.searchParams.get('place_id');
+    if (queryId) return normalizePlaceId(queryId);
   } catch {
-    return undefined;
+    // Apify may provide a Maps URL fragment that is not accepted by URL.
   }
+  const raw = decodeURIComponent(trimmed);
+  const match = raw.match(/(?:place_id:|!1s)([A-Za-z0-9_-]{5,})/i) ?? raw.match(/\b(ChIJ[A-Za-z0-9_-]{10,})\b/);
+  return normalizePlaceId(match?.[1]);
 }
 
 /**

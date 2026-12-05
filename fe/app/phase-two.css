@@ -84,6 +84,20 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .archive-media-grid .archive-media-statuses{display:flex;align-items:center;justify-self:start;align-self:start;flex-wrap:nowrap;gap:5px;min-width:0;max-width:100%}
 .archive-media-grid .archive-media-statuses .status-pill{display:inline-flex;align-items:center;flex:0 1 auto;width:max-content;min-width:0;max-width:100%;height:22px;min-height:22px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .archive-media-grid .archive-media-statuses .archive-media-count{flex:none}
+.archive-media-grid .media-card{gap:4px;padding:6px}
+.archive-media-grid .archive-media-statuses .status-pill:first-child{flex:none;padding:0 8px}
+.archive-media-grid .archive-media-meta{margin:0;color:#5B6475;font-size:13px;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
+.report-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.report-stat-grid .screen-stat{padding:12px 16px}
+.report-stat-grid .screen-stat strong{margin:6px 0 0;font-size:24px}
+.reports-grid{align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.reports-grid>.screen-card{height:100%}
+.reports-right-column{display:grid;align-content:start;gap:16px;min-width:0}
+.history-row-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.reply-state-pill{display:inline-flex;align-items:center;min-height:22px;padding:2px 9px;border-radius:999px;background:#EEF0F4;color:#5B6475;font-size:12px;font-weight:600;line-height:1.2}
+.lead-last-updated{margin:8px 0 0;color:#5B6475;font-size:13px}
+.channel-chip{color:#5B6475;font-size:13px}
+@media(max-width:720px){.report-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.report-stat-grid .screen-stat{padding:10px 12px}.report-stat-grid .screen-stat strong{font-size:21px}}
 
 /* Shared fixed-height list layout: page chrome stays in place while rows scroll. */
 .main:has(.list-page){display:flex;flex-direction:column;overflow:hidden}

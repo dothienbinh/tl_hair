@@ -68,6 +68,7 @@ export type AccessRequirement = {
   authenticatedOnly?: boolean;
   roles?: Role[];
   scopes?: Scope[];
+  scopesAny?: Scope[];
 };
 
 export type AccessDecision =
@@ -86,22 +87,24 @@ export function scopesAllowedForRole(role: Role, scopes: readonly Scope[]): Scop
  */
 export function decideAccess(actor: Actor | null, requirement: AccessRequirement): AccessDecision {
   if (requirement.isPublic) return { ok: true };
-  if (!actor) return { ok: false, status: 401, message: 'Authentication required' };
+  if (!actor) return { ok: false, status: 401, message: 'Yêu cầu xác thực' };
   if (requirement.authenticatedOnly) return { ok: true };
 
   const roles = requirement.roles ?? [];
   if (roles.length === 0) {
-    return { ok: false, status: 403, message: 'This route is not granted to any role' };
+    return { ok: false, status: 403, message: 'Thao tác này chưa được cấp cho vai trò nào' };
   }
   if (actor.role !== 'admin' && !roles.includes(actor.role)) {
-    return { ok: false, status: 403, message: 'Role is not allowed to perform this action' };
+    return { ok: false, status: 403, message: 'Vai trò không được phép thực hiện thao tác này' };
   }
   if (actor.kind === 'bot') {
     const scopes = requirement.scopes ?? [];
     const grants = new Set(actor.scopes);
     if (grants.has('media:write')) { grants.add('media:read'); grants.add('media:upload'); grants.add('media:mark_posted'); }
-    if (scopes.length === 0 || scopes.some((scope) => !grants.has(scope))) {
-      return { ok: false, status: 403, message: 'API key is missing the required scope' };
+    const anyScopes = requirement.scopesAny ?? [];
+    if (scopes.length === 0 && anyScopes.length === 0 || scopes.some((scope) => !grants.has(scope))
+      || anyScopes.length > 0 && !anyScopes.some((scope) => grants.has(scope))) {
+      return { ok: false, status: 403, message: 'Khóa API thiếu quyền cần thiết' };
     }
   }
   return { ok: true };

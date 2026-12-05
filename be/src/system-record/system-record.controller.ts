@@ -9,8 +9,8 @@ import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
 import { SystemRecordService } from './system-record.service';
 
 class CrawlInputDto {
-  @IsOptional() @IsArray() records?: Record<string, unknown>[];
-  @IsOptional() @IsObject() criteria?: Record<string, unknown>;
+  @IsOptional() @IsArray({ message: 'records phải là một danh sách' }) records?: Record<string, unknown>[];
+  @IsOptional() @IsObject({ message: 'criteria phải là một đối tượng' }) criteria?: Record<string, unknown>;
   @IsOptional() rawFile?: unknown;
 }
 
@@ -42,7 +42,7 @@ export class SystemRecordController {
 
   @Post('crawl-runs')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 14 * 1024 * 1024 } }))
-  @Roles('admin', 'lead_finder')
+  @Roles('admin', 'lead_finder', 'sales_lead')
   @Scopes('crawl:write')
   createCrawl(
     @Body() body: CrawlInputDto,
@@ -88,7 +88,7 @@ export class SystemRecordController {
   duplicates(@Param('id') id: string) { return this.records.duplicates(id); }
 
   @Get('system-notes')
-  @Roles('admin', 'lead_finder')
+  @Roles('admin', 'lead_finder', 'sales_lead')
   @Scopes('notes:read')
   notes() { return this.records.listNotes(); }
 
@@ -100,8 +100,10 @@ export class SystemRecordController {
   @Get('leads')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:enrich')
-  missingLeads(@Query('missing') missing: string | undefined, @CurrentActor() actor: Actor) {
-    return this.records.listMissing(missing, actor);
+  missingLeads(@Query('missing') missing: string | undefined, @Query('page') page: string | undefined,
+    @Query('limit') limit: string | undefined, @Query('search') search: string | undefined,
+    @Query('status') status: string | undefined, @CurrentActor() actor: Actor) {
+    return this.records.listMissing(missing, actor, { page: Number(page) || 1, limit: Number(limit) || 50, search, status });
   }
 
   @Patch('leads/:id/contacts')
@@ -110,6 +112,13 @@ export class SystemRecordController {
   enrich(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
     if (actor.role !== 'admin' && actor.kind !== 'bot') throw new ForbiddenException('Chỉ Admin hoặc bot có scope leads:enrich được bổ sung liên hệ');
     return this.records.enrich(id, body, actor);
+  }
+
+  @Patch('leads/by-place/:placeId/contacts')
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:enrich')
+  enrichByPlace(@Param('placeId') placeId: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.records.enrichByPlace(placeId, body, actor);
   }
 
   @Get('settings')

@@ -141,7 +141,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
           <Link className="btn btn--secondary" href={`/leads/${encodeURIComponent(id)}?compose=1`}><PenLine size={16} />Ghi lại trao đổi</Link>
         </div>
       </aside>
-      {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
+      {lostDialogOpen && <LostReasonDialog noOutbound={!events.some((event) => event.kind === 'message' && ['outbound', 'sent'].includes(event.message?.direction ?? ''))} onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
     </>
   );
 }

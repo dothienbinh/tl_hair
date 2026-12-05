@@ -236,7 +236,7 @@ export function LeadsBoard() {
                           <td onClick={(event) => event.stopPropagation()}>
                             {canUpdate && <input className="checkbox" type="checkbox" aria-label={`Chọn ${lead.businessName}`} checked={selected.includes(lead._id)} onChange={() => setSelected((current) => current.includes(lead._id) ? current.filter((item) => item !== lead._id) : [...current, lead._id])} />}
                           </td>
-                          <td className="cell-name"><b>{lead.businessName}</b><span>{place || '—'}</span></td>
+                          <td className="cell-name"><b>{lead.businessName} {isAdmin && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}</b><span>{place || '—'}</span></td>
                           <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span></td>
                           <td><SourceText source={lead.source} /></td>
                           <td><span>{lead.phone || lead.whatsapp || '—'}</span>{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
@@ -250,7 +250,7 @@ export function LeadsBoard() {
             {filtered.length > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} onPageSizeChange={pagination.setPageSize} />}
           </section>
         )}
-        {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={(reason, note) => applyStatusConfirmed('lost', reason, note)} />}
+        {lostDialogOpen && <LostReasonDialog noOutbound={selected.length > 0 && selected.every((id) => { const lead = leads.find((row) => row._id === id); return Boolean(lead && !lead.firstContactAt && !lead.lastContactedAt && !lead.contactedChannels?.length); })} onClose={() => setLostDialogOpen(false)} onConfirm={(reason, note) => applyStatusConfirmed('lost', reason, note)} />}
       </div>
       {openId && <LeadDrawer id={openId} onClose={() => setOpenId(null)} onUpdated={(lead) => setLeads((current) => current.map((item) => item._id === lead._id ? lead : item))} />}
       {creating && (

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const routes = [
   { label: 'Tổng quan', url: '/' },
@@ -111,7 +113,7 @@ test('leads list scrolls inside its fixed region without scrolling the document'
 });
 
 test('live lead detail shows message actions and score history, and saves SE-fix-1 screenshots', async ({ page }) => {
-  const shotDir = '/home/dothienbinh/tlhair-codex-logs/se-fix-1-shots';
+  const shotDir = path.join(os.tmpdir(), 'tlhair-codex-logs', 'se-fix-1-shots');
   fs.mkdirSync(shotDir, { recursive: true });
   await loginAsAdmin(page);
 

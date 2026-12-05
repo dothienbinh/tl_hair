@@ -39,7 +39,8 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 3. Làm sạch từng bản ghi: trim, chuẩn hóa SĐT về dạng E.164, IG về username thường (bỏ @, bỏ URL), domain về dạng gốc (bỏ http, www, đường dẫn), tên viết thường bỏ dấu cách thừa để so sánh.
 4. Kiểm tra trùng (mục 4) với lead đã có **và** với các bản ghi trước đó trong cùng lô.
 5. Không trùng: tạo Lead trạng thái Mới, tính điểm tiềm năng. Trùng: **bỏ qua, không gộp**, ghi CrawlDuplicate kèm tiêu chí khớp.
-6. Trả về: số nhận, thêm mới, trùng bỏ qua, lỗi.
+6. Trả về: số nhận, thêm mới, trùng bỏ qua, lỗi, **kèm kết quả từng dòng** (thêm mới → id lead; trùng → id lead bị trùng + tiêu chí khớp; lỗi → lý do) (bổ sung 06/12/2026 sau test).
+7. Đọc dữ liệu thô linh hoạt (06/12/2026): nhận cả tên cột gốc khi xuất từ Apify/Sheet (Title, Phone, Country Code, url...) lẫn camelCase; tự tách `placeId` từ link Google Maps nếu không có trường placeId; dùng `callingCode` để suy mã quốc gia khi thiếu countryCode. Bản ghi rác (null, số, chuỗi) tính là lỗi, không làm hỏng cả lô.
 - Tiêu chí tìm kiếm và lịch chạy: **chưa chốt**, để trống/tự do.
 
 **Màn Lịch sử crawl**: mỗi lần chạy hiển thị thẻ Nhận / Thêm mới / Trùng bỏ qua; nút "Tải raw" và "Xem khách trùng" (bảng: tên khách, lead bị trùng, tiêu chí khớp).
@@ -53,6 +54,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 
 ## 4. Luồng 2 — Quy tắc trùng
 - Tiêu chí: tên, SĐT, IG, placeId, domain (bật/tắt được trong Cài đặt).
+- **Bổ sung 06/12/2026:** bản ghi chỉ có tên (không có SĐT hợp lệ, IG, placeId, domain) thì so theo **tên + thành phố** (đều đã chuẩn hóa); khớp cả hai ⇒ **vẫn thêm lead nhưng gắn nhãn "Nghi trùng"** để Admin xem (không tự bỏ qua). Không áp quy tắc này khi bản ghi có SĐT/IG/placeId/domain, để không gộp nhầm các chi nhánh cùng tên.
 - Chỉ xét các tiêu chí **cả hai bản ghi đều có dữ liệu** (gọi là N).
 - Trùng khi số tiêu chí khớp **> N/2** và **≥ 2** (ngưỡng chỉnh được trong Cài đặt).
 - Ví dụ: hai bản ghi cùng có tên, SĐT, IG; khớp tên + SĐT ⇒ 2/3 > 1.5 ⇒ trùng. Chỉ có tên + domain, khớp cả hai ⇒ 2/2 ⇒ trùng. Chỉ khớp tên ⇒ không trùng.
@@ -62,7 +64,9 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 
 ## 5. Luồng 3 — Bổ sung liên hệ
 - Bot gọi `PATCH /api/leads/{id}/contacts` với IG/SĐT tìm được (từ website khách...).
-- Trường đang trống ⇒ ghi thẳng vào lead. Trường đã có và khác giá trị ⇒ **giữ giá trị cũ**, lưu giá trị mới vào LeadContact (liên hệ phụ).
+- Trường đang trống ⇒ ghi thẳng vào lead. Trường đã có và khác giá trị ⇒ **giữ giá trị cũ**, lưu giá trị mới vào LeadContact (liên hệ phụ) và **trả về `conflicts`** (trường, giá trị cũ, giá trị mới) cho bot (06/12/2026).
+- Link gửi vào bất kỳ ô nào đều phân loại theo nội dung (mục 6.6): link Facebook gửi vào ô instagram được ghi vào Facebook, không trả 400. SĐT/WhatsApp không hợp lệ ⇒ lưu và gắn nhãn "SĐT cần kiểm tra".
+- Id sai định dạng ⇒ 400, không tồn tại ⇒ 404 (không được 500).
 - Sau khi ghi: chuẩn hóa SĐT (mục 3.1), chạy lại kiểm tra trùng (mục 4) và cập nhật LeadDuplicateLink, **tự tính lại điểm tiềm năng ngay** để hàng đợi của bot sales xếp lại.
 - Bot tìm kiếm khách hàng chủ động lấy lead thiếu thông tin (`GET /api/leads?missing=...`), ưu tiên lead Mới, tìm trên web (website, IG, Google Maps...) rồi điền. Ghi nguồn tìm được vào LeadContact/audit. Đây là đường **duy nhất** sửa thông tin khách ngoài Admin (v1.2).
 
@@ -81,7 +85,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 
 ### 6.2 Nhận khách
 - Danh sách lead Mới sắp xếp theo điểm tiềm năng giảm dần. Không có bước phân công.
-- Bot sales lấy hàng đợi qua `GET /api/queue` (lead Mới chưa ai giữ, không Không liên hệ, không phải bản trùng, xếp theo mục 6.6, trả đúng số lượt KPI còn lại). `POST /api/leads/{id}/claim` **chỉ chấp nhận lead nằm trong hàng đợi hiện tại** của key đó, ngoài ra trả 409. Trên web, nút Nhận khách ở màn Khách hàng và trang chi tiết chỉ hiện với lead nằm trong hàng đợi hiện tại của người đó (v1.2). Trang chi tiết có thêm nút "Khách nhắn đến" (ghi tin nhận, lead thuộc người đó, không tính KPI). Nhận khách khóa lead cho sales đó trong **24h** (chỉnh được). Pill "Đang giữ · tên · còn Xh".
+- Bot sales lấy hàng đợi qua `GET /api/queue` (lead Mới chưa ai giữ, không Không liên hệ, không phải bản trùng, xếp theo mục 6.6, trả đúng số lượt KPI còn lại). `POST /api/leads/{id}/claim` **chỉ chấp nhận lead nằm trong hàng đợi hiện tại** của key đó, ngoài ra trả 409. Trên web, nút Nhận khách ở màn Khách hàng và trang chi tiết chỉ hiện với lead nằm trong hàng đợi hiện tại của người đó (v1.2). **Admin** nhận được lead ngoài hàng đợi và không tính hạn mức, nhưng vẫn không nhận được lead người khác đang giữ (ghi nhận theo bản deploy `b5cc026`, 05/12/2026). Trang chi tiết có thêm nút "Khách nhắn đến" (ghi tin nhận, lead thuộc người đó, không tính KPI). Nhận khách khóa lead cho sales đó trong **24h** (chỉnh được). Pill "Đang giữ · tên · còn Xh".
 - Hết 24h mà chưa có tin gửi đi ⇒ tự nhả về Mới. Admin có thể nhả sớm.
 - Khi đã có tin gửi đi, lead thuộc sales đó (`owner_id`). Sales khác **không** được nhắn hay ghi nhật ký lead đó (nút bị khóa, API trả 403).
 
@@ -92,6 +96,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Giới hạn tính theo từng API key sales (mỗi key tương đương một sales). Đạt giới hạn ⇒ API nhận khách / ghi tin gửi đầu tiên trả 403 "Đã đạt 20/20 hôm nay"; hàng đợi trả rỗng. Bộ đếm X/20 hiện ở Tổng quan.
 - **Khách tự nhắn đến trước**: bot sales ghi tin nhận qua API ⇒ lead thuộc sales đó, lên Đã phản hồi, **không tính KPI**.
 - Lead đang giữ nhưng chưa nhắn cũng tính vào giới hạn khi nhận (không cho nhận vượt số còn lại).
+- Lead đã nhận nhưng chuyển Không thành (hoặc bị gắn Không liên hệ) **khi chưa có tin gửi đi** ⇒ trả lại lượt cho hạn mức trong ngày, vì chưa liên hệ thật (chốt 06/12/2026). Để tránh nhận rồi bỏ: khi chưa có tin gửi đi chỉ được chọn lý do **"Sai đối tượng"** (hoặc "Khác" + ghi chú); "Không phản hồi" bị chặn. Không thành là trạng thái cuối, chỉ Admin mở lại. Báo cáo đếm số lead "bỏ trước khi nhắn" theo từng sales.
 
 ### 6.4 Không liên hệ (quy tắc bắt buộc)
 - Cờ "Không liên hệ" độc lập với trạng thái, đặt được ở bất kỳ trạng thái nào; bắt buộc nhập lý do; ghi người và thời điểm.
@@ -101,7 +106,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 ### 6.5 Nhật ký trao đổi & màn Tiếp cận
 - Mỗi lead có Nhật ký trao đổi: kênh, chiều, nội dung, mẫu đã dùng, thời điểm, khách đã phản hồi chưa.
 - **Bỏ màn Tiếp cận (v1.2, anh Bính chốt 05/12/2026).** Danh sách việc trong ngày chuyển thành API cho bot sales (`GET /api/queue`, `GET /api/my-tasks`): (1) khách đã nhắn chưa trả lời, (2) lead Mới gợi ý theo điểm (trong giới hạn KPI).
-- **Hàng đợi lead Mới** (làm rõ 05/12/2026): chỉ trả số lead đúng bằng số lượt KPI còn lại trong ngày (ví dụ còn 20 thì hiện 20), xếp theo thứ tự mục 6.6. Màn Khách hàng mặc định xếp theo thứ tự này, mỗi dòng hiện: **Điểm tiềm năng** (số điểm hiển thị rõ ở đầu dòng, không chia ngưỡng Cao/Vừa/Thấp — anh Bính chốt 05/12/2026), kèm nhãn "Có SĐT · Có IG · Có website", loại khách, thị trường, các kênh liên hệ đang có (biểu tượng IG/WhatsApp/SĐT/website) và số đánh giá Google Maps nếu có. Bộ lọc nhanh: thị trường, kênh (có IG, có SĐT).
+- **Hàng đợi lead Mới** (làm rõ 05/12/2026): chỉ trả số lead đúng bằng số lượt KPI còn lại trong ngày (ví dụ còn 20 thì hiện 20), xếp theo thứ tự mục 6.6. Màn Khách hàng mặc định xếp theo thứ tự này, mỗi dòng hiện: **Điểm tiềm năng** (giữ dạng cột và màu như bản đang chạy — anh Bính yêu cầu 23:47 05/12/2026; không chia ngưỡng Cao/Vừa/Thấp — anh Bính chốt 05/12/2026), kèm nhãn "Có SĐT · Có IG · Có website", loại khách, thị trường, các kênh liên hệ đang có (biểu tượng IG/WhatsApp/SĐT/website) và số đánh giá Google Maps nếu có. Bộ lọc nhanh: thị trường, kênh (có IG, có SĐT).
 - Bot sales lấy mẫu tin qua API, nhắn trên IG/WhatsApp của xưởng rồi ghi tin đã gửi (kênh, nội dung, template_id) qua API. Không có bước Approve.
 - **Không có chức năng nhắc lại** (v1.3): không tự tạo lịch nhắc, không tự chuyển Không thành.
 - Thư viện mẫu tin mở đầu: tạo/sửa/tắt mẫu, theo dõi số lần dùng và tỷ lệ phản hồi mỗi mẫu.
@@ -141,7 +146,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 
 ## 11. API cho bot (tối thiểu)
 - `POST /api/crawl-runs` (scope crawl:write)
-- `GET /api/leads?missing=ig,phone` và `PATCH /api/leads/{id}/contacts` (scope leads:enrich)
+- `GET /api/leads?missing=ig,phone` (có phân trang `page`, `limit`, trả tổng số) và `PATCH /api/leads/{id}/contacts` (scope leads:enrich)
 - `GET /api/system-notes` (scope notes:read)
 - Bot sales (scope outreach:write, kèm notes:read, media:write):
   - `GET /api/queue` — hàng đợi lead Mới (mục 6.2, 6.5)
@@ -149,9 +154,12 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
   - `POST /api/leads/{id}/claim`, `POST /api/leads/{id}/release`
   - `POST /api/leads/{id}/conversations` (chiều gửi/nhận, kênh, nội dung, template_id)
   - `PATCH /api/leads/{id}/status` (Không thành bắt buộc lý do)
-  - `GET /api/templates`; media: lấy media chưa đăng, đánh dấu Đã đăng
+  - `GET /api/leads/{id}`, `GET /api/leads/{id}/conversations` (chỉ lead của mình hoặc lead trong hàng đợi)
+  - `POST /api/leads/{id}/orders` (giá trị đơn, bắt buộc trước khi chuyển Thành công)
+  - `PATCH /api/leads/{id}/do-not-contact` (chỉ **bật** cờ, bắt buộc lý do; gỡ cờ chỉ Admin)
+  - `GET /api/templates`; media (`/api/assets`): lấy media chưa đăng, đánh dấu Đã đăng
   - Không có quyền sửa thông tin liên hệ của lead (trừ khi Admin cấp thêm leads:enrich).
-- Grok Bot (scope stats:read): chỉ số liệu tổng hợp cho báo cáo, **không** trả SĐT/IG/email/tên khách.
+- Grok Bot (scope stats:read): `/api/stats` (và `/api/reports`) nhận `from`/`to`, trả đủ số liệu mục 8 (phễu đủ 6 trạng thái kể cả 0, tin theo kênh, tỷ lệ phản hồi, lý do Không thành, giá trị đơn, lead mới theo ngày, `bySales` chỉ tên nhân sự, quota kèm ngày và múi giờ). Chỉ số liệu tổng hợp cho báo cáo, **không** trả SĐT/IG/email/tên khách.
 - Mọi quy tắc (KPI, giữ 24h, chủ lead, Không liên hệ, trùng) áp ở backend cho API giống như cho người.
 - Xác thực bằng header `Authorization: Bearer <key>`; mọi lời gọi ghi lần dùng cuối và audit.
 

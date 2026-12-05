@@ -22,7 +22,11 @@ export class StatsController {
   constructor(private readonly reports: ReportsService) {}
   @Get('stats')
   async stats(@Query('from') from?: string, @Query('to') to?: string) {
-    void from; void to;
-    return this.reports.stats();
+    return this.reports.botReport(from, to);
+  }
+
+  @Get('reports')
+  reportsAlias(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.botReport(from, to);
   }
 }

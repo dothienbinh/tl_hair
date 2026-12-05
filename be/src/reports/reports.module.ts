@@ -7,6 +7,7 @@ import { CommercialDocumentRecord, CommercialSchema } from '../leads/schemas/com
 import { Lead, LeadSchema } from '../leads/schemas/lead.schema';
 import { MessageLog, MessageLogSchema } from '../leads/schemas/message-log.schema';
 import { StatusEvent, StatusEventSchema } from '../leads/schemas/status-event.schema';
+import { User, UserSchema } from '../auth/schemas/user.schema';
 import { CrawlRun, CrawlRunSchema, MessageTemplate, MessageTemplateSchema, Setting, SettingSchema } from '../system-record/schemas';
 import { ReportsController, StatsController } from './reports.controller';
 import { ReportsService } from './reports.service';
@@ -24,6 +25,7 @@ import { ReportsService } from './reports.service';
       { name: CrawlRun.name, schema: CrawlRunSchema },
       { name: MessageTemplate.name, schema: MessageTemplateSchema },
       { name: Setting.name, schema: SettingSchema },
+      { name: User.name, schema: UserSchema },
     ]),
   ],
   controllers: [ReportsController, StatsController],

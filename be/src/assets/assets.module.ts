@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { PostItem, PostItemSchema } from '../posts/schemas/post-item.schema';
 import { ReelRender, ReelRenderSchema } from '../reels/schemas/reel-render.schema';
-import { AssetsController } from './assets.controller';
+import { AssetsApiAliasController, AssetsController } from './assets.controller';
 import { AssetsService } from './assets.service';
 import { MediaDelivery, MediaDeliverySchema } from './schemas/media-delivery.schema';
 import { MediaFlag, MediaFlagSchema } from './schemas/media-flag.schema';
@@ -19,7 +19,7 @@ import { User, UserSchema } from '../auth/schemas/user.schema';
     { name: MediaPost.name, schema: MediaPostSchema },
     { name: User.name, schema: UserSchema },
   ])],
-  controllers: [AssetsController],
+  controllers: [AssetsController, AssetsApiAliasController],
   providers: [AssetsService],
   exports: [AssetsService],
 })

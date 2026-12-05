@@ -220,7 +220,7 @@ export function LeadDetail({ id }: { id: string }) {
         <>
           <nav className="breadcrumb"><Link href="/leads">Khách hàng</Link><ChevronRight size={14} /><span>{lead.businessName}</span></nav>
           <div className="page-heading">
-            <h1 className="page-title">{lead.businessName}</h1>
+            <h1 className="page-title">{lead.businessName} {isAdmin && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}</h1>
             {meta && <p className="page-subtitle">{meta}</p>}
           </div>
         </>
@@ -350,7 +350,7 @@ export function LeadDetail({ id }: { id: string }) {
           </form>
         </div>
       )}
-      {lostDialogOpen && <LostReasonDialog onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
+      {lostDialogOpen && <LostReasonDialog noOutbound={!messages.some((message) => ['outbound', 'sent'].includes(message.direction))} onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
     </AppShell>
   );
 }

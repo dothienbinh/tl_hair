@@ -15,6 +15,10 @@ const presentationJs = ts.transpileModule(presentationSource, {
 const presentationExports = {};
 new Function("exports", "require", presentationJs)(presentationExports, require);
 
+test("formats report calendar dates without timezone shifting", () => {
+  assert.equal(presentationExports.formatDateOnly("2026-11-07"), "07/11/2026");
+});
+
 test("maps the six system statuses to Vietnamese badges", () => {
   assert.equal(statusLabel("new"), "Mới");
   assert.equal(statusLabel("contacted"), "Đã liên hệ");

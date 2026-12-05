@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { appTimeZone, parseReportRange, zonedDayRange } from '../common/zoned-day';
+import { appTimeZone, parseReportRange, zonedDateKey, zonedDayRange } from '../common/zoned-day';
 import { MediaFlag } from '../assets/schemas/media-flag.schema';
 import { AssetsService } from '../assets/assets.service';
 import { ImportRun } from '../imports/schemas/import-run.schema';
@@ -9,6 +9,7 @@ import { CommercialDocumentRecord } from '../leads/schemas/commercial.schema';
 import { Lead } from '../leads/schemas/lead.schema';
 import { MessageLog } from '../leads/schemas/message-log.schema';
 import { StatusEvent } from '../leads/schemas/status-event.schema';
+import { User } from '../auth/schemas/user.schema';
 import { CrawlRun, MessageTemplate, Setting } from '../system-record/schemas';
 import { buildReport } from './report';
 import { leadSeenAtExpression } from './seen-at';
@@ -25,6 +26,7 @@ export class ReportsService {
     @InjectModel(CrawlRun.name) private readonly crawls: Model<CrawlRun>,
     @InjectModel(MessageTemplate.name) private readonly templates: Model<MessageTemplate>,
     @InjectModel(Setting.name) private readonly settings: Model<Setting>,
+    @InjectModel(User.name) private readonly users: Model<User>,
     private readonly assetsService: AssetsService,
   ) {}
 
@@ -45,9 +47,68 @@ export class ReportsService {
     return { funnel: funnel.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })), quota: { used, limit, remaining: Math.max(limit - used, 0) }, scoreDistribution: scores.map((row) => ({ range: row._id, count: row.count })) };
   }
 
+  async botReport(from?: string, to?: string) {
+    const today = zonedDateKey();
+    const report = await this.summary(from ?? today, to ?? today);
+    const day = zonedDayRange();
+    const range = parseReportRange(from ?? today, to ?? today)!;
+    const names = new Map((await this.users.find({ active: true }).select('_id name').lean().exec()).map((user) => [String(user._id), user.name]));
+    const [messageRows, events, dailyCrawl, sentActors, todaySentActors, replyActors, wonActors, droppedActors, heldRows, setting] = await Promise.all([
+      this.messages.aggregate([
+        { $match: { occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['sent', 'outbound', 'reply', 'inbound'] } } },
+        { $group: { _id: { channel: '$channel', direction: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, 'sent', 'received'] } }, count: { $sum: 1 } } },
+      ]).exec(),
+      this.statuses.aggregate([
+        { $match: { at: { $gte: range.start, $lt: range.end }, to: { $in: ['new', 'contacted', 'replied', 'interested', 'won', 'lost'] } } },
+        { $group: { _id: '$to', count: { $sum: 1 } } },
+      ]).exec(),
+      this.crawls.aggregate([
+        { $match: { createdAt: { $gte: range.start, $lt: range.end } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: appTimeZone() } }, runs: { $sum: 1 }, received: { $sum: '$received' }, added: { $sum: '$added' }, duplicates: { $sum: '$duplicates' }, errors: { $sum: '$errorCount' } } },
+        { $sort: { _id: 1 } },
+      ]).exec(),
+      this.messages.aggregate([{ $match: { firstContact: true, occurredAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$actorId', count: { $sum: 1 }, name: { $first: '$actorLabel' } } }]).exec(),
+      this.messages.aggregate([{ $match: { firstContact: true, occurredAt: { $gte: day.start, $lt: day.end } } }, { $group: { _id: '$actorId', count: { $sum: 1 }, name: { $first: '$actorLabel' } } }]).exec(),
+      this.messages.aggregate([{ $match: { direction: { $in: ['reply', 'inbound'] }, occurredAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$actorId', count: { $sum: 1 } } }]).exec(),
+      this.leads.aggregate([{ $match: { status: 'won', updatedAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$ownerId', count: { $sum: 1 }, orderValue: { $sum: { $ifNull: ['$orderValue', 0] } } } }]).exec(),
+      this.leads.aggregate([{ $match: { 'droppedBeforeMessage.at': { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$droppedBeforeMessage.actor', count: { $sum: 1 }, name: { $first: '$droppedBeforeMessage.actorLabel' } } }]).exec(),
+      this.leads.aggregate([{ $match: { holdBy: { $exists: true }, holdClaimedAt: { $gte: day.start, $lt: day.end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } } }, { $group: { _id: '$holdBy', count: { $sum: 1 } } }]).exec(),
+      this.settings.findOne({ key: 'firstContactLimit' }).lean().exec(),
+    ]);
+    const asMap = (rows: Array<{ _id: unknown; count: number }>) => new Map(rows.map((row) => [String(row._id ?? ''), row.count]));
+    const sent = asMap(sentActors); const todaySent = asMap(todaySentActors); const replies = asMap(replyActors); const won = new Map(wonActors.map((row) => [String(row._id ?? ''), row]));
+    const dropped = asMap(droppedActors); const held = asMap(heldRows);
+    const actorIds = new Set([...sent.keys(), ...todaySent.keys(), ...replies.keys(), ...won.keys(), ...dropped.keys(), ...held.keys()]);
+    const limit = typeof setting?.value?.value === 'number' ? setting.value.value : 20;
+    const actorNames = new Map<string, string>();
+    for (const row of [...sentActors, ...todaySentActors, ...droppedActors]) if (row._id && row.name) actorNames.set(String(row._id), String(row.name));
+    const bySales = [...actorIds].filter(Boolean).map((id) => ({ id, name: names.get(id) ?? actorNames.get(id) ?? 'Bot sales', quota: { used: (todaySent.get(id) ?? 0) + (held.get(id) ?? 0), limit, remaining: Math.max(limit - (todaySent.get(id) ?? 0) - (held.get(id) ?? 0), 0) }, firstContacts: sent.get(id) ?? 0, replies: replies.get(id) ?? 0, won: won.get(id)?.count ?? 0, orderValue: won.get(id)?.orderValue ?? 0, droppedBeforeMessage: dropped.get(id) ?? 0 }));
+    const counts = new Map(events.map((row) => [String(row._id), Number(row.count)]));
+    const statuses = ['new', 'contacted', 'replied', 'interested', 'won', 'lost'];
+    const snapshot = new Map(report.statusCounts.map((row) => [row.status, row.count]));
+    const funnel = statuses.map((status) => ({ status, count: snapshot.get(status) ?? 0 }));
+    const funnelInRange = statuses.map((status) => ({ status, count: counts.get(status) ?? 0 }));
+    const quotaUsed = (await this.messages.countDocuments({ firstContact: true, occurredAt: { $gte: day.start, $lt: day.end } }).exec())
+      + (await this.leads.countDocuments({ holdBy: { $exists: true }, holdClaimedAt: { $gte: day.start, $lt: day.end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec());
+    return {
+      ...report,
+      range: { from: from ?? today, to: to ?? today, timezone: 'Asia/Ho_Chi_Minh' },
+      funnel,
+      funnelDefinition: 'funnel là ảnh chụp trạng thái hiện tại của toàn bộ khách; funnelInRange đếm các sự kiện chuyển trạng thái trong khoảng ngày.',
+      funnelInRange,
+      scoreDistribution: report.contactQuality.scoreBands.map((row) => ({ range: row.band, count: row.count })),
+      messagesByChannel: ['instagram', 'whatsapp'].map((channel) => ({ channel, sent: messageRows.find((row) => row._id.channel === channel && row._id.direction === 'sent')?.count ?? 0, received: messageRows.find((row) => row._id.channel === channel && row._id.direction === 'received')?.count ?? 0 })),
+      won: { count: counts.get('won') ?? 0, orderValue: report.revenue },
+      crawlRunsByDay: dailyCrawl.map((row) => ({ date: row._id, runs: row.runs, received: row.received, added: row.added, duplicates: row.duplicates, errors: row.errors })),
+      bySales,
+      droppedBeforeMessage: bySales.reduce((sum, row) => sum + row.droppedBeforeMessage, 0),
+      quota: { date: today, timezone: 'Asia/Ho_Chi_Minh', used: quotaUsed, limit, remaining: Math.max(limit - quotaUsed, 0) },
+    };
+  }
+
   async summary(from?: string, to?: string) {
     const range = parseReportRange(from, to);
-    if (!range) throw new BadRequestException('from and to must be a valid date range');
+    if (!range) throw new BadRequestException('Khoảng ngày from/to không hợp lệ');
     const timezone = appTimeZone();
     const [leadsByDay, statusCounts, messagesSent, replies, mediaPosted, importsByDay, revenue, close,
       crawlTotals, contactQuality, contactChannels, contactPeople, lostReasons, templateRows, templateMetrics, dncCount, mediaLibraries] = await Promise.all([
@@ -168,7 +229,14 @@ export class ReportsService {
       if (asset.posted) counts.posted += 1;
       libraryCounts.set(library, counts);
     }
-    return buildReport({
+    const droppedRows = await this.leads.aggregate([
+      { $match: { 'droppedBeforeMessage.at': { $gte: range.start, $lt: range.end } } },
+      { $group: { _id: '$droppedBeforeMessage.actor', name: { $first: '$droppedBeforeMessage.actorLabel' }, count: { $sum: 1 } } },
+    ]).exec();
+    const userRows = await this.users.find({ _id: { $in: droppedRows.map((row) => row._id).filter(Boolean) } }).select('_id name').lean().exec();
+    const userNames = new Map(userRows.map((user) => [String(user._id), user.name]));
+    const droppedBySales = droppedRows.map((row) => ({ id: String(row._id), name: userNames.get(String(row._id)) ?? row.name ?? 'Bot sales', droppedBeforeMessage: Number(row.count) }));
+    const report = buildReport({
       from: range.start.toISOString(),
       to: range.end.toISOString(),
       leadsByDay: leadsByDay.map((row) => ({
@@ -206,5 +274,6 @@ export class ReportsService {
       doNotContact: dncCount,
       mediaLibraries: [...libraryCounts].map(([library, counts]) => ({ library, total: counts.total, posted: counts.posted, unposted: counts.total - counts.posted })),
     });
+    return { ...report, bySales: droppedBySales, droppedBeforeMessage: droppedBySales.reduce((sum, row) => sum + row.droppedBeforeMessage, 0) };
   }
 }
