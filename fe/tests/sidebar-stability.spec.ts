@@ -171,6 +171,16 @@ test('live lead detail shows message actions and score history, and saves SE-fix
     await expect(page.locator('aside.sidebar')).toBeVisible();
     if (route.url === '/reports') {
       await expect(page.getByText('Chưa có dữ liệu').first()).toBeVisible();
+      await expect(page.locator('body')).not.toContainText('replyRate');
+      const info = page.getByRole('button', { name: 'Số khách đã trả lời / số khách đã nhắn lần đầu trong kỳ' });
+      await expect(info).toHaveAttribute('title', 'Số khách đã trả lời / số khách đã nhắn lần đầu trong kỳ');
+      await info.focus();
+      await expect.poll(() => info.evaluate((element) => getComputedStyle(element, '::after').content)).toContain('Số khách đã trả lời');
+      const outreach = page.locator('.screen-card').filter({ has: page.getByRole('heading', { name: 'Hiệu quả tiếp cận' }) });
+      await expect(outreach.getByText('Đã phản hồi · 1', { exact: true })).toHaveCount(1);
+      await page.getByRole('button', { name: '7 ngày', exact: true }).click();
+      await expect(page.getByRole('textbox', { name: 'Từ ngày' })).toHaveValue(/^\d{2}\/\d{2}\/\d{4}$/);
+      await expect(page.getByRole('textbox', { name: 'Đến ngày' })).toHaveValue(/^\d{2}\/\d{2}\/\d{4}$/);
     }
     await page.screenshot({ path: `${shotDir}/${route.file}`, fullPage: true });
   }

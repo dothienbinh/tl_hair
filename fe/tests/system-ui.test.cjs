@@ -19,6 +19,29 @@ test("formats report calendar dates without timezone shifting", () => {
   assert.equal(presentationExports.formatDateOnly("2026-11-07"), "07/11/2026");
 });
 
+test("parses and formats strict dd/mm/yyyy report dates", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../lib/report-date.ts"), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const helpers = {};
+  new Function("exports", js)(helpers);
+  assert.equal(helpers.parseReportDate("07/11/2026"), "2026-11-07");
+  assert.equal(helpers.formatReportDate("2026-11-07"), "07/11/2026");
+  assert.equal(helpers.parseReportDate("31/02/2026"), null);
+  assert.equal(helpers.parseReportDate("7/11/2026"), null);
+});
+
+test("calculates quick report ranges in Ho Chi Minh time around UTC midnight", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../lib/report-date.ts"), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const helpers = {};
+  new Function("exports", js)(helpers);
+  const now = new Date("2026-12-31T17:30:00.000Z"); // 00:30 on Jan 1 in Ho Chi Minh City
+  assert.deepEqual(helpers.quickReportRange("today", now), { from: "2027-01-01", to: "2027-01-01" });
+  assert.deepEqual(helpers.quickReportRange("7", now), { from: "2026-12-26", to: "2027-01-01" });
+  assert.deepEqual(helpers.quickReportRange("30", now), { from: "2026-12-03", to: "2027-01-01" });
+  assert.deepEqual(helpers.quickReportRange("month", now), { from: "2027-01-01", to: "2027-01-01" });
+});
+
 test("maps the six system statuses to Vietnamese badges", () => {
   assert.equal(statusLabel("new"), "Mới");
   assert.equal(statusLabel("contacted"), "Đã liên hệ");

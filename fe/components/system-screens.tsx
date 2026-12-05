@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CalendarDays, ChevronLeft, ChevronRight, Info } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -68,6 +69,7 @@ import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-ur
 import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
 import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
 import { canAccessNav } from "../lib/nav-permissions";
+import { formatReportDate, maskReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
 
 import { Pagination, useListPagination } from "./ui";
 
@@ -248,13 +250,56 @@ export function SystemDashboard() {
 function SkeletonBlock() { return <span className="skeleton skeleton--value" aria-label="Đang tải" />; }
 function DetailSkeleton() { return <section className="screen-card detail-skeleton"><SkeletonBlock /><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /><div className="skeleton skeleton--line" /></section>; }
 
-function Stat({ label, value }: { label: string; value: ReactNode }) {
+function Stat({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
     <article className="screen-stat">
       <span>{label}</span>
       <strong>{value}</strong>
     </article>
   );
+}
+
+function ReportDateField({ label, value, draft, onDraftChange, onChange }: {
+  label: string; value: string; draft: string;
+  onDraftChange: (value: string) => void; onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const initial = value ? new Date(`${value}T00:00:00Z`) : new Date();
+  const [month, setMonth] = useState({ year: initial.getUTCFullYear(), month: initial.getUTCMonth() });
+  const shown = draft;
+  const first = new Date(Date.UTC(month.year, month.month, 1));
+  const offset = (first.getUTCDay() + 6) % 7;
+  const daysCount = new Date(Date.UTC(month.year, month.month + 1, 0)).getUTCDate();
+  const cells = Array.from({ length: offset + daysCount }, (_, index) => index < offset ? null : index - offset + 1);
+  const chooseDay = (day: number) => {
+    const iso = `${month.year}-${String(month.month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    onChange(iso); onDraftChange(formatReportDate(iso)); setOpen(false);
+  };
+  const shiftMonth = (delta: number) => {
+    const next = new Date(Date.UTC(month.year, month.month + delta, 1));
+    setMonth({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
+  };
+  return <label className="report-date-field">
+    {label}
+    <span className="report-date-control">
+      <input aria-label={label} inputMode="numeric" placeholder="dd/mm/yyyy" value={shown} onChange={(event) => {
+        const next = maskReportDate(event.target.value); onDraftChange(next);
+        const parsed = parseReportDate(next); if (parsed) onChange(parsed);
+      }} />
+      <button className="report-calendar-toggle" type="button" aria-label={`Mở lịch ${label.toLowerCase()}`} aria-expanded={open} onClick={() => setOpen(!open)}><CalendarDays size={16} /></button>
+      {open && <div className="report-calendar" role="dialog" aria-label={`Lịch ${label.toLowerCase()}`}>
+        <div className="report-calendar__header">
+          <button type="button" aria-label="Tháng trước" onClick={() => shiftMonth(-1)}><ChevronLeft size={16} /></button>
+          <strong>{["Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6", "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"][month.month]} {month.year}</strong>
+          <button type="button" aria-label="Tháng sau" onClick={() => shiftMonth(1)}><ChevronRight size={16} /></button>
+        </div>
+        <div className="report-calendar__grid">
+          {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => <span className="report-calendar__weekday" key={day}>{day}</span>)}
+          {cells.map((day, index) => day === null ? <span key={`blank-${index}`} /> : <button type="button" key={day} aria-pressed={value === `${month.year}-${String(month.month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`} onClick={() => chooseDay(day)}>{day}</button>)}
+        </div>
+      </div>}
+    </span>
+  </label>;
 }
 
 export function SystemLeads() {
@@ -1596,15 +1641,40 @@ export function SystemReports() {
     void cachedRequest("reports:", () => getReport(), { onValue: (value) => { setReport(value); setLoaded(true); } })
       .catch(() => setError("Không tải được báo cáo."));
   }, [session?.role]);
-  async function apply() {
+  async function applyRange(rangeFrom = from, rangeTo = to) {
     if (!canAccessNav(session?.role, "/reports")) return;
     try {
-      const key = `reports:${from}:${to}`;
-      await cachedRequest(key, () => getReport({ from, to }), { onValue: (value) => { setReport(value); setLoaded(true); } });
+      const key = `reports:${rangeFrom}:${rangeTo}`;
+      await cachedRequest(key, () => getReport({ from: rangeFrom, to: rangeTo }), { onValue: (value) => { setReport(value); setLoaded(true); } });
+      setError("");
     } catch {
       setError("Không tải được báo cáo trong khoảng ngày này.");
     }
   }
+  function apply() {
+    const parsedFrom = fromDraft ? parseReportDate(fromDraft) : "";
+    const parsedTo = toDraft ? parseReportDate(toDraft) : "";
+    if ((fromDraft && !parsedFrom) || (toDraft && !parsedTo)) {
+      setError("Ngày không hợp lệ. Vui lòng nhập theo định dạng dd/mm/yyyy.");
+      return;
+    }
+    if (parsedFrom && parsedTo && parsedFrom > parsedTo) {
+      setError("Từ ngày phải trước hoặc bằng đến ngày.");
+      return;
+    }
+    const rangeFrom = parsedFrom || "";
+    const rangeTo = parsedTo || "";
+    setFrom(rangeFrom); setTo(rangeTo);
+    void applyRange(rangeFrom, rangeTo);
+  }
+  const [fromDraft, setFromDraft] = useState("");
+  const [toDraft, setToDraft] = useState("");
+  const chooseQuickRange = (preset: "today" | "7" | "30" | "month") => {
+    const range = quickReportRange(preset);
+    setFrom(range.from); setTo(range.to);
+    setFromDraft(formatReportDate(range.from)); setToDraft(formatReportDate(range.to));
+    void applyRange(range.from, range.to);
+  };
   return (
     <AppShell title="Báo cáo">
       <div className="page-body">
@@ -1616,22 +1686,13 @@ export function SystemReports() {
         ) : <>
         {error && <p className="notice">{error}</p>}
         <div className="toolbar">
-          <label>
-            Từ ngày{" "}
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-          </label>
-          <label>
-            Đến ngày{" "}
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </label>
+          <ReportDateField label="Từ ngày" value={from} draft={fromDraft} onDraftChange={setFromDraft} onChange={setFrom} />
+          <ReportDateField label="Đến ngày" value={to} draft={toDraft} onDraftChange={setToDraft} onChange={setTo} />
+          <div className="report-quick-ranges" aria-label="Khoảng ngày nhanh">
+            {([["today", "Hôm nay"], ["7", "7 ngày"], ["30", "30 ngày"], ["month", "Tháng này"]] as const).map(([preset, label]) => (
+              <button className="outline-button" type="button" key={preset} onClick={() => chooseQuickRange(preset)}>{label}</button>
+            ))}
+          </div>
           <button className="primary-button" onClick={() => void apply()}>
             Xem báo cáo
           </button>
@@ -1643,9 +1704,8 @@ export function SystemReports() {
             <Stat label="Lượt crawl" value={report.crawl.runs} />
             <Stat label="Khách đã nhận" value={report.crawl.received} />
             <Stat label="Tin đã gửi" value={report.messagesSent} />
-            <Stat label="Tỷ lệ phản hồi" value={report.replyRate === null ? "—" : `${Math.round(report.replyRate * 100)}%`} />
+            <Stat label={<span className="report-reply-label">Tỷ lệ phản hồi <button className="report-info" type="button" aria-label="Số khách đã trả lời / số khách đã nhắn lần đầu trong kỳ" title="Số khách đã trả lời / số khách đã nhắn lần đầu trong kỳ"><Info size={15} /></button></span>} value={report.replyRate === null ? "—" : `${Math.round(report.replyRate * 100)}%`} />
           </div>
-          {report.replyRateDefinition && <p className="muted">{report.replyRateDefinition}</p>}
           <div className="screen-grid cols-2 reports-grid">
             <section className="screen-card">
               <h2>Nguồn khách</h2>
@@ -1655,25 +1715,27 @@ export function SystemReports() {
               <p className="history-line">Tỷ lệ trùng · {report.crawl.received ? `${Math.round(report.crawl.duplicates / report.crawl.received * 100)}%` : "—"}</p>
               <p className="history-line">Thiếu liên hệ · {report.contactQuality.missing}</p>
               <p className="history-line">SĐT cần kiểm tra · {report.contactQuality.phoneNeedsReview}</p>
-              <h3>Khách mới theo nguồn và thị trường</h3>
+              <h3 className="report-subheading">Khách mới theo nguồn và thị trường</h3>
               {report.leadsByDay.map((row) => <p className="history-line" key={`${row.date}-${row.source}-${row.country}`}>{formatDateOnly(row.date)} · {sourceLabel(row.source)} · {countryName(row.country)} · {row.count}</p>)}
-              <h3>Phân bố điểm tiềm năng</h3>
-              {report.contactQuality.scoreBands.map((row) => <p className="history-line" key={row.band}>{row.band} · {row.count}</p>)}
+              <h3 className="report-subheading">Phân bố điểm tiềm năng</h3>
+              {(report.scoreDistributionInRange ?? report.scoreDistribution ?? []).map((row) => <p className="history-line" key={row.range}>{row.range} · {row.count}</p>)}
             </section>
             <div className="reports-right-column">
             <section className="screen-card">
               <h2>Hiệu quả tiếp cận</h2>
-              <p className="history-line">Đã phản hồi · {report.replies}</p>
-              <p className="history-line">Không liên hệ · {report.doNotContact}</p>
-              {STATUSES.map((status) => <p className="history-line" key={status}>{statusLabel(status)} · {report.statusCounts.find((r) => r.status === status)?.count ?? 0}</p>)}
+              <h3 className="report-subheading report-subheading--first">Trong kỳ</h3>
+              <p className="history-line">Khách đã phản hồi · {report.repliedLeads ?? 0}</p>
+              <p className="history-line">Tin nhận về · {report.replies}</p>
               {report.revenue.map((row) => <p className="history-line" key={row.currency}>Giá trị đơn hàng · {formatMoney(row.total, row.currency)} · {row.orders} đơn</p>)}
-              <p className="history-line">Thành công · {report.statusCounts.find((r) => r.status === "won")?.count ?? 0}</p>
-              <h3>Đã liên hệ theo kênh</h3>
+              <h3 className="report-subheading">Trạng thái hiện tại</h3>
+              {STATUSES.map((status) => <p className="history-line" key={status}>{statusLabel(status)} · {report.statusCounts.find((r) => r.status === status)?.count ?? 0}</p>)}
+              {report.doNotContact > 0 && <p className="history-line">Không liên hệ · {report.doNotContact}</p>}
+              <h3 className="report-subheading">Đã liên hệ theo kênh</h3>
               {report.contactChannels.map((row) => <p className="history-line" key={row.channel}>{row.channel === "instagram" ? "Instagram" : row.channel === "whatsapp" ? "WhatsApp" : row.channel} · {row.count}</p>)}
-              <h3>Lý do Không thành</h3>
+              <h3 className="report-subheading">Lý do Không thành</h3>
               {report.lostReasons.length === 0 && <p className="subtle">Chưa có dữ liệu</p>}
               {report.lostReasons.map((row) => <p className="history-line" key={row.reason}>{row.reason.toLowerCase() === "unknown" ? "Không rõ" : row.reason} · {row.count}</p>)}
-              <h3>Hiệu quả mẫu tin</h3>
+              <h3 className="report-subheading">Hiệu quả mẫu tin</h3>
               {report.templatePerformance.length === 0 && <p className="subtle">Chưa có dữ liệu</p>}
               {report.templatePerformance.map((row) => <p className="history-line" key={row.id}>{row.name} · Dùng {row.used} · Phản hồi {row.replies} · {row.replyRate === null ? "—" : `${Math.round(row.replyRate * 100)}%`}</p>)}
             </section>

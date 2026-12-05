@@ -102,6 +102,15 @@ describe('crawl acceptance', () => {
     expect(await leadModel.findOne({ businessName: 'SE11 Inferred City' }).lean().exec()).toMatchObject({
       city: 'Testville', state: 'California', country: 'US', countryCode: 'US', callingCode: '1',
     });
+    await crawls.createCrawl({ records: [{ businessName: 'SE11 Two Part With Calling Code', callingCode: 1, address: 'New York, New York' }] }, bot);
+    expect(await leadModel.findOne({ businessName: 'SE11 Two Part With Calling Code' }).lean().exec()).toMatchObject({
+      city: 'New York', state: 'New York', country: 'US', countryCode: 'US', callingCode: '1',
+    });
+    await crawls.createCrawl({ records: [{ businessName: 'SE11 Two Part No Calling Code', address: 'New York, New York' }] }, bot);
+    const twoPartNoCallingCode = await leadModel.findOne({ businessName: 'SE11 Two Part No Calling Code' }).lean().exec();
+    expect(twoPartNoCallingCode).toMatchObject({ city: 'New York', state: 'New York' });
+    expect(twoPartNoCallingCode?.country).toBeUndefined();
+    expect(twoPartNoCallingCode?.countryCode).toBeUndefined();
     const camelColumns: Record<string, unknown> = { ...camelFixture[0], title: 'SE11 Camel Columns' };
     delete camelColumns.placeId;
     const camelResult = await crawls.createCrawl({ records: [camelColumns] }, bot);

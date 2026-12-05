@@ -156,3 +156,13 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 - `replyRate` là số lead có ít nhất một tin đến/chia cho số lead có ít nhất một tin gửi đầu tiên trong khoảng ngày; mỗi lead chỉ tính một lần, rate bằng 0 khi không có lead được liên hệ và luôn nằm trong 0..1. Top-level, từng `bySales` và màn hình Báo cáo dùng cùng cách tính.
 - `scoreDistributionInRange` đếm lead được tạo trong khoảng ngày theo dải điểm tiềm năng. `scoreDistribution` giữ cùng dữ liệu như alias tương thích đã deprecated; cả hai đi kèm `scoreDistributionDefinition` giải thích phạm vi và trạng thái alias.
 - Retest bot: chi tiết lead và các mục `GET /api/leads?missing=...` trả `secondaryContacts` từ LeadContact; danh sách dùng một truy vấn theo tập lead. Crawl dùng chung parser địa chỉ của sheet mapper, suy quốc gia từ `callingCode` hoặc địa chỉ khi thiếu Country Code. Thông báo class-validator mặc định được dịch sang tiếng Việt toàn cục, giữ nguyên cấu trúc 400; luật xác thực và đăng nhập không đổi.
+
+### SE-fix-3
+
+- `/api/stats` và `/api/reports` luôn trả đủ ba dải điểm tiềm năng theo thứ tự `0-39`, `40-69`, `70-100`; dải rỗng có count 0 và alias deprecated `scoreDistribution` giống hệt `scoreDistributionInRange`. Báo cáo web hiển thị cùng thứ tự.
+- Thẻ tỷ lệ phản hồi bỏ dòng định nghĩa kỹ thuật; biểu tượng thông tin có tooltip truy cập được bằng tiêu đề, nhãn trợ năng và focus bàn phím.
+- “Hiệu quả tiếp cận” tách số liệu theo kỳ khỏi snapshot trạng thái hiện tại. Số khách phản hồi và số tin nhận về dùng hai nhãn riêng; mỗi trạng thái chỉ hiện một lần.
+- Các tiêu đề mục con trong thẻ Báo cáo có khoảng cách 24px phía trên và 8px tới dòng đầu tiên, trừ nhóm đầu tiên sát tiêu đề thẻ.
+- Bộ lọc ngày nhập/hiển thị `dd/mm/yyyy`, kiểm tra ngày lịch hợp lệ bằng tiếng Việt, có lịch popover và các khoảng nhanh Hôm nay/7 ngày/30 ngày/Tháng này theo `Asia/Ho_Chi_Minh`. API tiếp tục nhận ngày ISO.
+- Kiểm thử: unit test thứ tự dải điểm, parse/format ngày và khoảng nhanh sát nửa đêm UTC; Playwright kiểm tra tooltip, nhãn trạng thái, bỏ chữ `replyRate` khỏi trang và ngày định dạng sau khi chọn 7 ngày.
+- Crawl parses a two-part address as city and region when `Country Code` is absent, infers country from `callingCode` when available, and skips a street-like first part containing digits; existing three-or-more-part parsing remains covered.

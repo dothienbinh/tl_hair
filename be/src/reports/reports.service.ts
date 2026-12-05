@@ -51,7 +51,7 @@ export class ReportsService {
     const used = firstContactSent + heldReservations;
     const contacted = replyRows.filter((row) => row.contacted > 0).length;
     const replied = replyRows.filter((row) => row.contacted > 0 && row.replied > 0).length;
-    const scoreDistributionInRange = scores.map((row) => ({ range: row._id, count: row.count }));
+    const scoreDistributionInRange = scoreBuckets(scores);
     return {
       funnel: funnel.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })),
       quota: { used, limit, remaining: Math.max(limit - used, 0) },
@@ -283,7 +283,7 @@ export class ReportsService {
         { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 70] }, then: '40-69' },
       ], default: '70-100' } }, count: { $sum: 1 } } },
     ]).exec();
-    const scoreDistributionInRange = scoreRows.map((row) => ({ range: String(row._id), count: Number(row.count) }));
+    const scoreDistributionInRange = scoreBuckets(scoreRows);
     const report = buildReport({
       from: range.start.toISOString(),
       to: range.end.toISOString(),
@@ -328,8 +328,14 @@ export class ReportsService {
       scoreDistributionInRange,
       scoreDistribution: scoreDistributionInRange,
       scoreDistributionDefinition: 'scoreDistributionInRange đếm lead được tạo trong khoảng ngày theo dải điểm tiềm năng; scoreDistribution là alias cũ đã deprecated và giữ cùng dữ liệu.',
+      repliedLeads: repliedLeadCount,
       bySales: droppedBySales,
       droppedBeforeMessage: droppedBySales.reduce((sum, row) => sum + row.droppedBeforeMessage, 0),
     };
   }
+}
+
+function scoreBuckets(rows: Array<{ _id: unknown; range?: string; count: number }>) {
+  const counts = new Map(rows.map((row) => [String(row.range ?? row._id), Number(row.count)]));
+  return ['0-39', '40-69', '70-100'].map((range) => ({ range, count: counts.get(range) ?? 0 }));
 }

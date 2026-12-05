@@ -11,8 +11,8 @@ let user = {
 
 const report = {
   range: { from: '2026-01-01', to: '2026-12-31' },
-  leadsByDay: [], statusCounts: [], messagesSent: 0, replies: 0,
-  replyRate: null, mediaPosted: 0, importsByDay: [],
+  leadsByDay: [], statusCounts: ['new', 'contacted', 'replied', 'interested', 'won', 'lost'].map((status) => ({ status, count: 1 })), messagesSent: 0, replies: 5,
+  replyRate: null, replyRateDefinition: 'replyRate internal definition text', repliedLeads: 2, scoreDistributionInRange: [{ range: '0-39', count: 0 }, { range: '40-69', count: 0 }, { range: '70-100', count: 0 }], mediaPosted: 0, importsByDay: [],
   revenue: [], averageTimeToCloseHours: null,
   crawl: { runs: 0, received: 0, added: 0, duplicates: 0, errors: 0 },
   contactQuality: { missing: 0, phoneNeedsReview: 0, scoreBands: [] },

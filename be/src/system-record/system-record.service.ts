@@ -47,7 +47,7 @@ export class SystemRecordService {
         const countryCode = this.value(row, 'countryCode');
         const callingCode = this.value(row, 'callingCode') ?? (typeof row.callingCode === 'number' && Number.isFinite(row.callingCode) ? String(Math.trunc(row.callingCode)) : undefined);
         const address = this.value(row, 'address');
-        const addressParts = parseCityStateCountry(address);
+        const addressParts = parseCityStateCountry(address, countryCode);
         const inferredCountry = !countryCode ? this.callingCountry(callingCode ?? '') ?? addressParts.country : undefined;
         const result = await this.leads.ingest({
           businessName: name,

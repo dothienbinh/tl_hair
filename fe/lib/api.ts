@@ -839,6 +839,7 @@ export type Report = {
   statusCounts: { status: string; count: number }[];
   messagesSent: number;
   replies: number;
+  repliedLeads?: number;
   replyRate: number;
   replyRateDefinition?: string;
   scoreDistributionInRange?: { range: string; count: number }[];
