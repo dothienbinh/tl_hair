@@ -217,10 +217,12 @@ test('mobile leads filters collapse into an accessible panel while rows stay vis
   const filterButton = page.getByRole('button', { name: 'Bộ lọc', exact: true });
   await expect(filterButton).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.leads-filter-panel')).toBeHidden();
-  await expect(page.getByLabel('Tìm khách hàng')).toBeVisible();
+  const searchInput = page.getByLabel('Tìm theo tên, thành phố, số điện thoại…');
+  await expect(searchInput).toBeVisible();
+  await expect(searchInput).toHaveAttribute('placeholder', 'Tìm khách…');
   await expect(page.getByRole('group', { name: 'Lọc nhanh' })).toBeVisible();
   const searchRowAlignment = await page.evaluate(() => {
-    const search = document.querySelector<HTMLInputElement>('[aria-label="Tìm khách hàng"]')!.getBoundingClientRect();
+    const search = document.querySelector<HTMLInputElement>('[aria-label="Tìm theo tên, thành phố, số điện thoại…"]')!.getBoundingClientRect();
     const filter = document.querySelector<HTMLButtonElement>('.leads-filter-toggle')!.getBoundingClientRect();
     const frame = document.querySelector<HTMLElement>('.list-scroll-region[data-scroll="list"]')!.getBoundingClientRect();
     return { searchLeft: search.left, frameLeft: frame.left, rowRight: Math.max(search.right, filter.right), frameRight: frame.right, searchTop: search.top, filterTop: filter.top };
@@ -228,6 +230,24 @@ test('mobile leads filters collapse into an accessible panel while rows stay vis
   expect(Math.abs(searchRowAlignment.searchLeft - searchRowAlignment.frameLeft)).toBeLessThanOrEqual(1);
   expect(Math.abs(searchRowAlignment.rowRight - searchRowAlignment.frameRight)).toBeLessThanOrEqual(1);
   expect(Math.abs(searchRowAlignment.searchTop - searchRowAlignment.filterTop)).toBeLessThanOrEqual(2);
+  const chipRowLayout = await page.locator('.quick-filter-chips').evaluate((row) => {
+    const chips = [...row.querySelectorAll('button')].map((chip) => chip.getBoundingClientRect());
+    const rowRect = row.getBoundingClientRect();
+    return {
+      chipTops: chips.map((chip) => chip.top),
+      scrollWidth: row.scrollWidth,
+      clientWidth: row.clientWidth,
+      rowLeft: rowRect.left,
+      rowRight: rowRect.right,
+      viewportWidth: document.documentElement.clientWidth,
+    };
+  });
+  expect(chipRowLayout.chipTops.length).toBeGreaterThan(1);
+  for (const top of chipRowLayout.chipTops) expect(Math.abs(top - chipRowLayout.chipTops[0])).toBeLessThanOrEqual(2);
+  expect(chipRowLayout.scrollWidth).toBeGreaterThanOrEqual(chipRowLayout.clientWidth);
+  expect(chipRowLayout.rowLeft).toBeGreaterThanOrEqual(0);
+  expect(chipRowLayout.rowRight).toBeLessThanOrEqual(chipRowLayout.viewportWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await expect.poll(() => page.locator('.leads-table tbody tr').count()).toBeGreaterThanOrEqual(4);
   const visibleRows = await page.locator('.leads-table tbody tr').evaluateAll((rows) => rows.filter((row) => {
     const rect = row.getBoundingClientRect();
@@ -249,6 +269,9 @@ test('mobile leads filters collapse into an accessible panel while rows stay vis
     });
     return { scrollWidth: panel.scrollWidth, clientWidth: panel.clientWidth, contentLeft, contentRight, selects };
   });
+  const chipBottom = await page.locator('.quick-filter-chips').evaluate((row) => row.getBoundingClientRect().bottom);
+  const panelTop = await page.locator('#leads-filter-panel').evaluate((panel) => panel.getBoundingClientRect().top);
+  expect(panelTop).toBeGreaterThanOrEqual(chipBottom);
   expect(panelControlLayout.selects).toHaveLength(6);
   expect(panelControlLayout.scrollWidth).toBeLessThanOrEqual(panelControlLayout.clientWidth);
   for (const select of panelControlLayout.selects) {

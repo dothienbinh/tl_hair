@@ -196,3 +196,7 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 
 - Ở màn hình ≤480px, hàng tìm kiếm và nút Bộ lọc nằm cùng hàng, chip lọc nhanh nằm phía dưới; hàng tìm kiếm canh hai mép theo khung bảng để giảm chiều cao trước bảng.
 - Các select trong panel dùng đủ chiều rộng content box, nhãn Bản trùng nằm phía trên select, và checkbox chiếm toàn hàng. Playwright kiểm tra độ thẳng hàng, chiều rộng đồng nhất và không tràn panel tại 390×900.
+
+### SE-fix-5e
+
+- Ô tìm kiếm Khách hàng dùng placeholder “Tìm khách…” và giữ nhãn truy cập mô tả các trường tìm kiếm. Ở ≤480px, chip lọc nhanh nằm một hàng cuộn ngang giữa hàng tìm kiếm/nút Bộ lọc và panel; kiểm tra Playwright xác nhận thứ tự, không tràn trang, cùng bố cục 1440/820px hiện có.

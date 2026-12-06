@@ -498,8 +498,8 @@ export function SystemLeads() {
         <p className="outreach-quota-line leads-quota-line">{session?.role === "admin" ? "Admin không giới hạn" : limits ? `Đã nhận ${limits.used}/${limits.limit} hôm nay` : <SkeletonBlock />}</p>
         <div className="toolbar">
           <input
-            aria-label="Tìm khách hàng"
-            placeholder="Tìm tên, thành phố, số điện thoại…"
+            aria-label="Tìm theo tên, thành phố, số điện thoại…"
+            placeholder="Tìm khách…"
             value={query}
             onChange={(e) => { setQuery(e.target.value); updateFilterParam("q", e.target.value); }}
           />

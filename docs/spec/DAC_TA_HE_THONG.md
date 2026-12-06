@@ -137,6 +137,8 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 3. **Media**: số media mỗi thư viện, số đã đăng, chưa đăng.
 - Hiện chỉ có 1 sales ⇒ hiển thị số tổng hệ thống, không so sánh giữa người. Dữ liệu vẫn lưu theo user.
 - "Thiếu liên hệ" = không có SĐT, WhatsApp, IG hay website (chỉ có Facebook/linktree vẫn tính là thiếu).
+- (Bổ sung sau test 06/12) Tỷ lệ phản hồi tính theo **số khách**, luôn trong 0–1. Màn Báo cáo chia 2 nhóm: "Trong kỳ" (theo khoảng ngày) và "Trạng thái hiện tại" (phễu 6 trạng thái toàn bộ dữ liệu). Ô ngày cố định dd/mm/yyyy, có nút nhanh Hôm nay / 7 ngày / 30 ngày / Tháng này. API: `scoreDistributionInRange` (theo khoảng ngày, mức điểm xếp tăng dần); `scoreDistribution` giữ làm alias.
+- (Bổ sung sau test 06/12) Import: `suspected` (Nghi trùng) là một phần của `added`; `addedClean` = dòng thêm mới không nghi trùng. `GET /leads/{id}` trả `secondaryContacts` (liên hệ phụ lưu khi enrich xung đột). Lead bị gắn Không liên hệ kiểm tra cờ trước mọi thao tác khác. Mục Báo cáo ẩn với vai trò không có quyền.
 
 ## 9. Tổng quan
 - Bỏ khối automation, thay bằng "Việc hôm nay" (tin chưa trả lời, KPI X/20).
