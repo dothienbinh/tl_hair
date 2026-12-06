@@ -72,6 +72,7 @@ import { canAccessNav } from "../lib/nav-permissions";
 import { formatReportDate, maskReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
 import { waitedLabel } from "../lib/waited-days";
 import { duplicatesFromSearchParams, writeDuplicatesParam, type DuplicateMode } from "../lib/duplicate-mode";
+import { activeLeadFilterCount } from "../lib/lead-filter-count";
 
 import { Pagination, useListPagination } from "./ui";
 
@@ -323,6 +324,7 @@ export function SystemLeads() {
   const [sort, setSort] = useState(leadSortFromUrl(searchParams.get("sort")));
   const [notMessaged, setNotMessaged] = useState(searchParams.get("notMessaged") === "true");
   const [includeDoNotContact, setIncludeDoNotContact] = useState(searchParams.get("includeDoNotContact") === "true");
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const previousSortRef = useRef<string | null>(null);
   const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
   const [error, setError] = useState("");
@@ -380,6 +382,14 @@ export function SystemLeads() {
     setNotMessaged(searchParams.get("notMessaged") === "true");
     setIncludeDoNotContact(searchParams.get("includeDoNotContact") === "true");
   }, [searchParams]);
+  useEffect(() => {
+    if (!filterPanelOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFilterPanelOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [filterPanelOpen]);
   useEffect(() => {
     saveLastLeadsListUrl(filterUrl);
   }, [filterUrl]);
@@ -457,6 +467,7 @@ export function SystemLeads() {
           .includes(query.toLowerCase()),
     );
   const pagination = useListPagination(filtered);
+  const activeFilterCount = activeLeadFilterCount({ status, country, market, channel: channelFilter, duplicates, includeDoNotContact, phoneReview });
   useEffect(() => { pagination.setPage(1); }, [filterUrl]);
   const canClaim = session?.role === "admin" || session?.role === "sales_lead";
   async function claim(lead: Lead) {
@@ -484,7 +495,7 @@ export function SystemLeads() {
     >
       <div className="page-body list-page">
         {error && <p className="notice">{error}</p>}
-        <p className="outreach-quota-line">{session?.role === "admin" ? "Admin không giới hạn" : limits ? `Đã nhận ${limits.used}/${limits.limit} hôm nay` : <SkeletonBlock />}</p>
+        <p className="outreach-quota-line leads-quota-line">{session?.role === "admin" ? "Admin không giới hạn" : limits ? `Đã nhận ${limits.used}/${limits.limit} hôm nay` : <SkeletonBlock />}</p>
         <div className="toolbar">
           <input
             aria-label="Tìm khách hàng"
@@ -492,6 +503,11 @@ export function SystemLeads() {
             value={query}
             onChange={(e) => { setQuery(e.target.value); updateFilterParam("q", e.target.value); }}
           />
+          <button className="leads-filter-toggle" type="button" aria-expanded={filterPanelOpen} aria-controls="leads-filter-panel" onClick={() => setFilterPanelOpen((open) => !open)}>
+            Bộ lọc{activeFilterCount ? ` (${activeFilterCount})` : ""}
+          </button>
+          <div id="leads-filter-panel" className={`leads-filter-panel${filterPanelOpen ? " is-open" : ""}`}>
+            <button className="leads-filter-close" type="button" onClick={() => setFilterPanelOpen(false)}>Đóng bộ lọc</button>
           <select value={status} onChange={(e) => { setStatus(e.target.value); updateFilterParam("status", e.target.value === "all" ? "" : e.target.value); }}>
             <option value="all">Tất cả trạng thái</option>
             {STATUSES.map((s) => (
@@ -508,6 +524,7 @@ export function SystemLeads() {
           </select>
           <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>
           <select value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); updateFilterParam("channel", event.target.value === "all" ? "" : event.target.value); }} aria-label="Lọc kênh"><option value="all">Mọi kênh</option><option value="ig">Có IG</option><option value="phone">Có SĐT</option></select>
+          <div className="leads-sort-duplicate-cluster">
           <select value={notMessaged && sort === "createdAt_asc" ? "notMessagedOldest" : sort} onChange={(event) => {
             const selected = event.target.value;
             if (selected === "notMessagedOldest") {
@@ -525,10 +542,11 @@ export function SystemLeads() {
             <option value="createdAt_desc">Vào hệ thống: mới nhất trước</option>
           </select>
           <label className="filter-select-label">Bản trùng <select aria-label="Bản trùng" value={duplicates} onChange={(event) => { const mode = event.target.value as DuplicateMode; setDuplicates(mode); updateFilterParams({ duplicates: mode === "hide" ? "" : mode }); }}><option value="hide">Ẩn</option><option value="include">Hiện kèm</option><option value="only">Chỉ bản trùng</option></select></label>
+          </div>
           <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
           {notMessaged && <label className="filter-check"><input type="checkbox" checked={includeDoNotContact} onChange={(event) => { setIncludeDoNotContact(event.target.checked); updateFilterParam("includeDoNotContact", event.target.checked ? "true" : ""); }} /> Bao gồm Không liên hệ</label>}
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
-        </div>
+          </div>
         <div className="quick-filter-chips" role="group" aria-label="Lọc nhanh">
           {([["new", "Lead mới"], ["mine", "Của tôi"], ["reply", "Cần trả lời"]] as const).map(([value, label]) => <button key={value} className={`filter-chip ${quickFilter === value ? "is-active" : ""}`} type="button" aria-pressed={quickFilter === value} onClick={() => { const next = quickFilter === value ? "all" : value; setQuickFilter(next); updateFilterParam("quick", next === "all" ? "" : next); }}>{label}</button>)}
           <button className={`filter-chip ${notMessaged ? "is-active" : ""}`} type="button" aria-pressed={notMessaged} onClick={() => {
@@ -543,17 +561,18 @@ export function SystemLeads() {
             }
           }}>Chưa DM</button>
         </div>
+        </div>
         <div className="table-wrap list-scroll-region" data-scroll="list">
           <table className="data-table leads-table">
             <colgroup>
-              <col style={{ width: "29%" }} />
-              <col style={{ width: "12%" }} />
-              <col style={{ width: "7%" }} />
-              <col style={{ width: "8%" }} />
-              <col style={{ width: "8%" }} />
-              <col style={{ width: "12%" }} />
-              <col style={{ width: "12%" }} />
-              <col style={{ width: "12%" }} />
+              <col />
+              <col />
+              <col />
+              <col />
+              <col />
+              <col />
+              <col />
+              <col />
             </colgroup>
             <thead>
               <tr>
@@ -580,6 +599,7 @@ export function SystemLeads() {
                       className="lead-name-link"
                       href={`/leads/${lead._id}`}
                       scroll={false}
+                      title={lead.businessName}
                     >
                     {lead.businessName} {session?.role === 'admin' && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}
                     </Link>

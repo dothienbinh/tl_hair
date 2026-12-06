@@ -35,6 +35,18 @@ test("maps duplicate modes from legacy and canonical URL params", () => {
   assert.equal(writeDuplicatesParam(new URLSearchParams("duplicates=include"), "hide").toString(), "");
 });
 
+test("counts active non-default lead filters and ignores the default sort", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../lib/lead-filter-count.ts"), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const helpers = {};
+  new Function("exports", js)(helpers);
+  const count = helpers.activeLeadFilterCount;
+  const defaults = { status: "all", country: "all", market: "all", channel: "all", duplicates: "hide", includeDoNotContact: false, phoneReview: false };
+  assert.equal(count(defaults), 0);
+  assert.equal(count({ ...defaults, status: "contacted" }), 1);
+  assert.equal(count({ ...defaults, country: "US", market: "US", channel: "ig", duplicates: "include", includeDoNotContact: true, phoneReview: true }), 6);
+});
+
 test("calculates waited days on Ho Chi Minh calendar dates around UTC midnight", () => {
   const source = fs.readFileSync(path.join(__dirname, "../lib/waited-days.ts"), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;

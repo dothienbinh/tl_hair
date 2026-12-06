@@ -32,8 +32,10 @@ describe('customer list order and not-messaged filter', () => {
     await service.findAll({ notMessaged: true, sort: 'oldest', page: 2, limit: 10, market: 'US', search: 'Salon', missing: 'ig,phone' }, actor);
     const pipeline = aggregate.mock.calls[0][0];
     const match = pipeline.find((stage: any) => stage.$match)?.$match;
-    expect(match).toMatchObject({ status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true }, market: 'US' });
+    expect(match).toMatchObject({ status: 'new', doNotContact: { $ne: true }, market: 'US' });
     expect(match.$and).toBeDefined();
+    expect(JSON.stringify(match.$and)).toContain('ownerId');
+    expect(JSON.stringify(match.$and)).toContain('holdBy');
     expect(JSON.stringify(match.$and)).toContain('businessName');
     expect(JSON.stringify(match.$and)).toContain('"$options":"i"');
     const lookup = pipeline.find((stage: any) => stage.$lookup).$lookup;
@@ -62,7 +64,12 @@ describe('customer list order and not-messaged filter', () => {
     aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });
     await service.findAll({ notMessaged: true, duplicates: 'hide', sort: 'oldest' }, actor);
     const hidden = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
-    expect(hidden).toMatchObject({ status: 'new', hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } });
+    expect(hidden).toMatchObject({ status: 'new' });
+    expect(hidden.$and).toContainEqual({ $or: [
+      { hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } },
+      { ownerId: actor.id },
+      { holdBy: actor.id },
+    ] });
     expect(aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$sort)).toEqual({ $sort: { createdAt: 1, _id: 1 } });
 
     await service.findAll({ notMessaged: true, duplicates: 'only', sort: 'newest' }, actor);
@@ -73,6 +80,20 @@ describe('customer list order and not-messaged filter', () => {
     await service.findAll({ status: 'contacted', duplicates: 'include' }, actor);
     const included = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
     expect(included).toEqual({ status: 'contacted' });
+
+    await service.findAll({ status: 'contacted', duplicates: 'hide' }, actor);
+    const contactedHide = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
+    expect(contactedHide.status).toBe('contacted');
+    expect(contactedHide.$and).toContainEqual({ $or: [
+      { hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } },
+      { ownerId: actor.id },
+      { holdBy: actor.id },
+    ] });
+    // The two identity branches keep this caller's held/owned duplicates while excluding records assigned to others.
+    expect(contactedHide.$and[0].$or).toEqual(expect.arrayContaining([
+      { ownerId: actor.id },
+      { holdBy: actor.id },
+    ]));
 
     await service.findAll({ status: 'contacted', duplicates: 'only' }, actor);
     const only = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;

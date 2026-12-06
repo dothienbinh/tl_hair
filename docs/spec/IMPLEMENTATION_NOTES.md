@@ -179,7 +179,15 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 ### SE-fix-5 — Bộ lọc bản trùng và bảng Khách hàng hẹp
 
 - API `GET /api/leads` nhận `duplicates=hide|include|only`, mặc định hide; invalid trả 400 tiếng Việt. Chế độ only gồm cả `hiddenAsDuplicate` và `suspectedDuplicate`. Alias cũ `duplicate=1` ánh xạ only, `includeDuplicates=true` ánh xạ include; `duplicates` có ưu tiên khi truyền cùng alias. Chế độ include không loại bản ghi nào.
-- Ở `notMessaged` (và danh sách trạng thái Mới vốn đã loại trùng trước SE-fix-5), hide loại cả bản trùng và Nghi trùng. Trước batch này các danh sách ngoài trạng thái Mới mặc định vẫn hiển thị hai loại; để tương thích, hide mặc định giữ hành vi đó ở các danh sách này. Thống kê nhóm tuổi chờ tiếp tục dùng mặc định loại trùng.
+- `duplicates=hide` (mặc định/Ẩn) loại `hiddenAsDuplicate` và `suspectedDuplicate` ở mọi trạng thái và danh sách. Bản ghi đang được giữ hoặc sở hữu bởi người gọi (`holdBy`/`ownerId`) vẫn hiện với chính người đó. `include`, `only`, alias cũ, thống kê nhóm tuổi chờ và hàng đợi giữ nguyên hành vi.
 - Khách hàng có một select “Bản trùng” (Ẩn, Hiện kèm, Chỉ bản trùng) cạnh menu sắp xếp. URL lưu `duplicates=include|only`, bỏ tham số ở Ẩn; URL alias cũ được khôi phục. Không còn hai checkbox bản trùng; checkbox Không liên hệ vẫn giữ nguyên.
 - Bảng giữ vùng cuộn cố định và header dính khi cuộn cả hai chiều. Cột Đã chờ, Điểm, Thao tác có bề rộng ổn định; Thị trường có thể ellipsis trước, nút Nhận khách không bị cắt. Trường Điểm giữ nguyên vị trí và màu.
 - Kiểm thử: backend hide/include/only, alias, ưu tiên, lỗi 400 và kết hợp notMessaged/sort; frontend unit test ánh xạ URL; Playwright chọn only, kiểm tra URL/reload, bảng ở 820px/390px, không tràn ngang trang và sidebar ổn định.
+
+### SE-fix-5b
+
+- Bảng Khách hàng dùng chiều rộng khung ở 1440px với vùng dự phòng cuộn ngang từ 1080px trở xuống; Thị trường và tên khách nhận phần chiều rộng co lại, tên và thị trường có `title`, các cột điểm/chờ/trùng/trạng thái/người giữ/thao tác giữ bề rộng đủ dùng. Nút Nhận khách có khoảng đệm phải tối thiểu 12px.
+- Menu sắp xếp và bộ lọc Bản trùng nằm trong một cụm không tách dòng ở 1440px/820px; cụm xếp dọc ở màn hình tới 480px.
+- Playwright kiểm tra độ khít bảng và cụm bộ lọc bằng dữ liệu mock có tên/thị trường dài, gồm thời gian chờ 120 ngày.
+- Tại breakpoint 480px trở xuống, màn Khách hàng chỉ để lộ ô tìm kiếm, chip lọc nhanh và nút `Bộ lọc (n)`; n đếm các bộ lọc đang bật trong panel, không tính sắp xếp. Panel có `aria-expanded`/`aria-controls`, đóng bằng Escape hoặc nút Đóng bộ lọc; thay đổi cập nhật URL ngay như trước. Ở 820px và desktop, bố cục menu không đổi.
+- Kiểm thử bổ sung bộ đếm filter và Playwright tại 390×900 cho panel đóng/mở, lựa chọn trạng thái, ít nhất bốn hàng nhìn thấy, không tràn ngang trang và sidebar ổn định.

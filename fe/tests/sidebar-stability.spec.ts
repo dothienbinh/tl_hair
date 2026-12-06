@@ -143,6 +143,8 @@ test('duplicate select persists and the leads table stays usable at narrow width
   await page.goto('/leads');
   const duplicateSelect = page.getByRole('combobox', { name: 'Bản trùng' });
   await expect(duplicateSelect).toHaveValue('hide');
+  await expect(page.locator('.leads-table tbody')).not.toContainText('Salon Trùng Đã Gắn Nhãn');
+  await expect(page.locator('.leads-table tbody')).not.toContainText('Salon Nghi Trùng');
   await duplicateSelect.selectOption('only');
   await expect(page).toHaveURL(/duplicates=only/);
   await expect(page.locator('.leads-table tbody tr')).toHaveCount(2);
@@ -151,6 +153,41 @@ test('duplicate select persists and the leads table stays usable at narrow width
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'Bản trùng' })).toHaveValue('only');
   await expect(page.locator('.leads-table tbody tr')).toHaveCount(2);
+
+  for (const width of [1440, 820]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const sortSelect = page.getByRole('combobox', { name: 'Sắp xếp khách hàng' });
+    const duplicateLabelSelect = page.getByRole('combobox', { name: 'Bản trùng' });
+    const clusterPositions = await page.evaluate(() => {
+      const sort = document.querySelector<HTMLSelectElement>('select[aria-label="Sắp xếp khách hàng"]')!.getBoundingClientRect();
+      const duplicates = document.querySelector<HTMLSelectElement>('select[aria-label="Bản trùng"]')!.getBoundingClientRect();
+      return { sortTop: sort.top, duplicateTop: duplicates.top, sortRight: sort.right, duplicateLeft: duplicates.left };
+    });
+    expect(Math.abs(clusterPositions.sortTop - clusterPositions.duplicateTop)).toBeLessThanOrEqual(4);
+    expect(clusterPositions.duplicateLeft).toBeGreaterThan(clusterPositions.sortRight);
+
+    if (width === 1440) {
+      const fit = await page.evaluate(() => {
+        const frame = document.querySelector<HTMLElement>('.list-scroll-region[data-scroll="list"]')!;
+        const button = document.querySelector<HTMLButtonElement>('.leads-table tbody button')!;
+        const buttonRect = button.getBoundingClientRect();
+        const frameRect = frame.getBoundingClientRect();
+        return {
+          frameScrollWidth: frame.scrollWidth,
+          frameClientWidth: frame.clientWidth,
+          rightGap: frameRect.right - buttonRect.right,
+          waitedContentFits: [...document.querySelectorAll<HTMLElement>('.waited-cell')].every((cell) => cell.scrollWidth <= cell.clientWidth),
+          scoreContentFits: [...document.querySelectorAll<HTMLElement>('.leads-table tbody td:nth-child(3)')].every((cell) => cell.scrollWidth <= cell.clientWidth),
+        };
+      });
+      expect(fit.frameScrollWidth).toBeLessThanOrEqual(fit.frameClientWidth);
+      expect(fit.rightGap).toBeGreaterThanOrEqual(12);
+      expect(fit.waitedContentFits).toBe(true);
+      expect(fit.scoreContentFits).toBe(true);
+      await expect(page.locator('.waited-cell').filter({ hasText: '120 ngày' })).toHaveCount(1);
+      await expect(page.locator('.leads-table tbody a[title="Salon Trùng Đã Gắn Nhãn với Tên Thương Mại Rất Dài"]')).toBeVisible();
+    }
+  }
 
   for (const width of [820, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -171,6 +208,37 @@ test('duplicate select persists and the leads table stays usable at narrow width
     expect(overflow).toBe(true);
     await expect(page.locator('aside.sidebar')).toBeVisible();
   }
+});
+
+test('mobile leads filters collapse into an accessible panel while rows stay visible', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/leads');
+  const filterButton = page.getByRole('button', { name: 'Bộ lọc', exact: true });
+  await expect(filterButton).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.leads-filter-panel')).toBeHidden();
+  await expect(page.getByLabel('Tìm khách hàng')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Lọc nhanh' })).toBeVisible();
+  await expect.poll(() => page.locator('.leads-table tbody tr').count()).toBeGreaterThanOrEqual(4);
+  const visibleRows = await page.locator('.leads-table tbody tr').evaluateAll((rows) => rows.filter((row) => {
+    const rect = row.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= window.innerHeight;
+  }).length);
+  expect(visibleRows).toBeGreaterThanOrEqual(4);
+
+  await filterButton.click();
+  await expect(filterButton).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#leads-filter-panel')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Sắp xếp khách hàng' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Bản trùng' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#leads-filter-panel')).toBeHidden();
+  await filterButton.click();
+  await page.getByRole('combobox').filter({ has: page.locator('option[value="contacted"]') }).selectOption('contacted');
+  await expect(page.getByRole('button', { name: 'Bộ lọc (1)', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/status=contacted/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await expect(page.locator('aside.sidebar')).toBeVisible();
 });
 
 test('live lead detail shows message actions and score history, and saves SE-fix-1 screenshots', async ({ page }) => {

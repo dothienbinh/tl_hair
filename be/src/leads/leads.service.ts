@@ -406,9 +406,14 @@ export class LeadsService implements OnModuleInit {
     const duplicateMode = duplicates ?? 'hide';
     if (duplicateMode === 'only') {
       query.$or = [{ hiddenAsDuplicate: true }, { suspectedDuplicate: true }];
-    } else if (duplicateMode === 'hide' && (notMessaged || query.status === 'new')) {
-      query.hiddenAsDuplicate = { $ne: true };
-      query.suspectedDuplicate = { $ne: true };
+    } else if (duplicateMode === 'hide') {
+      const andFilters: Record<string, unknown>[] = query.$and ?? [];
+      andFilters.push({ $or: [
+        { hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } },
+        { ownerId: actor.id },
+        { holdBy: actor.id },
+      ] });
+      query.$and = andFilters;
     }
     if (filter.phoneReview) query.phoneNeedsReview = true;
     const andFilters: Record<string, unknown>[] = query.$and ?? [];

@@ -28,10 +28,15 @@ const lead = {
   lastUpdatedBy: { actorType: 'user', actorId: 'playwright-admin', actorLabel: 'Playwright Admin', at: '2026-12-01T10:00:00.000Z' },
 };
 const duplicateLeads = [
-  { ...lead, _id: 'lead-hidden-duplicate', businessName: 'Salon Trùng Đã Gắn Nhãn', hiddenAsDuplicate: true, duplicateOf: lead._id },
+  { ...lead, _id: 'lead-hidden-duplicate', businessName: 'Salon Trùng Đã Gắn Nhãn với Tên Thương Mại Rất Dài', city: 'San Fernando Valley, Los Angeles Metropolitan Area', country: 'United States of America', createdAt: new Date(Date.now() - 120 * 24 * 60 * 60 * 1000).toISOString(), hiddenAsDuplicate: true, duplicateOf: lead._id },
   { ...lead, _id: 'lead-suspected-duplicate', businessName: 'Salon Nghi Trùng', suspectedDuplicate: true, suspectedDuplicateOf: lead._id },
 ];
-const leadRows = [lead, ...duplicateLeads];
+const extraLeads = [
+  { ...lead, _id: 'lead-playwright-2', businessName: 'Salon Riverside', status: 'contacted', canClaim: false, inQueue: false },
+  { ...lead, _id: 'lead-playwright-3', businessName: 'Salon Midtown', status: 'replied', canClaim: false, inQueue: false },
+  { ...lead, _id: 'lead-playwright-4', businessName: 'Salon Brooklyn', status: 'new' },
+];
+const leadRows = [lead, ...extraLeads, ...duplicateLeads];
 const template = { _id: 'template-1', name: 'Mẫu chào salon', channel: 'instagram', body: 'Xin chào Salon Exemple!', active: true, usageCount: 1, replyCount: 0 };
 const message = { _id: 'message-1', direction: 'outbound', channel: 'instagram', body: 'Xin chào, tôi muốn giới thiệu sản phẩm tóc.', occurredAt: '2026-12-01T10:00:00.000Z', actorType: 'sales_bot', actorLabel: 'Bot sales' };
 
@@ -76,8 +81,11 @@ const server = http.createServer((req, res) => {
     const mode = url.searchParams.get('duplicates') || (url.searchParams.get('duplicate') === '1' ? 'only' : url.searchParams.get('includeDuplicates') === 'true' ? 'include' : 'hide');
     const notMessaged = url.searchParams.get('notMessaged') === 'true';
     let rows = leadRows;
+    const status = url.searchParams.get('status');
+    if (status) rows = rows.filter((item) => item.status === status);
     if (mode === 'only') rows = rows.filter((item) => item.hiddenAsDuplicate || item.suspectedDuplicate);
-    else if (mode === 'hide' && notMessaged) rows = rows.filter((item) => !item.hiddenAsDuplicate && !item.suspectedDuplicate);
+    else if (mode === 'hide') rows = rows.filter((item) => (!item.hiddenAsDuplicate && !item.suspectedDuplicate) || item.ownerId === user.id || item.holdBy === user.id);
+    if (notMessaged && !url.searchParams.has('includeDoNotContact')) rows = rows.filter((item) => item.status === 'new' && !item.doNotContact);
     return send(rows);
   }
   if (req.method === 'GET' && path === '/api/message-templates') return send([template]);
