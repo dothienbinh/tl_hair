@@ -297,7 +297,7 @@ function parseError(body: string, status: number) {
 
 export type LeadListOptions = {
   skip?: number; limit?: number; page?: number; status?: string; sort?: 'score_desc' | 'createdAt_asc' | 'createdAt_desc' | 'oldest' | 'newest';
-  notMessaged?: boolean; includeDoNotContact?: boolean; includeDuplicates?: boolean;
+  notMessaged?: boolean; includeDoNotContact?: boolean; includeDuplicates?: boolean; duplicates?: 'hide' | 'include' | 'only';
   market?: string; source?: string; type?: string; search?: string; missing?: string;
 };
 
@@ -310,7 +310,8 @@ export async function getLeads(phoneReview = false, options: LeadListOptions = {
   if (options.sort) params.set('sort', options.sort);
   if (options.notMessaged) params.set('notMessaged', 'true');
   if (options.includeDoNotContact) params.set('includeDoNotContact', 'true');
-  if (options.includeDuplicates) params.set('includeDuplicates', 'true');
+  if (options.duplicates && options.duplicates !== 'hide') params.set('duplicates', options.duplicates);
+  else if (options.includeDuplicates) params.set('includeDuplicates', 'true');
   for (const key of ['market', 'source', 'type', 'search', 'missing'] as const) if (options[key]) params.set(key, options[key]!);
   return { data: await request<Lead[]>(`/leads?${params}`), isDemo: false };
 }

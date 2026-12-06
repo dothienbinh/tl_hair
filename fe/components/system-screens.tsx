@@ -71,6 +71,7 @@ import { conversationActorLabel, disabledContactReason, websiteDomain } from "..
 import { canAccessNav } from "../lib/nav-permissions";
 import { formatReportDate, maskReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
 import { waitedLabel } from "../lib/waited-days";
+import { duplicatesFromSearchParams, writeDuplicatesParam, type DuplicateMode } from "../lib/duplicate-mode";
 
 import { Pagination, useListPagination } from "./ui";
 
@@ -316,13 +317,12 @@ export function SystemLeads() {
   const [country, setCountry] = useState(searchParams.get("country") ?? "all");
   const [market, setMarket] = useState(searchParams.get("market") ?? "all");
   const [phoneReview, setPhoneReview] = useState(searchParams.get("phoneReview") === "1");
-  const [duplicateOnly, setDuplicateOnly] = useState(searchParams.get("duplicate") === "1");
+  const [duplicates, setDuplicates] = useState<DuplicateMode>(() => duplicatesFromSearchParams(searchParams));
   const [quickFilter, setQuickFilter] = useState(searchParams.get("quick") ?? "all");
   const [channelFilter, setChannelFilter] = useState(searchParams.get("channel") ?? "all");
   const [sort, setSort] = useState(leadSortFromUrl(searchParams.get("sort")));
   const [notMessaged, setNotMessaged] = useState(searchParams.get("notMessaged") === "true");
   const [includeDoNotContact, setIncludeDoNotContact] = useState(searchParams.get("includeDoNotContact") === "true");
-  const [includeDuplicates, setIncludeDuplicates] = useState(searchParams.get("includeDuplicates") === "true");
   const previousSortRef = useRef<string | null>(null);
   const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
   const [error, setError] = useState("");
@@ -337,8 +337,14 @@ export function SystemLeads() {
     router.replace(nextUrl, { scroll: false });
   };
   const updateFilterParams = (patches: Record<string, string>) => {
-    const next = new URLSearchParams(filterParamsRef.current);
+    let next = new URLSearchParams(filterParamsRef.current);
+    if (patches.duplicates !== undefined) next = writeDuplicatesParam(next, (patches.duplicates || "hide") as DuplicateMode);
     for (const [key, value] of Object.entries(patches)) if (value) next.set(key, value); else next.delete(key);
+    if (patches.duplicates !== undefined) {
+      next.delete("duplicate");
+      next.delete("includeDuplicates");
+      if (!patches.duplicates) next.delete("duplicates");
+    }
     filterParamsRef.current = next;
     const nextUrl = `/leads${next.size ? `?${next}` : ""}`;
     saveLastLeadsListUrl(nextUrl);
@@ -347,7 +353,7 @@ export function SystemLeads() {
   const load = () =>
     cachedRequest("leads", () => Promise.all([getAllLeads(false, {
       status: status === "all" ? undefined : status, sort: sort as "score_desc" | "createdAt_asc" | "createdAt_desc",
-      notMessaged, includeDoNotContact, includeDuplicates: includeDuplicates || duplicateOnly,
+      notMessaged, includeDoNotContact, duplicates,
     }), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
       onValue: ({ leads: rows, counter }) => {
         setLeads(rows);
@@ -359,7 +365,7 @@ export function SystemLeads() {
       .catch(() => setError("Không tải được danh sách khách hàng."));
   useEffect(() => {
     void load();
-  }, [status, sort, notMessaged, includeDoNotContact, includeDuplicates, duplicateOnly]);
+  }, [status, sort, notMessaged, includeDoNotContact, duplicates]);
   useEffect(() => {
     filterParamsRef.current = new URLSearchParams(searchParams.toString());
     setQuery(searchParams.get("q") ?? "");
@@ -367,13 +373,12 @@ export function SystemLeads() {
     setCountry(searchParams.get("country") ?? "all");
     setMarket(searchParams.get("market") ?? "all");
     setPhoneReview(searchParams.get("phoneReview") === "1");
-    setDuplicateOnly(searchParams.get("duplicate") === "1");
+    setDuplicates(duplicatesFromSearchParams(searchParams));
     setQuickFilter(searchParams.get("quick") ?? "all");
     setChannelFilter(searchParams.get("channel") ?? "all");
     setSort(leadSortFromUrl(searchParams.get("sort")));
     setNotMessaged(searchParams.get("notMessaged") === "true");
     setIncludeDoNotContact(searchParams.get("includeDoNotContact") === "true");
-    setIncludeDuplicates(searchParams.get("includeDuplicates") === "true");
   }, [searchParams]);
   useEffect(() => {
     saveLastLeadsListUrl(filterUrl);
@@ -444,7 +449,7 @@ export function SystemLeads() {
         (country === "all" || lead.country === country) &&
         (market === "all" || lead.market === market) &&
         (!phoneReview || lead.phoneNeedsReview) &&
-        (!duplicateOnly || lead.hiddenAsDuplicate) &&
+        (duplicates !== "only" || lead.hiddenAsDuplicate || lead.suspectedDuplicate) &&
         (quickFilter === "all" || (quickFilter === "new" && lead.status === "new") || (quickFilter === "mine" && (lead.ownerId === session?.id || lead.holdBy === session?.id)) || (quickFilter === "reply" && lead.status === "replied")) &&
         (channelFilter === "all" || (channelFilter === "ig" && Boolean(lead.instagramUrl || lead.instagramHandle)) || (channelFilter === "phone" && Boolean(lead.phoneE164 || lead.phone || lead.whatsappE164 || lead.whatsapp))) &&
         `${lead.businessName} ${lead.city ?? ""} ${lead.phone ?? ""} ${lead.instagramHandle ?? ""}`
@@ -510,8 +515,8 @@ export function SystemLeads() {
               setNotMessaged(true); setSort("createdAt_asc");
               updateFilterParams({ notMessaged: "true", sort: "oldest" });
             } else {
-              setNotMessaged(false); setSort(selected); setIncludeDoNotContact(false); setIncludeDuplicates(false);
-              updateFilterParams({ notMessaged: "", sort: selected === "score_desc" ? "" : selected, includeDoNotContact: "", includeDuplicates: "" });
+              setNotMessaged(false); setSort(selected); setIncludeDoNotContact(false);
+              updateFilterParams({ notMessaged: "", sort: selected === "score_desc" ? "" : selected, includeDoNotContact: "" });
             }
           }} aria-label="Sắp xếp khách hàng">
             <option value="score_desc">Điểm tiềm năng (mặc định)</option>
@@ -519,10 +524,9 @@ export function SystemLeads() {
             <option value="createdAt_asc">Vào hệ thống: cũ nhất trước</option>
             <option value="createdAt_desc">Vào hệ thống: mới nhất trước</option>
           </select>
+          <label className="filter-select-label">Bản trùng <select aria-label="Bản trùng" value={duplicates} onChange={(event) => { const mode = event.target.value as DuplicateMode; setDuplicates(mode); updateFilterParams({ duplicates: mode === "hide" ? "" : mode }); }}><option value="hide">Ẩn</option><option value="include">Hiện kèm</option><option value="only">Chỉ bản trùng</option></select></label>
           <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
-          <label className="filter-check"><input type="checkbox" checked={duplicateOnly} onChange={(event) => { setDuplicateOnly(event.target.checked); updateFilterParam("duplicate", event.target.checked ? "1" : ""); }} /> Bản trùng</label>
           {notMessaged && <label className="filter-check"><input type="checkbox" checked={includeDoNotContact} onChange={(event) => { setIncludeDoNotContact(event.target.checked); updateFilterParam("includeDoNotContact", event.target.checked ? "true" : ""); }} /> Bao gồm Không liên hệ</label>}
-          {notMessaged && <label className="filter-check"><input type="checkbox" checked={includeDuplicates} onChange={(event) => { setIncludeDuplicates(event.target.checked); updateFilterParam("includeDuplicates", event.target.checked ? "true" : ""); }} /> Bao gồm bản trùng</label>}
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
         </div>
         <div className="quick-filter-chips" role="group" aria-label="Lọc nhanh">
@@ -534,8 +538,8 @@ export function SystemLeads() {
               updateFilterParams({ notMessaged: "true", sort: "oldest" });
             } else {
               const restored = previousSortRef.current ?? "score_desc";
-              setNotMessaged(false); setSort(restored); setIncludeDoNotContact(false); setIncludeDuplicates(false);
-              updateFilterParams({ notMessaged: "", sort: restored === "score_desc" ? "" : restored, includeDoNotContact: "", includeDuplicates: "" });
+              setNotMessaged(false); setSort(restored); setIncludeDoNotContact(false);
+              updateFilterParams({ notMessaged: "", sort: restored === "score_desc" ? "" : restored, includeDoNotContact: "" });
             }
           }}>Chưa DM</button>
         </div>
@@ -584,9 +588,8 @@ export function SystemLeads() {
                     </div>
                     {lead.hiddenAsDuplicate && lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Khách chính</Link>}
                   </td>
-                  <td>
-                    {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") ||
-                      "—"}
+                  <td title={[lead.city, countryName(lead.country)].filter(Boolean).join(", ") || "—"}>
+                    {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") || "—"}
                   </td>
                   <td>
                     <LeadListScore lead={lead} />

@@ -57,6 +57,39 @@ describe('customer list order and not-messaged filter', () => {
     await expect(service.findAll({ sort: 'random' }, actor)).rejects.toThrow('Tham số sort');
   });
 
+  it('supports duplicate hide/include/only modes with aliases and explicit precedence', async () => {
+    const { service, aggregate } = listService();
+    aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });
+    await service.findAll({ notMessaged: true, duplicates: 'hide', sort: 'oldest' }, actor);
+    const hidden = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
+    expect(hidden).toMatchObject({ status: 'new', hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } });
+    expect(aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$sort)).toEqual({ $sort: { createdAt: 1, _id: 1 } });
+
+    await service.findAll({ notMessaged: true, duplicates: 'only', sort: 'newest' }, actor);
+    const notMessagedOnlyPipeline = aggregate.mock.calls.at(-1)![0];
+    expect(notMessagedOnlyPipeline.find((stage: any) => stage.$match).$match).toMatchObject({ status: 'new', $or: [{ hiddenAsDuplicate: true }, { suspectedDuplicate: true }] });
+    expect(notMessagedOnlyPipeline.find((stage: any) => stage.$sort)).toEqual({ $sort: { createdAt: -1, _id: 1 } });
+
+    await service.findAll({ status: 'contacted', duplicates: 'include' }, actor);
+    const included = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
+    expect(included).toEqual({ status: 'contacted' });
+
+    await service.findAll({ status: 'contacted', duplicates: 'only' }, actor);
+    const only = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
+    expect(only).toEqual({ status: 'contacted', $or: [{ hiddenAsDuplicate: true }, { suspectedDuplicate: true }] });
+
+    await service.findAll({ status: 'contacted', duplicateOnlyAlias: true, includeDuplicates: true }, actor);
+    const oldOnly = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
+    expect(oldOnly.$or).toEqual([{ hiddenAsDuplicate: true }, { suspectedDuplicate: true }]);
+    await service.findAll({ notMessaged: true, includeDuplicates: true }, actor);
+    const oldInclude = aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$match).$match;
+    expect(oldInclude.hiddenAsDuplicate).toBeUndefined();
+    expect(oldInclude.suspectedDuplicate).toBeUndefined();
+
+    await expect(service.findAll({ duplicates: 'sometimes' }, actor)).rejects.toThrow('Tham số duplicates');
+    await expect(service.findAll({ duplicates: 'sometimes' }, actor)).rejects.toThrow(BadRequestException);
+  });
+
   it('keeps the sales queue’s established potential-score ordering unchanged', async () => {
     const { service, aggregate } = listService();
     aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });

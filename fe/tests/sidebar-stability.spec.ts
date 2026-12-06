@@ -138,6 +138,41 @@ test('leads list scrolls inside its fixed region without scrolling the document'
   expect(pageScroll.headerBackground).not.toBe('rgba(0, 0, 0, 0)');
 });
 
+test('duplicate select persists and the leads table stays usable at narrow widths', async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.goto('/leads');
+  const duplicateSelect = page.getByRole('combobox', { name: 'Bản trùng' });
+  await expect(duplicateSelect).toHaveValue('hide');
+  await duplicateSelect.selectOption('only');
+  await expect(page).toHaveURL(/duplicates=only/);
+  await expect(page.locator('.leads-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('.leads-table tbody')).toContainText('Salon Trùng Đã Gắn Nhãn');
+  await expect(page.locator('.leads-table tbody')).toContainText('Salon Nghi Trùng');
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Bản trùng' })).toHaveValue('only');
+  await expect(page.locator('.leads-table tbody tr')).toHaveCount(2);
+
+  for (const width of [820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const region = page.locator('.list-scroll-region[data-scroll="list"]');
+    const waitCell = page.locator('.leads-table tbody tr').first().locator('.waited-cell');
+    await expect(waitCell).toBeVisible();
+    expect(await waitCell.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await region.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+    const button = page.getByRole('button', { name: 'Nhận khách' }).first();
+    await expect(button).toBeVisible();
+    const withinFrame = await page.evaluate(() => {
+      const frame = document.querySelector('.list-scroll-region[data-scroll="list"]')!.getBoundingClientRect();
+      const buttonRect = document.querySelector('.leads-table tbody button')!.getBoundingClientRect();
+      return buttonRect.left >= frame.left && buttonRect.right <= frame.right;
+    });
+    expect(withinFrame).toBe(true);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+    expect(overflow).toBe(true);
+    await expect(page.locator('aside.sidebar')).toBeVisible();
+  }
+});
+
 test('live lead detail shows message actions and score history, and saves SE-fix-1 screenshots', async ({ page }) => {
   const shotDir = path.join(os.tmpdir(), 'tlhair-codex-logs', 'se-fix-1-shots');
   fs.mkdirSync(shotDir, { recursive: true });

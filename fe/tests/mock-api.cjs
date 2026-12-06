@@ -27,6 +27,11 @@ const lead = {
   website: 'https://www.example-salon.com/about?ref=playwright',
   lastUpdatedBy: { actorType: 'user', actorId: 'playwright-admin', actorLabel: 'Playwright Admin', at: '2026-12-01T10:00:00.000Z' },
 };
+const duplicateLeads = [
+  { ...lead, _id: 'lead-hidden-duplicate', businessName: 'Salon Trùng Đã Gắn Nhãn', hiddenAsDuplicate: true, duplicateOf: lead._id },
+  { ...lead, _id: 'lead-suspected-duplicate', businessName: 'Salon Nghi Trùng', suspectedDuplicate: true, suspectedDuplicateOf: lead._id },
+];
+const leadRows = [lead, ...duplicateLeads];
 const template = { _id: 'template-1', name: 'Mẫu chào salon', channel: 'instagram', body: 'Xin chào Salon Exemple!', active: true, usageCount: 1, replyCount: 0 };
 const message = { _id: 'message-1', direction: 'outbound', channel: 'instagram', body: 'Xin chào, tôi muốn giới thiệu sản phẩm tóc.', occurredAt: '2026-12-01T10:00:00.000Z', actorType: 'sales_bot', actorLabel: 'Bot sales' };
 
@@ -67,7 +72,14 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && path === '/leads/lead-playwright/status-history') return send([]);
   if (req.method === 'GET' && path === '/leads/lead-playwright/orders') return send([]);
   if (req.method === 'GET' && path === '/leads/lead-playwright') return send(lead);
-  if (req.method === 'GET' && path === '/leads' && url.searchParams.has('limit')) return send([lead]);
+  if (req.method === 'GET' && path === '/leads' && url.searchParams.has('limit')) {
+    const mode = url.searchParams.get('duplicates') || (url.searchParams.get('duplicate') === '1' ? 'only' : url.searchParams.get('includeDuplicates') === 'true' ? 'include' : 'hide');
+    const notMessaged = url.searchParams.get('notMessaged') === 'true';
+    let rows = leadRows;
+    if (mode === 'only') rows = rows.filter((item) => item.hiddenAsDuplicate || item.suspectedDuplicate);
+    else if (mode === 'hide' && notMessaged) rows = rows.filter((item) => !item.hiddenAsDuplicate && !item.suspectedDuplicate);
+    return send(rows);
+  }
   if (req.method === 'GET' && path === '/api/message-templates') return send([template]);
   if (req.method === 'GET' && path === '/users') return send([{ _id: 'playwright-admin', name: 'Playwright Admin', email: 'admin@example.test', role: 'admin', active: true }]);
   if (req.method === 'GET' && path === '/assets') return send({ folders: [], assets: [] });

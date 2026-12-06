@@ -246,6 +246,8 @@ export class LeadsController {
     @Query('sort') sort: string | undefined,
     @Query('notMessaged') notMessaged: string | undefined,
     @Query('includeDoNotContact') includeDoNotContact: string | undefined,
+    @Query('duplicates') duplicates: string | undefined,
+    @Query('duplicate') duplicate: string | undefined,
     @Query('includeDuplicates') includeDuplicates: string | undefined,
     @Query('market') market: string | undefined,
     @Query('source') source: string | undefined,
@@ -258,7 +260,7 @@ export class LeadsController {
       status, limit: limit === undefined ? 100 : Number(limit), skip: skip === undefined ? undefined : Number(skip),
       page: page === undefined ? undefined : Number(page), phoneReview: phoneReview === '1',
       sort, notMessaged: notMessaged === 'true', includeDoNotContact: includeDoNotContact === 'true',
-      includeDuplicates: includeDuplicates === 'true', market, source, type, search, missing,
+      duplicates, duplicateOnlyAlias: duplicate === '1', includeDuplicates: includeDuplicates === 'true', market, source, type, search, missing,
     }, actor);
   }
 

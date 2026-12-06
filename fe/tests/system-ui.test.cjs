@@ -19,6 +19,22 @@ test("formats report calendar dates without timezone shifting", () => {
   assert.equal(presentationExports.formatDateOnly("2026-11-07"), "07/11/2026");
 });
 
+test("maps duplicate modes from legacy and canonical URL params", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../lib/duplicate-mode.ts"), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const helpers = {};
+  new Function("exports", js)(helpers);
+  const { duplicatesFromSearchParams, writeDuplicatesParam } = helpers;
+  assert.equal(duplicatesFromSearchParams(new URLSearchParams()), "hide");
+  assert.equal(duplicatesFromSearchParams(new URLSearchParams("duplicate=1")), "only");
+  assert.equal(duplicatesFromSearchParams(new URLSearchParams("includeDuplicates=true")), "include");
+  assert.equal(duplicatesFromSearchParams(new URLSearchParams("duplicates=only&duplicate=1")), "only");
+  assert.equal(duplicatesFromSearchParams(new URLSearchParams("duplicates=include&duplicate=1")), "include");
+  assert.equal(duplicatesFromSearchParams(new URLSearchParams("duplicates=invalid&duplicate=1")), "hide");
+  assert.equal(writeDuplicatesParam(new URLSearchParams("duplicate=1&includeDuplicates=true"), "only").toString(), "duplicates=only");
+  assert.equal(writeDuplicatesParam(new URLSearchParams("duplicates=include"), "hide").toString(), "");
+});
+
 test("calculates waited days on Ho Chi Minh calendar dates around UTC midnight", () => {
   const source = fs.readFileSync(path.join(__dirname, "../lib/waited-days.ts"), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;

@@ -389,18 +389,27 @@ export class LeadsService implements OnModuleInit {
 
   async findAll(filter: {
     status?: string; limit?: number; skip?: number; page?: number; phoneReview?: boolean;
-    sort?: string; notMessaged?: boolean; includeDoNotContact?: boolean; includeDuplicates?: boolean;
+    sort?: string; notMessaged?: boolean; includeDoNotContact?: boolean; duplicates?: string; duplicateOnlyAlias?: boolean; includeDuplicates?: boolean;
     market?: string; source?: string; type?: string; search?: string; missing?: string;
   }, actor: Actor) {
     await this.expireHolds();
     const sort = normalizeLeadSort(filter.sort);
     if (!sort) throw new BadRequestException('Tham số sort chỉ nhận score_desc, createdAt_asc, createdAt_desc, oldest hoặc newest');
+    const duplicates = filter.duplicates ?? (filter.duplicateOnlyAlias ? 'only' : filter.includeDuplicates ? 'include' : undefined);
+    if (duplicates !== undefined && !['hide', 'include', 'only'].includes(duplicates)) {
+      throw new BadRequestException('Tham số duplicates chỉ nhận hide, include hoặc only');
+    }
     const notMessaged = filter.notMessaged === true;
     const query: Record<string, any> = filter.status ? { status: filter.status } : {};
     if (notMessaged) query.status = 'new';
     if ((notMessaged || query.status === 'new') && !filter.includeDoNotContact) query.doNotContact = { $ne: true };
-    if ((notMessaged || query.status === 'new') && !filter.includeDuplicates) query.hiddenAsDuplicate = { $ne: true };
-    if (notMessaged && !filter.includeDuplicates) query.suspectedDuplicate = { $ne: true };
+    const duplicateMode = duplicates ?? 'hide';
+    if (duplicateMode === 'only') {
+      query.$or = [{ hiddenAsDuplicate: true }, { suspectedDuplicate: true }];
+    } else if (duplicateMode === 'hide' && (notMessaged || query.status === 'new')) {
+      query.hiddenAsDuplicate = { $ne: true };
+      query.suspectedDuplicate = { $ne: true };
+    }
     if (filter.phoneReview) query.phoneNeedsReview = true;
     const andFilters: Record<string, unknown>[] = query.$and ?? [];
     for (const [key, value] of [['market', filter.market], ['source', filter.source], ['type', filter.type]] as const) {
