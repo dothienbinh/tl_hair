@@ -219,6 +219,15 @@ test('mobile leads filters collapse into an accessible panel while rows stay vis
   await expect(page.locator('.leads-filter-panel')).toBeHidden();
   await expect(page.getByLabel('Tìm khách hàng')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Lọc nhanh' })).toBeVisible();
+  const searchRowAlignment = await page.evaluate(() => {
+    const search = document.querySelector<HTMLInputElement>('[aria-label="Tìm khách hàng"]')!.getBoundingClientRect();
+    const filter = document.querySelector<HTMLButtonElement>('.leads-filter-toggle')!.getBoundingClientRect();
+    const frame = document.querySelector<HTMLElement>('.list-scroll-region[data-scroll="list"]')!.getBoundingClientRect();
+    return { searchLeft: search.left, frameLeft: frame.left, rowRight: Math.max(search.right, filter.right), frameRight: frame.right, searchTop: search.top, filterTop: filter.top };
+  });
+  expect(Math.abs(searchRowAlignment.searchLeft - searchRowAlignment.frameLeft)).toBeLessThanOrEqual(1);
+  expect(Math.abs(searchRowAlignment.rowRight - searchRowAlignment.frameRight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(searchRowAlignment.searchTop - searchRowAlignment.filterTop)).toBeLessThanOrEqual(2);
   await expect.poll(() => page.locator('.leads-table tbody tr').count()).toBeGreaterThanOrEqual(4);
   const visibleRows = await page.locator('.leads-table tbody tr').evaluateAll((rows) => rows.filter((row) => {
     const rect = row.getBoundingClientRect();
@@ -229,6 +238,24 @@ test('mobile leads filters collapse into an accessible panel while rows stay vis
   await filterButton.click();
   await expect(filterButton).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#leads-filter-panel')).toBeVisible();
+  const panelControlLayout = await page.locator('#leads-filter-panel').evaluate((panel) => {
+    const style = getComputedStyle(panel);
+    const panelRect = panel.getBoundingClientRect();
+    const contentLeft = panelRect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const contentRight = panelRect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    const selects = [...panel.querySelectorAll('select')].map((select) => {
+      const rect = select.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, width: rect.width };
+    });
+    return { scrollWidth: panel.scrollWidth, clientWidth: panel.clientWidth, contentLeft, contentRight, selects };
+  });
+  expect(panelControlLayout.selects).toHaveLength(6);
+  expect(panelControlLayout.scrollWidth).toBeLessThanOrEqual(panelControlLayout.clientWidth);
+  for (const select of panelControlLayout.selects) {
+    expect(Math.abs(select.left - panelControlLayout.contentLeft)).toBeLessThanOrEqual(1);
+    expect(Math.abs(select.right - panelControlLayout.contentRight)).toBeLessThanOrEqual(1);
+    expect(Math.abs(select.width - panelControlLayout.selects[0].width)).toBeLessThanOrEqual(1);
+  }
   await expect(page.getByRole('combobox', { name: 'Sắp xếp khách hàng' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Bản trùng' })).toBeVisible();
   await page.keyboard.press('Escape');

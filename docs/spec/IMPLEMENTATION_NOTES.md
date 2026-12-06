@@ -191,3 +191,8 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 - Playwright kiểm tra độ khít bảng và cụm bộ lọc bằng dữ liệu mock có tên/thị trường dài, gồm thời gian chờ 120 ngày.
 - Tại breakpoint 480px trở xuống, màn Khách hàng chỉ để lộ ô tìm kiếm, chip lọc nhanh và nút `Bộ lọc (n)`; n đếm các bộ lọc đang bật trong panel, không tính sắp xếp. Panel có `aria-expanded`/`aria-controls`, đóng bằng Escape hoặc nút Đóng bộ lọc; thay đổi cập nhật URL ngay như trước. Ở 820px và desktop, bố cục menu không đổi.
 - Kiểm thử bổ sung bộ đếm filter và Playwright tại 390×900 cho panel đóng/mở, lựa chọn trạng thái, ít nhất bốn hàng nhìn thấy, không tràn ngang trang và sidebar ổn định.
+
+### SE-fix-5d
+
+- Ở màn hình ≤480px, hàng tìm kiếm và nút Bộ lọc nằm cùng hàng, chip lọc nhanh nằm phía dưới; hàng tìm kiếm canh hai mép theo khung bảng để giảm chiều cao trước bảng.
+- Các select trong panel dùng đủ chiều rộng content box, nhãn Bản trùng nằm phía trên select, và checkbox chiếm toàn hàng. Playwright kiểm tra độ thẳng hàng, chiều rộng đồng nhất và không tràn panel tại 390×900.
