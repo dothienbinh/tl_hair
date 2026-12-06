@@ -1,4 +1,4 @@
-import { normalizeEmail, normalizeInstagram, normalizePhone } from './normalize';
+import { inferPhoneRegion, normalizeEmail, normalizeInstagram, normalizePhone } from './normalize';
 import { describeWebsite } from './website';
 
 export const DEDUPE_FIELDS = ['phone', 'instagram', 'facebook', 'website', 'placeId'] as const;
@@ -9,6 +9,9 @@ export type IdentityInput = {
   whatsapp?: string | null;
   instagram?: string | null;
   instagramUrl?: string | null;
+  /** Existing normalized identity values take precedence over a website URL. */
+  instagramHandle?: string | null;
+  facebookPath?: string | null;
   website?: string | null;
   email?: string | null;
   placeId?: string | null;
@@ -16,6 +19,12 @@ export type IdentityInput = {
   googleMapsUrl?: string | null;
   /** ISO country used only when the phone has no + or 00 prefix. */
   countryCode?: string | null;
+  country?: string | null;
+  city?: string | null;
+  state?: string | null;
+  address?: string | null;
+  callingCode?: string | null;
+  market?: string | null;
 };
 
 export type IdentityError = { field: string; message: string };
@@ -23,11 +32,12 @@ export type IdentityError = { field: string; message: string };
 export type LeadIdentity = {
   phoneE164?: string;
   whatsappE164?: string;
+  phoneNeedsReview: boolean;
   phoneKeys: string[];
   instagramHandle?: string;
-  /** Host, or host+path for a store locator. Absent for social and directory sites. */
+  /** Host, or host+path for shared contact pages and store locators. Absent for social hosts. */
   websiteDomain?: string;
-  /** Display host. Absent when the URL is a shared social, link, booking, or directory site. */
+  /** Display host. Absent when the URL belongs to a shared social network. */
   domain?: string;
   /** Host used to group branches that were not merged. */
   chainHost?: string;
@@ -48,12 +58,10 @@ export type MatchableLead = {
   placeId?: string | null;
 };
 
-const PHONE_ERROR = 'Phone number could not be normalized to E.164. Include a country code, or use a Vietnam number without one.';
-const WHATSAPP_ERROR = 'WhatsApp number could not be normalized to E.164. Include a country code, or use a Vietnam number without one.';
-const INSTAGRAM_ERROR = 'Instagram value must be a handle or a profile URL, without @.';
-const WEBSITE_ERROR = 'Website must include a domain name.';
-const EMAIL_ERROR = 'Email address is not valid.';
-const PLACE_ERROR = 'placeId must be a Google place id (letters, numbers, _ or -).';
+const INSTAGRAM_ERROR = 'Instagram cần là tên tài khoản hoặc đường dẫn trang cá nhân hợp lệ.';
+const WEBSITE_ERROR = 'Website cần có tên miền hợp lệ.';
+const EMAIL_ERROR = 'Email không hợp lệ.';
+const PLACE_ERROR = 'Mã Google Maps không hợp lệ.';
 
 export function normalizePlaceId(value?: string | null): string | undefined {
   if (!value) return undefined;
@@ -70,10 +78,14 @@ export function placeIdFromMapsUrl(value?: string | null): string | undefined {
   if (!trimmed) return undefined;
   try {
     const url = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`);
-    return normalizePlaceId(url.searchParams.get('query_place_id') ?? url.searchParams.get('place_id'));
+    const queryId = url.searchParams.get('query_place_id') ?? url.searchParams.get('place_id');
+    if (queryId) return normalizePlaceId(queryId);
   } catch {
-    return undefined;
+    // Apify may provide a Maps URL fragment that is not accepted by URL.
   }
+  const raw = decodeURIComponent(trimmed);
+  const match = raw.match(/(?:place_id:|!1s)([A-Za-z0-9_-]{5,})/i) ?? raw.match(/\b(ChIJ[A-Za-z0-9_-]{10,})\b/);
+  return normalizePlaceId(match?.[1]);
 }
 
 /**
@@ -90,16 +102,18 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   const placeRaw = blank(input.placeId);
   const errors: IdentityError[] = [];
 
-  const phoneE164 = phoneRaw ? normalizePhone(phoneRaw, input.countryCode) : undefined;
-  const whatsappE164 = whatsappRaw ? normalizePhone(whatsappRaw, input.countryCode) : undefined;
+  const region = inferPhoneRegion(input);
+  const phoneE164 = phoneRaw ? normalizePhone(phoneRaw, region) : undefined;
+  const whatsappE164 = whatsappRaw ? normalizePhone(whatsappRaw, region) : undefined;
   const site = describeWebsite(websiteRaw);
-  const instagramHandle = (instagramRaw ? normalizeInstagram(instagramRaw) : undefined) ?? site.instagramHandle;
+  const instagramHandle = (instagramRaw ? normalizeInstagram(instagramRaw) : undefined)
+    ?? blank(input.instagramHandle)?.toLowerCase()
+    ?? site.instagramHandle;
+  const facebookPath = blank(input.facebookPath)?.toLowerCase() ?? site.facebookPath;
   const email = emailRaw ? normalizeEmail(emailRaw) : undefined;
   const explicitPlaceId = placeRaw ? normalizePlaceId(placeRaw) : undefined;
   const placeId = explicitPlaceId ?? placeIdFromMapsUrl(input.mapsUrl) ?? placeIdFromMapsUrl(input.googleMapsUrl);
 
-  if (phoneRaw && !phoneE164) errors.push({ field: 'phone', message: PHONE_ERROR });
-  if (whatsappRaw && !whatsappE164) errors.push({ field: 'whatsapp', message: WHATSAPP_ERROR });
   if (instagramRaw && !instagramHandle) errors.push({ field: 'instagram', message: INSTAGRAM_ERROR });
   if (websiteRaw && !site.host) errors.push({ field: 'website', message: WEBSITE_ERROR });
   if (emailRaw && !email) errors.push({ field: 'email', message: EMAIL_ERROR });
@@ -109,7 +123,7 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   const dedupeKeys = [
     ...phoneKeys.map((value) => `phone:${value}`),
     instagramHandle ? `instagram:${instagramHandle}` : undefined,
-    site.facebookPath ? `facebook:${site.facebookPath}` : undefined,
+    facebookPath ? `facebook:${facebookPath}` : undefined,
     site.websiteDomain ? `website:${site.websiteDomain}` : undefined,
     placeId ? `place:${placeId}` : undefined,
   ].filter((value): value is string => Boolean(value));
@@ -117,12 +131,13 @@ export function inspectIdentity(input: IdentityInput): LeadIdentity {
   return {
     phoneE164,
     whatsappE164,
+    phoneNeedsReview: Boolean((phoneRaw && !phoneE164) || (whatsappRaw && !whatsappE164)),
     phoneKeys,
     instagramHandle,
     websiteDomain: site.websiteDomain,
     domain: site.domain,
     chainHost: site.chainHost,
-    facebookPath: site.facebookPath,
+    facebookPath,
     email,
     placeId,
     dedupeKeys,

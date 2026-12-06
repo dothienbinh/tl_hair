@@ -1,10 +1,14 @@
 import type { Metadata } from 'next';
 import { AuthGate } from '../components/auth-gate';
 import './globals.css';
+import './tokens.css';
+import './components.css';
+import './design-extra.css';
+import './phase-two.css';
 
 export const metadata: Metadata = {
-  title: 'TL Hair | Sales Command Center',
-  description: 'Bảng điều hành lead, outreach và nội dung của TL Hair.',
+  title: 'TL Hair',
+  description: 'Khách hàng và báo cáo của TL Hair.',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

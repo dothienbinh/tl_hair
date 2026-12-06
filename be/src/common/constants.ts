@@ -1,37 +1,24 @@
 export const LEAD_STATUSES = [
   'new',
-  'qualified',
-  'assigned',
   'contacted',
   'replied',
   'interested',
-  'quoted',
-  'sample',
   'won',
   'lost',
-  'archived',
 ] as const;
 
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
 /** Legacy values kept readable until the system-of-record migration rewrites them. */
-export const LEGACY_LEAD_STATUSES = ['drafted', 'approved', 'converted'] as const;
+export const LEGACY_LEAD_STATUSES = ['qualified', 'assigned', 'drafted', 'approved', 'quoted', 'sample', 'converted', 'archived'] as const;
 
 const TRANSITIONS: Record<string, readonly string[]> = {
-  new: ['qualified', 'lost', 'archived'],
-  qualified: ['assigned', 'lost', 'archived'],
-  assigned: ['contacted', 'lost', 'archived'],
-  contacted: ['replied', 'lost', 'archived'],
-  replied: ['interested', 'lost', 'archived'],
-  interested: ['quoted', 'lost', 'archived'],
-  quoted: ['sample', 'won', 'lost', 'archived'],
-  sample: ['won', 'lost', 'archived'],
-  won: ['archived'],
-  lost: ['archived'],
-  archived: [],
-  drafted: ['qualified', 'assigned', 'lost', 'archived'],
-  approved: ['qualified', 'assigned', 'lost', 'archived'],
-  converted: ['won', 'lost', 'archived'],
+  new: ['contacted', 'replied', 'lost'],
+  contacted: ['replied', 'interested', 'won', 'lost'],
+  replied: ['interested', 'won', 'lost'],
+  interested: ['won', 'lost'],
+  won: [],
+  lost: [],
 };
 
 export function canTransition(from: string, to: string): boolean {
@@ -40,8 +27,9 @@ export function canTransition(from: string, to: string): boolean {
 }
 
 export function canEnrichLead(role: string, status: string): boolean {
+  void status;
   if (role === 'admin') return true;
-  if (role === 'lead_finder') return status === 'new' || status === 'qualified';
+  if (role === 'lead_finder') return true;
   return false;
 }
 

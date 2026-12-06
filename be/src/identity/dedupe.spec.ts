@@ -1,4 +1,5 @@
 import { inspectIdentity, matchFilter, matchedFields, relatedFields } from './dedupe';
+import { scoreInputFromRecord, scoreLead } from '../system-record/rules';
 
 describe('shared dedupe identity', () => {
   it('accepts an Instagram-only lead and matches placeId alongside phone, handle, and domain', () => {
@@ -11,6 +12,7 @@ describe('shared dedupe identity', () => {
 
     const incoming = inspectIdentity({
       phone: '0901234567',
+      countryCode: 'VN',
       instagram: '@salon.name',
       website: 'https://www.example.com/path',
       placeId: 'ChIJexampleplace',
@@ -29,6 +31,23 @@ describe('shared dedupe identity', () => {
       { domain: 'example.com' },
       { placeId: 'ChIJexampleplace' },
     ]);
+  });
+
+  it('marks a bad or uninferable phone for review and leaves it out of duplicate keys', () => {
+    const unknown = inspectIdentity({ phone: '0901234567' });
+    expect(unknown.phoneNeedsReview).toBe(true);
+    expect(unknown.phoneE164).toBeUndefined();
+    expect(unknown.phoneKeys).toEqual([]);
+    expect(unknown.dedupeKeys).toEqual([]);
+    expect(unknown.errors).toEqual([]);
+    const invalid = inspectIdentity({ phone: '123', country: 'US' });
+    expect(invalid.phoneNeedsReview).toBe(true);
+    expect(invalid.phoneKeys).toEqual([]);
+    const us = inspectIdentity({ phone: '(559) 431-7394', country: 'United States' });
+    expect(us.phoneE164).toBe('+15594317394');
+    expect(us.phoneNeedsReview).toBe(false);
+    expect(inspectIdentity({ phone: "(212) 555-0175'", callingCode: '1' }).phoneE164).toBe('+12125550175');
+    expect(inspectIdentity({ phone: "55 1234 5671'", callingCode: '52' }).phoneE164).toBe('+525512345671');
   });
 
   it('does not dedupe a shared host, and turns a profile URL into a handle or page', () => {
@@ -53,7 +72,31 @@ describe('shared dedupe identity', () => {
     expect(matchedFields({ facebookPath: 'catsbeautysupply', placeId: 'ChIJother' }, facebook)).toEqual(['facebook']);
     expect(matchedFields({ facebookPath: otherPage.facebookPath, placeId: 'ChIJfb2' }, facebook)).toEqual([]);
     expect(inspectIdentity({ website: 'https://facebook.com/share/19eYhKUUUE/' }).facebookPath).toBeUndefined();
-    expect(inspectIdentity({ website: 'https://linktr.ee/summerfreemanhair' }).dedupeKeys).toEqual([]);
+    expect(inspectIdentity({ website: 'https://linktr.ee/summerfreemanhair' }).websiteDomain).toBe('linktr.ee/summerfreemanhair');
+  });
+
+  it('classifies website social links into their own scoring channel and keeps existing identities', () => {
+    const instagram = inspectIdentity({ website: 'https://m.instagr.am/Salon.Name/' });
+    expect(instagram.instagramHandle).toBe('salon.name');
+    expect(instagram.websiteDomain).toBeUndefined();
+    expect(scoreLead(scoreInputFromRecord({ instagramHandle: instagram.instagramHandle, websiteDomain: instagram.websiteDomain }))).toBe(25);
+
+    const facebook = inspectIdentity({ website: 'https://m.facebook.com/MySalon/' });
+    expect(facebook.facebookPath).toBe('mysalon');
+    expect(facebook.websiteDomain).toBeUndefined();
+    expect(scoreLead(scoreInputFromRecord({ facebookPath: facebook.facebookPath, websiteDomain: facebook.websiteDomain }))).toBe(5);
+
+    for (const website of ['https://linktr.ee/salon', 'https://booksy.com/en-us/123_salon']) {
+      const identity = inspectIdentity({ website });
+      expect(identity.websiteDomain).toBeTruthy();
+      expect(scoreLead(scoreInputFromRecord({ websiteDomain: identity.websiteDomain }))).toBe(15);
+    }
+
+    const existingInstagram = inspectIdentity({ website: 'https://instagram.com/new.handle', instagramHandle: 'old.handle' });
+    expect(existingInstagram.instagramHandle).toBe('old.handle');
+    expect(scoreLead(scoreInputFromRecord({ instagramHandle: existingInstagram.instagramHandle, websiteDomain: existingInstagram.websiteDomain }))).toBe(25);
+    const existingFacebook = inspectIdentity({ website: 'https://facebook.com/new.page', facebookPath: 'old.page' });
+    expect(existingFacebook.facebookPath).toBe('old.page');
   });
 
   it('keeps chain branches with different place ids, including a shared phone or store domain', () => {

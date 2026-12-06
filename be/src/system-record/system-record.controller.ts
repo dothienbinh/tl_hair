@@ -1,0 +1,150 @@
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { CurrentActor } from '../auth/current-actor.decorator';
+import { Roles, Scopes } from '../auth/decorators';
+import type { Actor } from '../auth/roles';
+import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
+import { SystemRecordService } from './system-record.service';
+
+class CrawlInputDto {
+  @IsOptional() @IsArray({ message: 'records phải là một danh sách' }) records?: Record<string, unknown>[];
+  @IsOptional() @IsObject({ message: 'criteria phải là một đối tượng' }) criteria?: Record<string, unknown>;
+  @IsOptional() rawFile?: unknown;
+}
+
+class NoteInputDto {
+  @IsString() @MaxLength(4000) body: string;
+}
+
+class SettingsInputDto {
+  @IsObject() value: Record<string, unknown>;
+}
+
+class TemplateDto {
+  @IsString() @MaxLength(120) name: string;
+  @IsIn(['instagram', 'whatsapp']) channel: string;
+  @IsString() @MaxLength(4000) body: string;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+
+class UpdateTemplateDto {
+  @IsOptional() @IsString() @MaxLength(120) name?: string;
+  @IsOptional() @IsIn(['instagram', 'whatsapp']) channel?: string;
+  @IsOptional() @IsString() @MaxLength(4000) body?: string;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+
+@Controller('api')
+export class SystemRecordController {
+  constructor(private readonly records: SystemRecordService) {}
+
+  @Post('crawl-runs')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 14 * 1024 * 1024 } }))
+  @Roles('admin', 'lead_finder', 'sales_lead')
+  @Scopes('crawl:write')
+  createCrawl(
+    @Body() body: CrawlInputDto,
+    @UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined,
+    @CurrentActor() actor: Actor,
+  ) {
+    let records = body.records;
+    let rawFile = body.rawFile;
+    if (file) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(file.buffer.toString('utf8'));
+      } catch {
+        throw new BadRequestException('Tệp raw phải là JSON hợp lệ');
+      }
+      const fileRecords = Array.isArray(parsed)
+        ? parsed
+        : typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { records?: unknown }).records)
+          ? (parsed as { records: unknown[] }).records
+          : undefined;
+      if (!records) records = fileRecords as Record<string, unknown>[] | undefined;
+      rawFile = { filename: file.originalname, mimeType: file.mimetype, content: file.buffer.toString('utf8') };
+    }
+    if (!records) throw new BadRequestException('Cần gửi danh sách records hoặc tệp raw JSON');
+    return this.records.createCrawl({ records, criteria: body.criteria, rawFile }, actor);
+  }
+
+  @Get('crawl-runs')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  listCrawls(@Query('limit') limit?: string, @Query('skip') skip?: string) {
+    return this.records.listCrawls(limit ? Number(limit) : 50, skip ? Number(skip) : 0);
+  }
+
+  @Get('crawl-runs/:id/raw')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  raw(@Param('id') id: string) { return this.records.raw(id); }
+
+  @Get('crawl-runs/:id/duplicates')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:read')
+  duplicates(@Param('id') id: string) { return this.records.duplicates(id); }
+
+  @Get('system-notes')
+  @Roles('admin', 'lead_finder', 'sales_lead')
+  @Scopes('notes:read')
+  notes() { return this.records.listNotes(); }
+
+  @Post('system-notes')
+  @Roles('admin')
+  @Scopes('notes:write')
+  createNote(@Body() body: NoteInputDto, @CurrentActor() actor: Actor) { return this.records.createNote(body.body, actor); }
+
+  @Get('leads')
+  @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
+  @Scopes('leads:enrich')
+  missingLeads(@Query('missing') missing: string | undefined, @Query('page') page: string | undefined,
+    @Query('limit') limit: string | undefined, @Query('search') search: string | undefined,
+    @Query('status') status: string | undefined, @CurrentActor() actor: Actor) {
+    return this.records.listMissing(missing, actor, { page: Number(page) || 1, limit: Number(limit) || 50, search, status });
+  }
+
+  @Patch('leads/:id/contacts')
+  @Roles('admin', 'lead_finder', 'sales_lead')
+  @Scopes('leads:enrich')
+  enrich(@Param('id') id: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    if (actor.role !== 'admin' && actor.kind !== 'bot') throw new ForbiddenException('Chỉ Admin hoặc bot có scope leads:enrich được bổ sung liên hệ');
+    return this.records.enrich(id, body, actor);
+  }
+
+  @Patch('leads/by-place/:placeId/contacts')
+  @Roles('admin', 'lead_finder')
+  @Scopes('leads:enrich')
+  enrichByPlace(@Param('placeId') placeId: string, @Body() body: UpdateLeadContactDto, @CurrentActor() actor: Actor) {
+    return this.records.enrichByPlace(placeId, body, actor);
+  }
+
+  @Get('settings')
+  @Roles('admin', 'sales_lead', 'viewer')
+  @Scopes('leads:read')
+  settings() { return this.records.settings(); }
+
+  @Patch('settings/:key')
+  @Roles('admin')
+  @Scopes('users:manage')
+  updateSetting(@Param('key') key: string, @Body() body: SettingsInputDto, @CurrentActor() actor: Actor) {
+    return this.records.updateSetting(key, body.value, actor);
+  }
+
+  @Get('message-templates')
+  @Roles('admin', 'sales_lead', 'viewer')
+  @Scopes('leads:read')
+  templates(@Query('includeInactive') includeInactive?: string) { return this.records.templates(includeInactive === 'true'); }
+
+  @Post('message-templates')
+  @Roles('admin')
+  @Scopes('users:manage')
+  createTemplate(@Body() body: TemplateDto, @CurrentActor() actor: Actor) { return this.records.createTemplate(body, actor); }
+
+  @Patch('message-templates/:id')
+  @Roles('admin')
+  @Scopes('users:manage')
+  updateTemplate(@Param('id') id: string, @Body() body: UpdateTemplateDto, @CurrentActor() actor: Actor) { return this.records.updateTemplate(id, body, actor); }
+}

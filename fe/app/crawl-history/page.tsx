@@ -1,5 +1,5 @@
-import { CrawlHistoryBoard } from '../../components/crawl-history';
+import { SystemCrawlHistory } from "../../components/system-screens";
 
 export default function CrawlHistoryPage() {
-  return <CrawlHistoryBoard />;
+  return <SystemCrawlHistory />;
 }

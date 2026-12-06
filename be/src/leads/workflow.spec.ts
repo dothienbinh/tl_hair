@@ -1,0 +1,589 @@
+import { ForbiddenException, BadRequestException, HttpException } from '@nestjs/common';
+import { LeadsService } from './leads.service';
+import { LeadsController, SalesApiController } from './leads.controller';
+
+const actor = { kind: 'user', id: 'sales-a', role: 'sales_lead', scopes: [], label: 'Sales A' } as const;
+const admin = { ...actor, id: 'admin-1', role: 'admin' as const, label: 'Admin' };
+
+function createService(lead: Record<string, any>) {
+  const service = Object.create(LeadsService.prototype) as LeadsService;
+  Object.assign(service, {
+    expireHolds: jest.fn().mockResolvedValue(undefined),
+    currentQueue: jest.fn(async () => ({ leads: [lead] })),
+    findOne: jest.fn().mockResolvedValue(lead),
+    rememberStatus: jest.fn().mockResolvedValue(undefined),
+    firstContactUsage: jest.fn().mockResolvedValue({ channel: 'instagram', limit: 20, used: 0, remaining: 20, date: '2026-12-02' }),
+    settingNumber: jest.fn(async (_key: string, fallback: number) => fallback),
+    leadModel: {
+      updateOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })),
+      updateMany: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })),
+    },
+    messageModel: {
+      countDocuments: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(0) })),
+      create: jest.fn(async (message) => ({ toObject: () => message })),
+      findOne: jest.fn(() => ({ sort() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue(undefined) })),
+    },
+    templateModel: { updateOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })) },
+    settingsModel: { findOne: jest.fn(() => ({ lean() { return this; }, exec: jest.fn().mockResolvedValue({ value: { items: [] } }) })) },
+    duplicateLinkModel: {
+      find: jest.fn(() => ({ lean() { return this; }, exec: jest.fn().mockResolvedValue([]) })),
+      deleteMany: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })),
+      updateOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })),
+    },
+    leadContactModel: {
+      create: jest.fn().mockResolvedValue(undefined),
+      find: jest.fn(() => ({ select() { return this; }, sort() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue([]) })),
+    },
+    audit: { record: jest.fn().mockResolvedValue(undefined) },
+  });
+  return service as any;
+}
+
+describe('sales lead workflow', () => {
+  it('ingests normalized Facebook page paths and scores them', async () => {
+    const service = createService({});
+    const created: any = { _id: { toString: () => 'lead-facebook' }, businessName: 'Salon' };
+    service.leadModel.create = jest.fn().mockResolvedValue(created);
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.scorePotential = jest.fn().mockResolvedValue(5);
+    await service.ingest({ businessName: 'Salon', facebook: 'https://www.facebook.com/MySalonPage/' }, admin);
+    expect(service.scorePotential).toHaveBeenCalledWith(expect.objectContaining({ facebook: 'mysalonpage' }));
+    expect(service.leadModel.create).toHaveBeenCalledWith(expect.objectContaining({ facebook: 'mysalonpage', facebookPath: 'mysalonpage' }));
+  });
+
+  it('ingests an Instagram URL in website as Instagram while retaining the raw website value', async () => {
+    const service = createService({});
+    service.leadModel.create = jest.fn().mockResolvedValue({ _id: { toString: () => 'lead-ig-website' }, businessName: 'Salon' });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.scorePotential = jest.fn().mockResolvedValue(25);
+    const website = 'https://www.instagram.com/Salon.Name/';
+    await service.ingest({ businessName: 'Salon', website }, admin);
+    expect(service.scorePotential).toHaveBeenCalledWith(expect.objectContaining({ instagram: 'salon.name', website: undefined }));
+    expect(service.leadModel.create).toHaveBeenCalledWith(expect.objectContaining({ website, instagramUrl: 'https://www.instagram.com/salon.name/' }));
+  });
+
+  it('stores an unparseable enrichment phone and reports a review warning', async () => {
+    const lead = { _id: { toString: () => 'lead-phone' }, businessName: 'Salon', status: 'new', country: 'United States' };
+    const service = createService(lead);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.leadModel.updateOne = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.duplicateLinkModel.deleteMany = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(0);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-phone', phone: 'not a number', phoneNeedsReview: true });
+
+    const result = await service.enrich('lead-phone', { phone: 'not a number' }, admin);
+
+    expect(result.warnings).toEqual(['SĐT cần kiểm tra']);
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      $set: expect.objectContaining({ phone: 'not a number', phoneNeedsReview: true }),
+    }));
+    expect(service.leadModel.updateOne).toHaveBeenCalledTimes(2);
+  });
+
+  it('enrich classifies a website Instagram URL into Instagram without website points', async () => {
+    const lead = { _id: { toString: () => 'lead-enrich-social' }, businessName: 'Salon', status: 'new', score: 0, potentialScore: 0 };
+    const service = createService(lead);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockImplementation(async (input: any) => (input.instagram ? 25 : 0) + (input.website ? 15 : 0));
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-enrich-social' });
+    await service.enrich('lead-enrich-social', { website: 'https://instagram.com/enriched.salon' }, admin);
+    expect(service.scorePotential).toHaveBeenCalledWith(expect.objectContaining({ instagram: 'enriched.salon', website: undefined }));
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      $set: expect.objectContaining({ website: 'https://instagram.com/enriched.salon', instagramHandle: 'enriched.salon' }),
+      $unset: expect.objectContaining({ websiteDomain: 1 }),
+    }));
+  });
+
+  it('keeps a differing existing phone and stores the valid incoming value as a secondary contact', async () => {
+    const lead = { _id: { toString: () => 'lead-phone' }, businessName: 'Salon', status: 'new', country: 'United States', phone: 'bad', phoneNeedsReview: true };
+    const service = createService(lead);
+    service.leadModel.updateOne = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.duplicateLinkModel.deleteMany = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) }));
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(30);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-phone', phone: '(559) 431-7394', phoneNeedsReview: false });
+
+    const result = await service.enrich('lead-phone', { phone: '(559) 431-7394' }, admin);
+
+    expect(result.warnings).toEqual(['SĐT cần kiểm tra']);
+    expect(result.conflicts).toEqual([expect.objectContaining({ field: 'phone', existing: 'bad', incoming: '(559) 431-7394' })]);
+    expect(service.leadContactModel.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'phone', value: '(559) 431-7394' }));
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $unset: expect.objectContaining({ phoneE164: 1 }) }));
+  });
+
+  it('classifies a Facebook URL sent in instagram as a Facebook conflict', async () => {
+    const lead = { _id: { toString: () => 'lead-facebook-conflict' }, businessName: 'Salon', status: 'new', facebookPath: 'old.page', facebook: 'old.page' };
+    const service = createService(lead);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(5);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-facebook-conflict', facebookPath: 'old.page' });
+    const result = await service.enrich('lead-facebook-conflict', { instagram: 'https://facebook.com/new.page/' }, admin);
+    expect(result.conflicts).toEqual([expect.objectContaining({ field: 'facebook', existing: 'old.page', incoming: 'https://facebook.com/new.page/' })]);
+    expect(service.leadContactModel.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'facebook', value: 'https://facebook.com/new.page/' }));
+  });
+
+  it('keeps invalid WhatsApp raw and adds the phone review flag', async () => {
+    const lead = { _id: { toString: () => 'lead-invalid-whatsapp' }, businessName: 'Salon', status: 'new' };
+    const service = createService(lead);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(0);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-invalid-whatsapp', whatsapp: 'not-a-number', phoneNeedsReview: true });
+    const result = await service.enrich('lead-invalid-whatsapp', { whatsapp: 'not-a-number' }, admin);
+    expect(result.warnings).toEqual(['SĐT cần kiểm tra']);
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: expect.objectContaining({ whatsapp: 'not-a-number', phoneNeedsReview: true }) }));
+  });
+
+  it('resolves by placeId and forwards the contact payload through the same enrichment service', async () => {
+    const service = createService({ _id: { toString: () => 'lead-place' } });
+    service.findByPlaceId = jest.fn().mockResolvedValue({ _id: { toString: () => 'lead-place' } });
+    service.enrich = jest.fn().mockResolvedValue({ conflicts: [] });
+    const body = { email: 'fixture@example.test' };
+    await expect(service.enrichByPlaceId('ChIJfixture', body, admin)).resolves.toEqual({ conflicts: [] });
+    expect(service.findByPlaceId).toHaveBeenCalledWith('ChIJfixture');
+    expect(service.enrich).toHaveBeenCalledWith('lead-place', body, admin);
+  });
+
+  it('lets Sales claim an unowned new lead and creates a 24-hour hold', async () => {
+    const now = new Date('2026-12-02T02:00:00.000Z');
+    const lead: Record<string, any> = { _id: { toString: () => 'lead-1' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    (service as any).now = jest.fn(() => now);
+
+    const result = await service.claimLead('lead-1', actor);
+
+    expect(result.holdBy).toBe(actor.id);
+    expect(lead.holdBy).toBe(actor.id);
+    expect(lead.holdUntil).toEqual(new Date('2026-12-03T02:00:00.000Z'));
+    expect(lead.holdClaimedAt).toBe(now);
+    expect(lead.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Sales claim a lead after another Sales holder expires', async () => {
+    const now = new Date('2026-12-02T02:00:00.000Z');
+    const lead: Record<string, any> = {
+      _id: { toString: () => 'lead-1' }, status: 'new', holdBy: 'sales-b',
+      holdUntil: new Date(now.getTime() - 1), save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+    (service as any).now = jest.fn(() => now);
+    (service as any).expireHolds.mockImplementation(async (expiredAt: Date) => {
+      if (lead.holdUntil <= expiredAt) {
+        lead.holdBy = undefined;
+        lead.holdUntil = undefined;
+        lead.holdClaimedAt = undefined;
+      }
+    });
+
+    await service.claimLead('lead-1', actor);
+
+    expect((service as any).expireHolds).toHaveBeenCalledWith(now);
+    expect(lead.holdBy).toBe(actor.id);
+    expect(lead.holdUntil).toEqual(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+  });
+
+  it('rejects claiming a lead held by another Sales user', async () => {
+    const service = createService({ _id: { toString: () => 'lead-1' }, status: 'new', holdBy: 'sales-b' });
+    await expect(service.claimLead('lead-1', actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('returns 409 when a claim is outside the current queue', async () => {
+    const service = createService({ _id: { toString: () => 'lead-outside' }, status: 'new' });
+    service.currentQueue.mockResolvedValue({ leads: [] });
+    const error = await service.claimLead('lead-outside', actor).catch((caught) => caught);
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toMatchObject({ message: 'Khách này không nằm trong hàng đợi hiện tại' });
+  });
+
+  it('records inbound ownership without consuming first-contact quota', async () => {
+    const lead: Record<string, any> = { _id: { toString: () => 'lead-inbound' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    await service.logMessage('lead-inbound', { direction: 'inbound', channel: 'instagram', text: 'Khách hỏi giá' }, actor);
+    expect(lead.ownerId).toBe(actor.id);
+    expect(lead.status).toBe('replied');
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+  });
+
+  it('normalizes and immediately rescores an Admin contact edit into both score fields', async () => {
+    const lead: Record<string, any> = {
+      _id: { toString: () => 'lead-contact', }, businessName: 'Salon', country: 'United States', score: 3, potentialScore: 3,
+      save: jest.fn().mockResolvedValue(undefined), toObject() { return { ...this }; },
+    };
+    const service = createService(lead);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(50);
+    service.presentWithDuplicates = jest.fn().mockResolvedValue(lead);
+    await service.updateContactDetails('lead-contact', { phone: '(559) 431-7394', instagramUrl: '@salonname', website: 'https://www.example.com/about' }, admin);
+    expect(lead.phoneE164).toBe('+15594317394');
+    expect(lead.instagramHandle).toBe('salonname');
+    expect(lead.websiteDomain).toBe('example.com');
+    expect(lead.score).toBe(50);
+    expect(lead.potentialScore).toBe(50);
+  });
+
+  it('classifies website social links in Admin contact edits without replacing an existing handle', async () => {
+    const lead: Record<string, any> = {
+      _id: { toString: () => 'lead-contact-social' }, businessName: 'Salon', instagramHandle: 'existing.handle',
+      score: 25, potentialScore: 25, save: jest.fn().mockResolvedValue(undefined), toObject() { return { ...this }; },
+    };
+    const service = createService(lead);
+    service.getDuplicateRules = jest.fn().mockResolvedValue({ enabled: { name: true, phone: true, instagram: true, placeId: true, domain: true }, minimumMatches: 2 });
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockImplementation(async (input: any) => input.instagram ? 25 : 0);
+    service.presentWithDuplicates = jest.fn().mockResolvedValue(lead);
+    await service.updateContactDetails('lead-contact-social', { website: 'https://instagram.com/different.handle' }, admin);
+    expect(lead.instagramHandle).toBe('existing.handle');
+    expect(lead.websiteDomain).toBeUndefined();
+    expect(lead.score).toBe(25);
+    expect(service.leadContactModel.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ig', value: 'different.handle' }));
+  });
+
+  it('fillBlanks recomputes and writes both score fields when contact data is added', async () => {
+    const lead = { _id: { toString: () => 'lead-fill' }, status: 'new', businessName: 'Salon', country: 'United States', score: 0, potentialScore: 0 };
+    const service = createService(lead);
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockResolvedValue(25);
+    await service.fillBlanks('lead-fill', { businessName: 'Salon', instagram: '@salonname' });
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: expect.objectContaining({ score: 25, potentialScore: 25 }) }));
+  });
+
+  it('fillBlanks classifies a website Instagram URL into the Instagram scoring channel', async () => {
+    const lead = { _id: { toString: () => 'lead-fill-social' }, status: 'new', businessName: 'Salon', score: 0, potentialScore: 0 };
+    const service = createService(lead);
+    service.findMatches = jest.fn().mockResolvedValue([]);
+    service.scorePotential = jest.fn().mockImplementation(async (input: any) => (input.instagram ? 25 : 0) + (input.website ? 15 : 0));
+    await service.fillBlanks('lead-fill-social', { businessName: 'Salon', website: 'https://instagram.com/salon.handle' } as any);
+    expect(service.scorePotential).toHaveBeenCalledWith(expect.objectContaining({ instagram: 'salon.handle', website: undefined }));
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: expect.objectContaining({ score: 25, potentialScore: 25 }) }));
+  });
+
+  it('legacy scoreNewLeads writes potentialScore alongside score', async () => {
+    const lead: any = { _id: { toString: () => 'lead-score' }, score: 0, potentialScore: 0, toObject: () => ({}), save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.leadModel.find = jest.fn(() => ({ limit() { return this; }, exec: async () => [lead] }));
+    service.ai = { qualifyLead: jest.fn().mockResolvedValue({ score: 44 }) } as any;
+    await service.scoreNewLeads();
+    expect(lead.score).toBe(44);
+    expect(lead.potentialScore).toBe(44);
+  });
+
+  it('rejects claiming a do-not-contact lead', async () => {
+    const service = createService({ _id: { toString: () => 'lead-1' }, status: 'new', doNotContact: true });
+    await expect(service.claimLead('lead-1', actor)).rejects.toMatchObject({ status: 403, response: { message: 'Khách đã được đánh dấu Không liên hệ' } });
+  });
+
+  it('blocks a claim at the daily limit on the Vietnam midnight boundary', async () => {
+    const lead = { _id: { toString: () => 'lead-1' }, status: 'new' };
+    const service = createService(lead);
+    const now = new Date('2026-12-01T17:00:00.000Z'); // 00:00 in Vietnam on 02/12.
+    (service as any).now = jest.fn(() => now);
+    service.firstContactUsage.mockResolvedValue({ channel: 'instagram', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+
+    const error = await service.claimLead('lead-1', actor).catch((caught) => caught);
+    expect(error.getStatus()).toBe(403);
+    expect(error.getResponse()).toMatchObject({ message: 'Đã đạt 20/20 hôm nay' });
+    expect((service as any).firstContactUsage).toHaveBeenCalledWith('instagram', now, actor.id, 'lead-1');
+  });
+
+  it('makes a repeated claim by its current holder idempotent', async () => {
+    const now = new Date('2026-12-02T02:00:00.000Z');
+    const lead = {
+      _id: { toString: () => 'lead-1' }, status: 'new', holdBy: actor.id,
+      holdUntil: new Date(now.getTime() + 60_000), save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+    (service as any).now = jest.fn(() => now);
+    service.firstContactUsage.mockResolvedValue({ channel: 'instagram', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+
+    await service.claimLead('lead-1', actor);
+
+    expect((service as any).firstContactUsage).not.toHaveBeenCalled();
+    expect(lead.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects messages from another sales user while a lead is held', async () => {
+    const service = createService({ _id: { toString: () => 'lead-1' }, status: 'new', holdBy: 'sales-a' });
+    await expect(service.logMessage('lead-1', { direction: 'outbound', channel: 'instagram', text: 'Xin chào' }, { ...actor, id: 'sales-b' }))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('blocks outbound messages for a do-not-contact lead', async () => {
+    const service = createService({ _id: { toString: () => 'lead-1' }, status: 'new', doNotContact: true });
+    for (const direction of ['outbound', 'inbound'] as const) {
+      await expect(service.logMessage('lead-1', { direction, channel: 'instagram', text: 'Xin chào' }, actor))
+        .rejects.toMatchObject({ status: 403, response: { message: 'Khách đã được đánh dấu Không liên hệ' } });
+    }
+    await expect(SalesApiController.prototype.conversations.call({ leads: service } as any, 'lead-1', { direction: 'sent', channel: 'instagram' } as any, actor as any))
+      .rejects.toMatchObject({ status: 403, response: { message: 'Khách đã được đánh dấu Không liên hệ' } });
+    await expect(LeadsController.prototype.logMessage.call({ leads: service } as any, 'lead-1', { direction: 'outbound', channel: 'instagram' } as any, actor as any))
+      .rejects.toMatchObject({ status: 403, response: { message: 'Khách đã được đánh dấu Không liên hệ' } });
+  });
+
+  it('does not apply the first-contact quota to Admin', async () => {
+    const lead: Record<string, any> = { _id: { toString: () => 'lead-admin-send' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    await service.logMessage('lead-admin-send', { direction: 'outbound', channel: 'instagram', text: 'Đã liên hệ' }, admin);
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+  });
+
+  it('sets do-not-contact without reading or writing follow-up reminders', async () => {
+    const lead = { _id: { toString: () => 'lead-1' }, holdBy: actor.id };
+    const service = createService(lead);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-1', doNotContact: true });
+
+    await service.setDoNotContact('lead-1', { doNotContact: true, reason: 'Khách yêu cầu không liên hệ' }, actor);
+
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      $set: expect.objectContaining({ doNotContact: true, droppedBeforeMessage: expect.objectContaining({ actor: actor.id }) }),
+      $unset: expect.objectContaining({ holdBy: 1, holdUntil: 1 }),
+    }));
+    expect('followUpModel' in service).toBe(false);
+  });
+
+  it('requires a lost reason before changing status', async () => {
+    const lead = { _id: { toString: () => 'lead-1' }, status: 'new', save: jest.fn() };
+    const service = createService(lead);
+    await expect(service.updateStatus('lead-1', { status: 'lost' }, admin)).rejects.toBeInstanceOf(BadRequestException);
+    expect(lead.save).not.toHaveBeenCalled();
+  });
+
+  it('logs a first Instagram message, moves the lead to contacted, and records its channel dot', async () => {
+    const lead = {
+      _id: { toString: () => 'lead-1' },
+      status: 'new',
+      holdBy: actor.id,
+      contactedChannels: [],
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+
+    const result = await service.logMessage('lead-1', { direction: 'outbound', channel: 'instagram', text: 'Xin chào' }, actor);
+
+    expect(result.firstContact).toBe(true);
+    expect(lead.status).toBe('contacted');
+    expect(lead.contactedChannels).toEqual(['instagram']);
+    expect(result.message.direction).toBe('outbound');
+  });
+
+  it('rejects the first message when the daily cap is exhausted', async () => {
+    const lead = { _id: { toString: () => 'lead-1' }, status: 'new', holdBy: actor.id, contactedChannels: [] };
+    const service = createService(lead);
+    service.firstContactUsage.mockResolvedValue({ channel: 'instagram', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+
+    await expect(service.logMessage('lead-1', { direction: 'outbound', channel: 'instagram', text: 'Xin chào' }, actor))
+      .rejects.toBeInstanceOf(HttpException);
+    expect(service.messageModel.create).not.toHaveBeenCalled();
+  });
+
+  it('allows a reminder to an existing contacted lead after the daily first-contact cap is reached', async () => {
+    const lead = { _id: { toString: () => 'lead-1' }, status: 'contacted', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.firstContactUsage.mockResolvedValue({ channel: 'whatsapp', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+
+    const result = await service.logMessage('lead-1', { direction: 'outbound', channel: 'whatsapp', text: 'Nhắc lại' }, actor);
+
+    expect(result.firstContact).toBe(false);
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+  });
+
+  it('logs a sent DM without creating reminders or automatically marking the lead lost', async () => {
+    const lead: Record<string, any> = { _id: { toString: () => 'lead-1' }, status: 'contacted', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+
+    const result = await service.logMessage('lead-1', { direction: 'outbound', channel: 'whatsapp', text: 'Xin chào lần nữa' }, actor);
+
+    expect(result.message.direction).toBe('outbound');
+    expect(lead.status).toBe('contacted');
+    expect(lead.lostReason).toBeUndefined();
+    expect(service.messageModel.create).toHaveBeenCalledTimes(1);
+    expect('followUpModel' in service).toBe(false);
+  });
+
+  it('uses the supplied current time when the lazy hold sweep expires a claim', async () => {
+    const service = createService({ _id: { toString: () => 'lead-1' } });
+    const now = new Date('2026-12-02T00:00:00.000Z');
+
+    await (LeadsService.prototype as any).expireHolds.call(service, now);
+
+    expect(service.leadModel.updateMany).toHaveBeenCalledWith(
+      { holdUntil: { $lte: now }, firstContactAt: { $exists: false }, ownerId: { $exists: false } },
+      { $unset: { holdBy: 1, holdByLabel: 1, holdUntil: 1, holdClaimedAt: 1 } },
+    );
+  });
+
+  it('moves a lead to replied when an inbound customer message is logged', async () => {
+    const lead = { _id: { toString: () => 'lead-1' }, status: 'contacted', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.messageModel.findOne = jest.fn(() => ({ sort: () => ({ lean: () => ({ exec: jest.fn().mockResolvedValue(null) }) }) }));
+
+    await service.logMessage('lead-1', { direction: 'inbound', channel: 'whatsapp', text: 'Báo giá giúp tôi' }, actor);
+
+    expect(lead.status).toBe('replied');
+    expect(lead.save).toHaveBeenCalled();
+  });
+
+  it('blocks web mark-DM on an unclaimed lead with 403', async () => {
+    const service = createService({ _id: { toString: () => 'lead-unclaimed' }, status: 'new' });
+    await expect(service.logMessage('lead-unclaimed', { direction: 'outbound', channel: 'instagram' }, actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('returns 429 for a sales first outbound contact over quota', async () => {
+    const lead = { _id: { toString: () => 'lead-quota' }, status: 'new', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.firstContactUsage = jest.fn().mockResolvedValue({ channel: 'instagram', limit: 20, used: 20, remaining: 0, date: '2026-12-02' });
+    await expect(service.logMessage('lead-quota', { direction: 'outbound', channel: 'instagram' }, actor)).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('does not limit an admin first outbound contact', async () => {
+    const lead = { _id: { toString: () => 'lead-admin-quota' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.messageModel.countDocuments = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(0) }));
+    const result = await service.logMessage('lead-admin-quota', { direction: 'outbound', channel: 'instagram' }, admin);
+    expect(result.firstContact).toBe(true);
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+  });
+
+  it('records inbound on an unowned lead without reserving first-contact quota', async () => {
+    const lead: any = { _id: { toString: () => 'lead-inbound-unowned' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    const result = await service.logMessage('lead-inbound-unowned', { direction: 'inbound', channel: 'whatsapp', summary: 'Khách nhắn đến' }, actor);
+    expect(result.firstContact).toBe(false);
+    expect(result.message).toMatchObject({ actorType: 'user', actorLabel: 'Sales A' });
+    expect(lead.ownerId).toBe(actor.id);
+    expect(lead.lastUpdatedBy).toMatchObject({ actorType: 'user', actorLabel: 'Sales A' });
+    expect(lead.status).toBe('replied');
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+  });
+
+  it('routes the web and sales API mark-DM actions through the same message service rules', async () => {
+    const service = createService({});
+    service.logMessage = jest.fn().mockResolvedValue({ firstContact: true, message: { direction: 'outbound' } });
+    const web = await LeadsController.prototype.logMessage.call({ leads: service } as any, 'lead-1', { direction: 'outbound', channel: 'instagram' } as any, actor as any);
+    const api = await SalesApiController.prototype.conversations.call({ leads: service } as any, 'lead-1', { direction: 'sent', channel: 'instagram' } as any, actor as any);
+    expect(service.logMessage).toHaveBeenNthCalledWith(1, 'lead-1', expect.objectContaining({ direction: 'outbound' }), actor);
+    expect(service.logMessage).toHaveBeenNthCalledWith(2, 'lead-1', expect.objectContaining({ direction: 'outbound' }), actor);
+    expect(api).toEqual(web);
+  });
+
+  it('records score changes with old and new values plus the acting user', async () => {
+    const service = createService({});
+    service.scoreEventModel = { create: jest.fn().mockResolvedValue(undefined) };
+    await (LeadsService.prototype as any).recordScoreChange.call(service, 'lead-score', 31, 46, actor);
+    expect(service.scoreEventModel.create).toHaveBeenCalledWith(expect.objectContaining({
+      leadId: 'lead-score', oldScore: 31, newScore: 46, actorType: 'user', actorId: actor.id, actorLabel: actor.label,
+    }));
+  });
+
+  it('returns stored actor labels from the messages endpoint data', async () => {
+    const message = { _id: 'message-1', leadId: 'lead-1', direction: 'outbound', actorType: 'user', actorId: actor.id, actorLabel: 'sales-a@example.test' };
+    const service = createService({});
+    service.messageModel.find = jest.fn(() => ({ sort() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue([message]) }));
+    service.userModel = { findById: jest.fn(() => ({ select() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue({ name: 'Sales A' }) })) };
+    await expect(service.listMessages('lead-1')).resolves.toEqual([expect.objectContaining({ actorType: 'user', actorLabel: 'Sales A' })]);
+  });
+
+  it('uses the user display name for new conversation and last-update actor labels', async () => {
+    const lead: any = { _id: { toString: () => 'lead-named-actor' }, status: 'contacted', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.userModel = { findById: jest.fn(() => ({ select() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue({ name: 'Lê An' }) })) };
+    const result = await service.logMessage('lead-named-actor', { direction: 'inbound', channel: 'whatsapp', summary: 'Khách nhắn đến' }, actor);
+    expect(result.message.actorLabel).toBe('Lê An');
+    expect(lead.lastUpdatedBy.actorLabel).toBe('Lê An');
+  });
+
+  it('returns a Vietnamese 400 for an invalid lead id and 404 for an unknown ObjectId', async () => {
+    const service = Object.create(LeadsService.prototype) as any;
+    service.leadModel = { findById: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(null) })) };
+    await expect(service.findOne('bad-id')).rejects.toMatchObject({ status: 400, response: { message: 'Mã khách không hợp lệ' } });
+    await expect(service.findOne('507f1f77bcf86cd799439011')).rejects.toMatchObject({ status: 404, response: { message: 'Không tìm thấy khách hàng' } });
+  });
+
+  it('returns missing leads in a bounded page with total and search/status filters', async () => {
+    const service = Object.create(LeadsService.prototype) as any;
+    const rows = [{ _id: 'one' }];
+    service.leadModel = {
+      countDocuments: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(101) })),
+      aggregate: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(rows) })),
+    };
+    service.presentListWithDuplicates = jest.fn().mockResolvedValue(rows);
+    service.leadContactModel = { find: jest.fn(() => ({ select() { return this; }, sort() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue([{ leadId: 'one', kind: 'phone', value: '+14155550123', source: 'bot', createdAt: new Date('2026-12-01T00:00:00Z') }]) })) };
+    const result = await service.findMissingPage(actor, ['ig', 'phone'], { page: 2, limit: 500, search: 'Salon', status: 'new' });
+    expect(result).toEqual({ items: [{ _id: 'one', secondaryContacts: [{ type: 'phone', value: '+14155550123', source: 'bot', createdAt: new Date('2026-12-01T00:00:00Z') }] }], total: 101, page: 2, limit: 100 });
+    expect(service.leadContactModel.find).toHaveBeenCalledWith({ leadId: { $in: ['one'] } });
+    expect(service.leadModel.aggregate).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ $match: expect.objectContaining({ status: 'new', businessName: { $regex: 'Salon', $options: 'i' } }) }),
+    ]));
+  });
+
+  it('returns saved secondary contacts on lead detail', async () => {
+    const lead: any = { _id: { toString: () => 'lead-with-secondary' }, status: 'new' };
+    const service = createService(lead);
+    service.leadContactModel.find = jest.fn(() => ({ select() { return this; }, sort() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue([
+      { leadId: 'lead-with-secondary', kind: 'ig', value: 'alternate_ig', source: 'bot', createdAt: new Date('2026-12-01T00:00:00Z') },
+    ]) }));
+    const result = await service.view('lead-with-secondary', actor);
+    expect(result.secondaryContacts).toEqual([{ type: 'ig', value: 'alternate_ig', source: 'bot', createdAt: new Date('2026-12-01T00:00:00Z') }]);
+  });
+
+  it('allows search-bot detail reads but blocks sales detail and conversation reads outside ownership and queue', async () => {
+    const lead = { _id: { toString: () => '507f1f77bcf86cd799439011' }, status: 'new' };
+    const service = createService(lead);
+    service.currentQueue.mockResolvedValue({ leads: [] });
+    service.view = jest.fn().mockResolvedValue({ id: 'lead' });
+    const searchBot = { kind: 'bot', id: 'search-key', role: 'lead_finder', scopes: ['leads:enrich'], label: 'Search' } as any;
+    await expect(service.salesView(lead._id.toString(), searchBot)).resolves.toEqual({ id: 'lead' });
+    await expect(service.salesView(lead._id.toString(), actor)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.salesConversations(lead._id.toString(), actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('limits lost reasons before outbound, records the dropped reservation, and keeps lost status', async () => {
+    const lead: any = { _id: { toString: () => 'lead-drop' }, status: 'new', holdBy: actor.id, holdByLabel: actor.label, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.settingList = jest.fn().mockResolvedValue(['Không phản hồi', 'Sai đối tượng', 'Khác']);
+    service.messageModel.countDocuments = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(0) }));
+    await expect(service.updateStatus('lead-drop', { status: 'lost', lostReason: 'Không phản hồi' }, actor))
+      .rejects.toMatchObject({ status: 400, response: { message: 'Chưa nhắn khách nên chỉ chọn được Sai đối tượng hoặc Khác (kèm ghi chú)' } });
+    await service.updateStatus('lead-drop', { status: 'lost', lostReason: 'Sai đối tượng' }, actor);
+    expect(lead.status).toBe('lost');
+    expect(lead.droppedBeforeMessage).toMatchObject({ actor: actor.id, actorLabel: actor.label });
+    expect(lead.holdBy).toBeUndefined();
+  });
+
+  it('does not mark a lead dropped or refund quota after an outbound message exists', async () => {
+    const lead: any = { _id: { toString: () => 'lead-messaged' }, status: 'contacted', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    service.settingList = jest.fn().mockResolvedValue(['Không phản hồi', 'Sai đối tượng', 'Khác']);
+    service.messageModel.countDocuments = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(1) }));
+    await service.updateStatus('lead-messaged', { status: 'lost', lostReason: 'Không phản hồi' }, actor);
+    expect(lead.status).toBe('lost');
+    expect(lead.droppedBeforeMessage).toBeUndefined();
+  });
+
+  it('requires a DNC reason, lets sales only set it, and keeps unset Admin-only', async () => {
+    const lead: any = { _id: { toString: () => 'lead-dnc-rules' }, holdBy: actor.id };
+    const service = createService(lead);
+    await expect(service.setDoNotContact('lead-dnc-rules', { doNotContact: true }, actor)).rejects.toMatchObject({ status: 400 });
+    lead.holdBy = 'sales-other';
+    await expect(service.setDoNotContact('lead-dnc-rules', { doNotContact: false }, actor)).rejects.toMatchObject({ status: 403, response: { message: 'Chỉ Admin được gỡ cờ Không liên hệ' } });
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-dnc-rules', doNotContact: false });
+    await service.setDoNotContact('lead-dnc-rules', { doNotContact: false }, admin);
+    expect(service.leadModel.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: { doNotContact: false } }));
+  });
+
+  it('routes order creation through the shared own-lead order service', async () => {
+    const service = createService({});
+    service.addCommercial = jest.fn().mockResolvedValue({ id: 'order-1' });
+    const order = { currency: 'USD', lines: [{ product: 'Hair', quantity: 1, unitPrice: 50 }] } as any;
+    await expect(SalesApiController.prototype.orders.call({ leads: service } as any, 'lead-owned', order, actor as any)).resolves.toEqual({ id: 'order-1' });
+    expect(service.addCommercial).toHaveBeenCalledWith('lead-owned', 'order', order, actor);
+  });
+});

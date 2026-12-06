@@ -12,6 +12,7 @@ export type MappedLead = {
   callingCode?: string;
   country?: string;
   countryCode?: string;
+  market?: string;
   city?: string;
   state?: string;
   address?: string;
@@ -28,6 +29,7 @@ export type MappedLead = {
   imageUrl?: string;
   rating?: number;
   reviewCount?: number;
+  reviewsCount?: number;
   notes?: string;
   categories?: string[];
   location?: MapsLocation;

@@ -8,8 +8,8 @@ export class MessageLog {
   @Prop({ required: true, index: true })
   leadId: string;
 
-  @Prop({ required: true, enum: ['sent', 'reply', 'outbound', 'inbound'] })
-  direction: 'sent' | 'reply' | 'outbound' | 'inbound';
+  @Prop({ required: true, enum: ['sent', 'reply', 'outbound', 'inbound', 'note'] })
+  direction: 'sent' | 'reply' | 'outbound' | 'inbound' | 'note';
 
   @Prop({ required: true })
   channel: string;
@@ -19,6 +19,9 @@ export class MessageLog {
 
   @Prop()
   summary?: string;
+
+  @Prop()
+  templateId?: string;
 
   @Prop({ default: false })
   firstContact?: boolean;
@@ -42,3 +45,4 @@ export class MessageLog {
 export const MessageLogSchema = SchemaFactory.createForClass(MessageLog);
 MessageLogSchema.index({ channel: 1, firstContact: 1, occurredAt: 1 });
 MessageLogSchema.index({ leadId: 1, channel: 1, direction: 1 });
+MessageLogSchema.index({ leadId: 1, direction: 1 }, { name: 'message_lead_direction' });
