@@ -70,6 +70,7 @@ import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll
 import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
 import { canAccessNav } from "../lib/nav-permissions";
 import { formatReportDate, maskReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
+import { waitedLabel } from "../lib/waited-days";
 
 import { Pagination, useListPagination } from "./ui";
 
@@ -83,6 +84,7 @@ const SALES_TRANSITIONS: Record<string, string[]> = {
   lost: [],
 };
 const statusClass = (value: string) => `status-pill status-${value}`;
+const leadSortFromUrl = (value: string | null) => value === "oldest" ? "createdAt_asc" : value === "newest" || value === "created" ? "createdAt_desc" : value === "score" || value === "name" || !value ? "score_desc" : value;
 const scoreValue = (lead: Lead) => Number(lead.potentialScore ?? lead.score ?? 0);
 const compareNewQueue = (a: Lead, b: Lead) => scoreValue(b) - scoreValue(a)
   || Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? '')
@@ -317,7 +319,11 @@ export function SystemLeads() {
   const [duplicateOnly, setDuplicateOnly] = useState(searchParams.get("duplicate") === "1");
   const [quickFilter, setQuickFilter] = useState(searchParams.get("quick") ?? "all");
   const [channelFilter, setChannelFilter] = useState(searchParams.get("channel") ?? "all");
-  const [sort, setSort] = useState(searchParams.get("sort") ?? "score");
+  const [sort, setSort] = useState(leadSortFromUrl(searchParams.get("sort")));
+  const [notMessaged, setNotMessaged] = useState(searchParams.get("notMessaged") === "true");
+  const [includeDoNotContact, setIncludeDoNotContact] = useState(searchParams.get("includeDoNotContact") === "true");
+  const [includeDuplicates, setIncludeDuplicates] = useState(searchParams.get("includeDuplicates") === "true");
+  const previousSortRef = useRef<string | null>(null);
   const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
   const [error, setError] = useState("");
   const [limits, setLimits] = useState<{ used: number; limit: number } | undefined>(() => readCache<{ leads: Lead[]; counter: { channels: Array<{ used: number; limit: number }> } }>("leads")?.value?.counter.channels[0]);
@@ -330,8 +336,19 @@ export function SystemLeads() {
     saveLastLeadsListUrl(nextUrl);
     router.replace(nextUrl, { scroll: false });
   };
+  const updateFilterParams = (patches: Record<string, string>) => {
+    const next = new URLSearchParams(filterParamsRef.current);
+    for (const [key, value] of Object.entries(patches)) if (value) next.set(key, value); else next.delete(key);
+    filterParamsRef.current = next;
+    const nextUrl = `/leads${next.size ? `?${next}` : ""}`;
+    saveLastLeadsListUrl(nextUrl);
+    router.replace(nextUrl, { scroll: false });
+  };
   const load = () =>
-    cachedRequest("leads", () => Promise.all([getAllLeads(false, { status: status === "all" ? undefined : status }), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
+    cachedRequest("leads", () => Promise.all([getAllLeads(false, {
+      status: status === "all" ? undefined : status, sort: sort as "score_desc" | "createdAt_asc" | "createdAt_desc",
+      notMessaged, includeDoNotContact, includeDuplicates: includeDuplicates || duplicateOnly,
+    }), getFirstContactLimits()]).then(([r, counter]) => ({ leads: r.data, counter })), {
       onValue: ({ leads: rows, counter }) => {
         setLeads(rows);
         setLoaded(true);
@@ -342,7 +359,7 @@ export function SystemLeads() {
       .catch(() => setError("Không tải được danh sách khách hàng."));
   useEffect(() => {
     void load();
-  }, [status]);
+  }, [status, sort, notMessaged, includeDoNotContact, includeDuplicates, duplicateOnly]);
   useEffect(() => {
     filterParamsRef.current = new URLSearchParams(searchParams.toString());
     setQuery(searchParams.get("q") ?? "");
@@ -353,7 +370,10 @@ export function SystemLeads() {
     setDuplicateOnly(searchParams.get("duplicate") === "1");
     setQuickFilter(searchParams.get("quick") ?? "all");
     setChannelFilter(searchParams.get("channel") ?? "all");
-    setSort(searchParams.get("sort") ?? "score");
+    setSort(leadSortFromUrl(searchParams.get("sort")));
+    setNotMessaged(searchParams.get("notMessaged") === "true");
+    setIncludeDoNotContact(searchParams.get("includeDoNotContact") === "true");
+    setIncludeDuplicates(searchParams.get("includeDuplicates") === "true");
   }, [searchParams]);
   useEffect(() => {
     saveLastLeadsListUrl(filterUrl);
@@ -430,8 +450,7 @@ export function SystemLeads() {
         `${lead.businessName} ${lead.city ?? ""} ${lead.phone ?? ""} ${lead.instagramHandle ?? ""}`
           .toLowerCase()
           .includes(query.toLowerCase()),
-    )
-    .sort((a, b) => sort === "name" ? new Intl.Collator("vi").compare(a.businessName, b.businessName) : sort === "created" ? Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? "") : compareNewQueue(a, b));
+    );
   const pagination = useListPagination(filtered);
   useEffect(() => { pagination.setPage(1); }, [filterUrl]);
   const canClaim = session?.role === "admin" || session?.role === "sales_lead";
@@ -484,20 +503,49 @@ export function SystemLeads() {
           </select>
           <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>
           <select value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); updateFilterParam("channel", event.target.value === "all" ? "" : event.target.value); }} aria-label="Lọc kênh"><option value="all">Mọi kênh</option><option value="ig">Có IG</option><option value="phone">Có SĐT</option></select>
-          <select value={sort} onChange={(event) => { setSort(event.target.value); updateFilterParam("sort", event.target.value === "score" ? "" : event.target.value); }} aria-label="Sắp xếp khách hàng"><option value="score">Điểm tiềm năng cao nhất</option><option value="created">Mới cập nhật</option><option value="name">Tên A–Z</option></select>
+          <select value={notMessaged && sort === "createdAt_asc" ? "notMessagedOldest" : sort} onChange={(event) => {
+            const selected = event.target.value;
+            if (selected === "notMessagedOldest") {
+              if (!notMessaged) previousSortRef.current = sort;
+              setNotMessaged(true); setSort("createdAt_asc");
+              updateFilterParams({ notMessaged: "true", sort: "oldest" });
+            } else {
+              setNotMessaged(false); setSort(selected); setIncludeDoNotContact(false); setIncludeDuplicates(false);
+              updateFilterParams({ notMessaged: "", sort: selected === "score_desc" ? "" : selected, includeDoNotContact: "", includeDuplicates: "" });
+            }
+          }} aria-label="Sắp xếp khách hàng">
+            <option value="score_desc">Điểm tiềm năng (mặc định)</option>
+            <option value="notMessagedOldest">Chờ lâu nhất chưa DM</option>
+            <option value="createdAt_asc">Vào hệ thống: cũ nhất trước</option>
+            <option value="createdAt_desc">Vào hệ thống: mới nhất trước</option>
+          </select>
           <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
           <label className="filter-check"><input type="checkbox" checked={duplicateOnly} onChange={(event) => { setDuplicateOnly(event.target.checked); updateFilterParam("duplicate", event.target.checked ? "1" : ""); }} /> Bản trùng</label>
+          {notMessaged && <label className="filter-check"><input type="checkbox" checked={includeDoNotContact} onChange={(event) => { setIncludeDoNotContact(event.target.checked); updateFilterParam("includeDoNotContact", event.target.checked ? "true" : ""); }} /> Bao gồm Không liên hệ</label>}
+          {notMessaged && <label className="filter-check"><input type="checkbox" checked={includeDuplicates} onChange={(event) => { setIncludeDuplicates(event.target.checked); updateFilterParam("includeDuplicates", event.target.checked ? "true" : ""); }} /> Bao gồm bản trùng</label>}
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
         </div>
         <div className="quick-filter-chips" role="group" aria-label="Lọc nhanh">
           {([["new", "Lead mới"], ["mine", "Của tôi"], ["reply", "Cần trả lời"]] as const).map(([value, label]) => <button key={value} className={`filter-chip ${quickFilter === value ? "is-active" : ""}`} type="button" aria-pressed={quickFilter === value} onClick={() => { const next = quickFilter === value ? "all" : value; setQuickFilter(next); updateFilterParam("quick", next === "all" ? "" : next); }}>{label}</button>)}
+          <button className={`filter-chip ${notMessaged ? "is-active" : ""}`} type="button" aria-pressed={notMessaged} onClick={() => {
+            if (!notMessaged) {
+              previousSortRef.current = sort;
+              setNotMessaged(true); setSort("createdAt_asc");
+              updateFilterParams({ notMessaged: "true", sort: "oldest" });
+            } else {
+              const restored = previousSortRef.current ?? "score_desc";
+              setNotMessaged(false); setSort(restored); setIncludeDoNotContact(false); setIncludeDuplicates(false);
+              updateFilterParams({ notMessaged: "", sort: restored === "score_desc" ? "" : restored, includeDoNotContact: "", includeDuplicates: "" });
+            }
+          }}>Chưa DM</button>
         </div>
         <div className="table-wrap list-scroll-region" data-scroll="list">
           <table className="data-table leads-table">
             <colgroup>
-              <col style={{ width: "35%" }} />
-              <col style={{ width: "14%" }} />
+              <col style={{ width: "29%" }} />
+              <col style={{ width: "12%" }} />
               <col style={{ width: "7%" }} />
+              <col style={{ width: "8%" }} />
               <col style={{ width: "8%" }} />
               <col style={{ width: "12%" }} />
               <col style={{ width: "12%" }} />
@@ -508,6 +556,11 @@ export function SystemLeads() {
                 <th>Khách hàng</th>
                 <th>Thị trường</th>
                 <th>Điểm</th>
+                <th><button type="button" className="wait-sort-button" onClick={() => {
+                  const next = sort === "createdAt_asc" ? "createdAt_desc" : "createdAt_asc";
+                  setSort(next);
+                  updateFilterParams({ sort: notMessaged && next === "createdAt_asc" ? "oldest" : notMessaged && next === "createdAt_desc" ? "newest" : next });
+                }} aria-label="Sắp xếp cột Đã chờ" title="Đảo chiều thời gian chờ">Đã chờ {sort === "createdAt_asc" ? "↑" : sort === "createdAt_desc" ? "↓" : "↕"}</button></th>
                 <th>Trùng</th>
                 <th>Trạng thái</th>
                 <th>Người giữ</th>
@@ -538,6 +591,7 @@ export function SystemLeads() {
                   <td>
                     <LeadListScore lead={lead} />
                   </td>
+                  <td className="waited-cell">{waitedLabel(lead.createdAt)}</td>
                   <td>
                     {lead.duplicateMatches?.length ? (
                       <details>

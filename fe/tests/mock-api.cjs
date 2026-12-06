@@ -22,6 +22,7 @@ const report = {
 const lead = {
   _id: 'lead-playwright', businessName: 'Salon Exemple', country: 'US', city: 'New York',
   type: 'hair salon', status: 'new', canClaim: true, inQueue: true, score: 72, potentialScore: 72,
+  createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
   instagramUrl: 'https://www.instagram.com/salon.exemple/profile/?utm_source=test',
   website: 'https://www.example-salon.com/about?ref=playwright',
   lastUpdatedBy: { actorType: 'user', actorId: 'playwright-admin', actorLabel: 'Playwright Admin', at: '2026-12-01T10:00:00.000Z' },

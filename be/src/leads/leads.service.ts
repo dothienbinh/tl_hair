@@ -79,7 +79,7 @@ export class LeadsService implements OnModuleInit {
 
   async onModuleInit() {
     // Create additive indexes only; do not drop operator-managed indexes during startup.
-    await this.leadModel.createIndexes();
+    await Promise.all([this.leadModel.createIndexes(), this.messageModel.createIndexes()]);
   }
 
   async importLeads(leads: CreateLeadDto[], actor?: Actor) {
@@ -387,14 +387,57 @@ export class LeadsService implements OnModuleInit {
     return { drafted: drafted.length, leads: drafted };
   }
 
-  async findAll(filter: { status?: string; limit?: number; skip?: number; phoneReview?: boolean }, actor: Actor) {
+  async findAll(filter: {
+    status?: string; limit?: number; skip?: number; page?: number; phoneReview?: boolean;
+    sort?: string; notMessaged?: boolean; includeDoNotContact?: boolean; includeDuplicates?: boolean;
+    market?: string; source?: string; type?: string; search?: string; missing?: string;
+  }, actor: Actor) {
     await this.expireHolds();
-    const query: Record<string, unknown> = filter.status ? { status: filter.status, ...(filter.status === 'new' ? { doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } } : {}) } : {};
+    const sort = normalizeLeadSort(filter.sort);
+    if (!sort) throw new BadRequestException('Tham số sort chỉ nhận score_desc, createdAt_asc, createdAt_desc, oldest hoặc newest');
+    const notMessaged = filter.notMessaged === true;
+    const query: Record<string, any> = filter.status ? { status: filter.status } : {};
+    if (notMessaged) query.status = 'new';
+    if ((notMessaged || query.status === 'new') && !filter.includeDoNotContact) query.doNotContact = { $ne: true };
+    if ((notMessaged || query.status === 'new') && !filter.includeDuplicates) query.hiddenAsDuplicate = { $ne: true };
+    if (notMessaged && !filter.includeDuplicates) query.suspectedDuplicate = { $ne: true };
     if (filter.phoneReview) query.phoneNeedsReview = true;
-    const { limit, skip } = normalizeLeadPage(filter.limit, filter.skip);
-    const leads = filter.status === 'new'
-      ? await this.sortedNewLeads(query, limit, skip)
-      : await this.leadModel.find(query).select('_id businessName nameMatchKey country city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source rating reviewsCount reviewCount hiddenAsDuplicate duplicateOf suspectedDuplicate suspectedDuplicateOf suspectedDuplicateCriteria firstContactAt lastContactedAt').sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec();
+    const andFilters: Record<string, unknown>[] = query.$and ?? [];
+    for (const [key, value] of [['market', filter.market], ['source', filter.source], ['type', filter.type]] as const) {
+      if (!value?.trim()) continue;
+      if (key === 'type') andFilters.push({ $or: [{ type: value.trim() }, { customerType: value.trim() }] });
+      else query[key] = value.trim();
+    }
+    if (filter.search?.trim()) {
+      const escaped = filter.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = { $regex: escaped, $options: 'i' };
+      andFilters.push({ $or: [{ businessName: regex }, { city: regex }, { phone: regex }, { instagramHandle: regex }] });
+    }
+    if (filter.missing?.trim()) {
+      const missingQuery = this.missingFieldQuery(filter.missing);
+      if (missingQuery) andFilters.push(missingQuery);
+    }
+    if (andFilters.length) query.$and = andFilters;
+    const { limit, skip: normalizedSkip } = normalizeLeadPage(filter.limit, filter.skip ?? (filter.page ? (filter.page - 1) * (filter.limit ?? 100) : 0));
+    const skip = normalizedSkip;
+    const fields = '_id businessName nameMatchKey country city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source rating reviewsCount reviewCount hiddenAsDuplicate duplicateOf suspectedDuplicate suspectedDuplicateOf suspectedDuplicateCriteria firstContactAt lastContactedAt';
+    let leads: any[];
+    if (notMessaged || sort === 'score_desc') {
+      const lookup = notMessaged ? [{ $lookup: { from: this.messageModel.collection.name, let: { leadId: { $toString: '$_id' } }, pipeline: [
+        { $match: { $expr: { $and: [{ $eq: ['$leadId', '$$leadId'] }, { $in: ['$direction', ['outbound', 'sent']] }] } } },
+        { $limit: 1 }, { $project: { _id: 1 } },
+      ], as: '_outbound' } }, { $match: { _outbound: { $eq: [] } } }] : [];
+      const pipeline: any[] = [{ $match: query }, ...lookup];
+      if (sort === 'score_desc') pipeline.push(
+        { $addFields: { _sortPotential: { $ifNull: ['$potentialScore', '$score'] }, _sortReviews: { $ifNull: ['$reviewsCount', { $ifNull: ['$reviewCount', -1] }] } } },
+        { $sort: { _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1, _id: 1 } },
+      );
+      else pipeline.push({ $sort: mongoLeadSort(sort) });
+      pipeline.push({ $skip: skip }, { $limit: limit }, { $unset: ['_sortPotential', '_sortReviews', '_outbound'] }, { $project: Object.fromEntries(fields.split(' ').map((field) => [field, 1])) });
+      leads = await this.leadModel.aggregate(pipeline).collation({ locale: 'vi' }).exec();
+    } else {
+      leads = await this.leadModel.find(query).select(fields).sort(mongoLeadSort(sort)).skip(skip).limit(limit).lean().exec();
+    }
     const result = await this.presentListWithDuplicates(leads, actor);
     const queueIds = new Set((await this.currentQueue(actor)).leads.map((lead) => String(lead._id)));
     return result.map((lead) => { const row = lead as Record<string, unknown>; const eligibleAdmin = actor.role === 'admin' && row.status === 'new' && row.doNotContact !== true && !row.ownerId && !row.holdBy && row.hiddenAsDuplicate !== true; const inQueue = queueIds.has(String(row._id)); return { ...row, inQueue, canClaim: eligibleAdmin || inQueue }; });
@@ -1558,4 +1601,32 @@ export class LeadsService implements OnModuleInit {
     const trimmed = value?.trim();
     return trimmed ? trimmed : undefined;
   }
+
+  private missingFieldQuery(value: string) {
+    const blank = (field: string) => ({ $or: [{ [field]: { $exists: false } }, { [field]: null }, { [field]: '' }] });
+    const checks: Record<string, object> = {
+      ig: { $and: [blank('instagramUrl'), blank('instagramHandle')] },
+      phone: blank('phoneE164'),
+      whatsapp: { $and: [blank('whatsapp'), blank('whatsappE164')] },
+      website: blank('website'), email: blank('email'), facebook: blank('facebook'),
+      address: blank('address'), city: blank('city'),
+    };
+    const fields = value.split(',').map((field) => field.trim()).filter(Boolean);
+    const unknown = fields.find((field) => !checks[field]);
+    if (unknown) throw new BadRequestException(`Trường missing không hợp lệ: ${unknown}`);
+    return fields.length ? { $or: fields.map((field) => checks[field]) } : undefined;
+  }
+}
+
+export function normalizeLeadSort(sort?: string): 'score_desc' | 'createdAt_asc' | 'createdAt_desc' | undefined {
+  if (sort === undefined || sort === '' || sort === 'score_desc') return 'score_desc';
+  if (sort === 'createdAt_asc' || sort === 'oldest') return 'createdAt_asc';
+  if (sort === 'createdAt_desc' || sort === 'newest') return 'createdAt_desc';
+  return undefined;
+}
+
+export function mongoLeadSort(sort: 'score_desc' | 'createdAt_asc' | 'createdAt_desc'): Record<string, 1 | -1> {
+  if (sort === 'createdAt_asc') return { createdAt: 1, _id: 1 };
+  if (sort === 'createdAt_desc') return { createdAt: -1, _id: 1 };
+  return { potentialScore: -1, score: -1, createdAt: -1, _id: 1 };
 }

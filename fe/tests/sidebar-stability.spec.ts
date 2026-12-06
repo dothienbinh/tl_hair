@@ -158,6 +158,16 @@ test('live lead detail shows message actions and score history, and saves SE-fix
   await page.goto('/leads');
   await expect(page.getByRole('group', { name: 'Lọc nhanh' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Lead mới' })).toBeVisible();
+  await page.getByRole('button', { name: 'Chưa DM' }).click();
+  await expect(page).toHaveURL(/notMessaged=true/);
+  await expect(page).toHaveURL(/sort=oldest/);
+  await expect(page.locator('.leads-table tbody tr').filter({ hasText: 'Salon Exemple' })).toContainText(/\d+ ngày/);
+  await page.getByRole('button', { name: 'Sắp xếp cột Đã chờ' }).click();
+  await expect(page).toHaveURL(/sort=newest/);
+  await expect(page.getByRole('button', { name: 'Sắp xếp cột Đã chờ' })).toContainText('↓');
+  await expect(page.locator('aside.sidebar')).toBeVisible();
+  await page.getByRole('button', { name: 'Chưa DM' }).click();
+  await expect(page).not.toHaveURL(/notMessaged=true/);
   await page.screenshot({ path: `${shotDir}/customers.png`, fullPage: true });
 
   const screenshotRoutes = [

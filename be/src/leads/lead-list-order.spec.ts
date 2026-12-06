@@ -1,0 +1,68 @@
+import { BadRequestException } from '@nestjs/common';
+import { mongoLeadSort, normalizeLeadSort, LeadsService } from './leads.service';
+
+const actor = { kind: 'user', id: 'admin-1', role: 'admin', label: 'Admin' } as any;
+const queryResult = (rows: any[] = []) => ({ exec: async () => rows });
+
+function listService() {
+  const aggregate = jest.fn();
+  const service = Object.create(LeadsService.prototype) as LeadsService;
+  Object.assign(service, {
+    expireHolds: jest.fn(),
+    leadModel: { aggregate, find: jest.fn() },
+    messageModel: { collection: { name: 'messagelogs' } },
+    presentListWithDuplicates: jest.fn(async (rows) => rows),
+    currentQueue: jest.fn(async () => ({ leads: [] })),
+  });
+  return { service, aggregate };
+}
+
+describe('customer list order and not-messaged filter', () => {
+  it('accepts documented sort aliases and uses _id as a stable pagination tiebreaker', () => {
+    expect(normalizeLeadSort()).toBe('score_desc');
+    expect(normalizeLeadSort('oldest')).toBe('createdAt_asc');
+    expect(normalizeLeadSort('newest')).toBe('createdAt_desc');
+    expect(mongoLeadSort('createdAt_asc')).toEqual({ createdAt: 1, _id: 1 });
+    expect(mongoLeadSort('createdAt_desc')).toEqual({ createdAt: -1, _id: 1 });
+  });
+
+  it('applies the outbound anti-join, default exclusions, filters, sort and pagination together', async () => {
+    const { service, aggregate } = listService();
+    aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });
+    await service.findAll({ notMessaged: true, sort: 'oldest', page: 2, limit: 10, market: 'US', search: 'Salon', missing: 'ig,phone' }, actor);
+    const pipeline = aggregate.mock.calls[0][0];
+    const match = pipeline.find((stage: any) => stage.$match)?.$match;
+    expect(match).toMatchObject({ status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true }, market: 'US' });
+    expect(match.$and).toBeDefined();
+    expect(JSON.stringify(match.$and)).toContain('businessName');
+    expect(JSON.stringify(match.$and)).toContain('"$options":"i"');
+    const lookup = pipeline.find((stage: any) => stage.$lookup).$lookup;
+    expect(lookup.from).toBe('messagelogs');
+    expect(JSON.stringify(lookup.pipeline)).toContain("outbound");
+    expect(JSON.stringify(lookup.pipeline)).toContain("sent");
+    expect(pipeline.find((stage: any) => stage.$sort)).toEqual({ $sort: { createdAt: 1, _id: 1 } });
+    expect(pipeline).toContainEqual({ $skip: 10 });
+    expect(pipeline).toContainEqual({ $limit: 10 });
+  });
+
+  it('can reinclude DNC and duplicate records and rejects unknown sorts in Vietnamese', async () => {
+    const { service, aggregate } = listService();
+    aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });
+    await service.findAll({ notMessaged: true, includeDoNotContact: true, includeDuplicates: true }, actor);
+    const match = aggregate.mock.calls[0][0][0].$match;
+    expect(match.doNotContact).toBeUndefined();
+    expect(match.hiddenAsDuplicate).toBeUndefined();
+    expect(match.suspectedDuplicate).toBeUndefined();
+    await expect(service.findAll({ sort: 'random' }, actor)).rejects.toThrow(BadRequestException);
+    await expect(service.findAll({ sort: 'random' }, actor)).rejects.toThrow('Tham số sort');
+  });
+
+  it('keeps the sales queue’s established potential-score ordering unchanged', async () => {
+    const { service, aggregate } = listService();
+    aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });
+    await service.findForDailyOutreach();
+    const pipeline = aggregate.mock.calls[0][0];
+    expect(pipeline[0].$match).toEqual({ status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } });
+    expect(pipeline[2].$sort).toEqual({ _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1 });
+  });
+});

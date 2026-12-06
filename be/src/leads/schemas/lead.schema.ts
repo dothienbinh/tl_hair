@@ -276,3 +276,4 @@ LeadSchema.index({ holdBy: 1, status: 1, holdUntil: 1 }, { name: 'lead_hold_stat
 LeadSchema.index({ phoneNeedsReview: 1, createdAt: -1 }, { name: 'lead_phone_review_created' });
 LeadSchema.index({ country: 1, status: 1, createdAt: -1 }, { name: 'lead_country_status_created' });
 LeadSchema.index({ createdAt: -1 }, { name: 'lead_created_desc' });
+LeadSchema.index({ status: 1, createdAt: 1, _id: 1 }, { name: 'lead_status_created_asc' });

@@ -111,6 +111,13 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - **Không có chức năng nhắc lại** (v1.3): không tự tạo lịch nhắc, không tự chuyển Không thành.
 - Thư viện mẫu tin mở đầu: tạo/sửa/tắt mẫu, theo dõi số lần dùng và tỷ lệ phản hồi mỗi mẫu.
 
+### 6.5b Xem lead chờ lâu chưa DM (anh Bính yêu cầu 06/12/2026)
+- Màn Khách hàng thêm lựa chọn sắp xếp **"Chờ lâu nhất chưa DM"**: chỉ lấy lead chưa có tin gửi đi nào (trạng thái Mới, kể cả đang được giữ), xếp theo thời gian vào hệ thống **cũ nhất trước**. Mặc định ẩn lead Không liên hệ và bản trùng (bật lại được bằng bộ lọc).
+- Cách hiển thị (theo Product designer): nút lọc nhanh **"Chưa DM"**; bấm vào tự chuyển sang sắp xếp "Vào hệ thống: cũ nhất trước". Mặc định danh sách vẫn xếp theo điểm.
+- Thêm cột **"Đã chờ"** (ví dụ "12 ngày") = số ngày từ lúc vào hệ thống đến hôm nay (giờ VN); bấm tiêu đề cột để đảo chiều.
+- Chỉ để xem, **không đổi thứ tự hàng đợi** của bot sales (hàng đợi vẫn theo mục 6.6).
+- API: `GET /api/leads?notMessaged=true&sort=oldest` (phân trang) cho Admin và Grok Bot (stats:read chỉ nhận số đếm theo nhóm tuổi: <7, 7–30, >30 ngày).
+
 ### 6.6 Điểm tiềm năng
 - **Thứ tự danh sách Mới** (anh Bính chốt 02/12/2026): điểm tiềm năng giảm dần → thời gian tạo mới hơn trước → số đánh giá Google Maps nhiều hơn trước (lead không có số liệu xếp sau) → tên A–Z.
 - Từ lần crawl tới, bot tìm kiếm khách hàng gửi thêm `reviewsCount` và `rating` từ Apify Google Maps; web lưu vào lead. **Dữ liệu cũ giữ nguyên, không crawl lại.**

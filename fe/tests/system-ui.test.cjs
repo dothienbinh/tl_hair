@@ -19,6 +19,16 @@ test("formats report calendar dates without timezone shifting", () => {
   assert.equal(presentationExports.formatDateOnly("2026-11-07"), "07/11/2026");
 });
 
+test("calculates waited days on Ho Chi Minh calendar dates around UTC midnight", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../lib/waited-days.ts"), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const helpers = {};
+  new Function("exports", js)(helpers);
+  assert.equal(helpers.daysWaited("2026-12-01T17:01:00.000Z", new Date("2026-12-02T16:59:00.000Z")), 0);
+  assert.equal(helpers.waitedLabel("2026-12-01T17:01:00.000Z", new Date("2026-12-02T17:01:00.000Z")), "1 ngày");
+  assert.equal(helpers.daysWaited("2026-12-02T17:01:00.000Z", new Date("2026-12-02T17:00:00.000Z")), 0);
+});
+
 test("parses and formats strict dd/mm/yyyy report dates", () => {
   const source = fs.readFileSync(path.join(__dirname, "../lib/report-date.ts"), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;

@@ -295,15 +295,27 @@ function parseError(body: string, status: number) {
   }
 }
 
-export async function getLeads(phoneReview = false, options: { skip?: number; limit?: number; status?: string } = {}): Promise<ApiResult<Lead[]>> {
+export type LeadListOptions = {
+  skip?: number; limit?: number; page?: number; status?: string; sort?: 'score_desc' | 'createdAt_asc' | 'createdAt_desc' | 'oldest' | 'newest';
+  notMessaged?: boolean; includeDoNotContact?: boolean; includeDuplicates?: boolean;
+  market?: string; source?: string; type?: string; search?: string; missing?: string;
+};
+
+export async function getLeads(phoneReview = false, options: LeadListOptions = {}): Promise<ApiResult<Lead[]>> {
   const params = new URLSearchParams({ limit: String(options.limit ?? 200) });
   if (options.skip) params.set('skip', String(options.skip));
+  if (options.page) params.set('page', String(options.page));
   if (phoneReview) params.set('phoneReview', '1');
   if (options.status) params.set('status', options.status);
+  if (options.sort) params.set('sort', options.sort);
+  if (options.notMessaged) params.set('notMessaged', 'true');
+  if (options.includeDoNotContact) params.set('includeDoNotContact', 'true');
+  if (options.includeDuplicates) params.set('includeDuplicates', 'true');
+  for (const key of ['market', 'source', 'type', 'search', 'missing'] as const) if (options[key]) params.set(key, options[key]!);
   return { data: await request<Lead[]>(`/leads?${params}`), isDemo: false };
 }
 
-export async function getAllLeads(phoneReview = false, options: { status?: string } = {}): Promise<ApiResult<Lead[]>> {
+export async function getAllLeads(phoneReview = false, options: LeadListOptions = {}): Promise<ApiResult<Lead[]>> {
   const data: Lead[] = [];
   const limit = 200;
   for (let skip = 0; ; skip += limit) {

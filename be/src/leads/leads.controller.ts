@@ -237,8 +237,29 @@ export class LeadsController {
   @Get()
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  findAll(@Query('status') status: string | undefined, @Query('limit') limit: string | undefined, @Query('skip') skip: string | undefined, @Query('phoneReview') phoneReview: string | undefined, @CurrentActor() actor: Actor) {
-    return this.leads.findAll({ status, limit: limit === undefined ? 100 : Number(limit), skip: skip === undefined ? 0 : Number(skip), phoneReview: phoneReview === '1' }, actor);
+  findAll(
+    @Query('status') status: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Query('skip') skip: string | undefined,
+    @Query('page') page: string | undefined,
+    @Query('phoneReview') phoneReview: string | undefined,
+    @Query('sort') sort: string | undefined,
+    @Query('notMessaged') notMessaged: string | undefined,
+    @Query('includeDoNotContact') includeDoNotContact: string | undefined,
+    @Query('includeDuplicates') includeDuplicates: string | undefined,
+    @Query('market') market: string | undefined,
+    @Query('source') source: string | undefined,
+    @Query('type') type: string | undefined,
+    @Query('search') search: string | undefined,
+    @Query('missing') missing: string | undefined,
+    @CurrentActor() actor: Actor,
+  ) {
+    return this.leads.findAll({
+      status, limit: limit === undefined ? 100 : Number(limit), skip: skip === undefined ? undefined : Number(skip),
+      page: page === undefined ? undefined : Number(page), phoneReview: phoneReview === '1',
+      sort, notMessaged: notMessaged === 'true', includeDoNotContact: includeDoNotContact === 'true',
+      includeDuplicates: includeDuplicates === 'true', market, source, type, search, missing,
+    }, actor);
   }
 
   private async assertValid(dto: object) {

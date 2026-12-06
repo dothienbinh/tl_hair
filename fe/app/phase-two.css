@@ -54,6 +54,9 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .data-table.leads-table{width:100%;min-width:0;table-layout:fixed}
 .table-wrap .data-table.leads-table th,.table-wrap .data-table.leads-table td{overflow:hidden;padding:8px 10px;text-overflow:ellipsis;white-space:nowrap}
 .leads-table tbody tr{height:52px}
+.waited-cell{color:#5B6475;font-size:13px;font-weight:400}
+.wait-sort-button{padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
+.wait-sort-button:hover{color:var(--primary)}
 .leads-table td:first-child a,.leads-table td:first-child .subtle{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .leads-table td:first-child .subtle{margin-top:2px}
 .leads-table .status-pill,.leads-table .dnc-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}

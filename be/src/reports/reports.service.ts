@@ -33,7 +33,7 @@ export class ReportsService {
 
   async stats() {
     const { start, end } = zonedDayRange();
-    const [funnel, scores, replyRows, firstContactSent, heldReservations, setting] = await Promise.all([
+    const [funnel, scores, replyRows, firstContactSent, heldReservations, setting, notMessagedByWait] = await Promise.all([
       this.leads.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
       this.leads.aggregate([{ $match: { createdAt: { $gte: start, $lt: end } } }, { $group: { _id: { $switch: { branches: [
         { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, then: '0-39' },
@@ -46,6 +46,7 @@ export class ReportsService {
       this.messages.countDocuments({ firstContact: true, occurredAt: { $gte: start, $lt: end } }).exec(),
       this.leads.countDocuments({ holdClaimedAt: { $gte: start, $lt: end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec(),
       this.settings.findOne({ key: 'firstContactLimit' }).lean().exec(),
+      this.notMessagedWaitCounts(),
     ]);
     const limit = typeof setting?.value?.value === 'number' ? setting.value.value : 20;
     const used = firstContactSent + heldReservations;
@@ -60,6 +61,8 @@ export class ReportsService {
       scoreDistributionInRange,
       scoreDistribution: scoreDistributionInRange,
       scoreDistributionDefinition: 'scoreDistributionInRange đếm lead được tạo trong khoảng ngày theo dải điểm tiềm năng; scoreDistribution là alias cũ đã deprecated và giữ cùng dữ liệu.',
+      notMessagedByWait,
+      notMessagedByWaitDefinition: NOT_MESSAGED_WAIT_DEFINITION,
     };
   }
 
@@ -142,7 +145,8 @@ export class ReportsService {
     if (!range) throw new BadRequestException('Khoảng ngày from/to không hợp lệ');
     const timezone = appTimeZone();
     const [leadsByDay, statusCounts, messagesSent, replies, mediaPosted, importsByDay, revenue, close,
-      crawlTotals, contactQuality, contactChannels, contactPeople, lostReasons, templateRows, templateMetrics, dncCount, mediaLibraries] = await Promise.all([
+      crawlTotals, contactQuality, contactChannels, contactPeople, lostReasons, templateRows, templateMetrics, dncCount, mediaLibraries,
+      notMessagedByWait] = await Promise.all([
       this.leads.aggregate([
         { $addFields: { seenAt: leadSeenAtExpression() } },
         { $match: { seenAt: { $gte: range.start, $lt: range.end } } },
@@ -233,6 +237,7 @@ export class ReportsService {
       ]).exec(),
       this.leads.countDocuments({ doNotContact: true }).exec(),
       this.assetsService.list({}),
+      this.notMessagedWaitCounts(),
     ]);
     const crawl = crawlTotals[0] ?? { runs: 0, received: 0, added: 0, duplicates: 0, errors: 0 };
     const quality = contactQuality[0] ?? { missing: 0, phoneNeedsReview: 0, low: 0, medium: 0, high: 0 };
@@ -331,7 +336,29 @@ export class ReportsService {
       repliedLeads: repliedLeadCount,
       bySales: droppedBySales,
       droppedBeforeMessage: droppedBySales.reduce((sum, row) => sum + row.droppedBeforeMessage, 0),
+      notMessagedByWait,
+      notMessagedByWaitDefinition: NOT_MESSAGED_WAIT_DEFINITION,
     };
+  }
+
+  private async notMessagedWaitCounts() {
+    const rows = await this.leads.aggregate([
+      { $match: { status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } } },
+      { $lookup: { from: this.messages.collection.name, let: { leadId: { $toString: '$_id' } }, pipeline: [
+        { $match: { $expr: { $and: [{ $eq: ['$leadId', '$$leadId'] }, { $in: ['$direction', ['outbound', 'sent']] }] } } },
+        { $limit: 1 }, { $project: { _id: 1 } },
+      ], as: '_outbound' } },
+      { $match: { _outbound: { $eq: [] } } },
+      { $addFields: { waitDays: { $dateDiff: { startDate: '$createdAt', endDate: '$$NOW', unit: 'day', timezone: 'Asia/Ho_Chi_Minh' } } } },
+      { $group: { _id: null,
+        lt7: { $sum: { $cond: [{ $lt: ['$waitDays', 7] }, 1, 0] } },
+        d7to30: { $sum: { $cond: [{ $and: [{ $gte: ['$waitDays', 7] }, { $lte: ['$waitDays', 30] }] }, 1, 0] } },
+        gt30: { $sum: { $cond: [{ $gt: ['$waitDays', 30] }, 1, 0] } },
+        total: { $sum: 1 },
+      } },
+    ]).exec();
+    const counts = rows[0] ?? { lt7: 0, d7to30: 0, gt30: 0, total: 0 };
+    return { lt7: Number(counts.lt7), d7to30: Number(counts.d7to30), gt30: Number(counts.gt30), total: Number(counts.total) };
   }
 }
 
@@ -339,3 +366,5 @@ function scoreBuckets(rows: Array<{ _id: unknown; range?: string; count: number 
   const counts = new Map(rows.map((row) => [String(row.range ?? row._id), Number(row.count)]));
   return ['0-39', '40-69', '70-100'].map((range) => ({ range, count: counts.get(range) ?? 0 }));
 }
+
+const NOT_MESSAGED_WAIT_DEFINITION = 'Số lead trạng thái Mới chưa có tin gửi đi, loại trừ Không liên hệ, bản trùng và Nghi trùng; tuổi tính theo ngày lịch Asia/Ho_Chi_Minh, không phụ thuộc khoảng from/to.';
