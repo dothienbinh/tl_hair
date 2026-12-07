@@ -34,6 +34,7 @@ import { ScoreEvent } from './schemas/score-event.schema';
 import { User } from '../auth/schemas/user.schema';
 import { isNoOpStatusChange } from './status-history.util';
 import { LeadContact, LeadDuplicateLink, MessageTemplate, Setting } from '../system-record/schemas';
+import { createStartupIndexes } from '../migrations/startup-indexes';
 
 export type IngestLead = MappedLead & {
   type?: string;
@@ -79,7 +80,7 @@ export class LeadsService implements OnModuleInit {
 
   async onModuleInit() {
     // Create additive indexes only; do not drop operator-managed indexes during startup.
-    await Promise.all([this.leadModel.createIndexes(), this.messageModel.createIndexes(), this.crawlHistoryModel.createIndexes()]);
+    await createStartupIndexes([this.leadModel, this.messageModel, this.crawlHistoryModel]);
   }
 
   async importLeads(leads: CreateLeadDto[], actor?: Actor) {

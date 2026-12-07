@@ -11,6 +11,7 @@ import { chunkText, importRawMaxBytes, joinChunks } from './raw-chunks';
 import { ImportRawChunk } from './schemas/import-raw-chunk.schema';
 import { ImportRow } from './schemas/import-row.schema';
 import { ImportRun } from './schemas/import-run.schema';
+import { createStartupIndexes } from '../migrations/startup-indexes';
 
 type StoredRow = {
   index: number;
@@ -44,7 +45,7 @@ export class ImportsService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    await this.runs.createIndexes();
+    await createStartupIndexes([this.runs]);
   }
 
   async create(body: Record<string, unknown>, actor: Actor) {

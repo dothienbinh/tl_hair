@@ -9,6 +9,7 @@ import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
 import { parseCityStateCountry } from '../imports/mappers/sheet';
 import { selectPhoneSource } from '../identity/normalize';
 import { CrawlDuplicate, CrawlRun, MessageTemplate, Setting, SystemNote } from './schemas';
+import { createStartupIndexes } from '../migrations/startup-indexes';
 
 @Injectable()
 export class SystemRecordService implements OnModuleInit {
@@ -23,7 +24,7 @@ export class SystemRecordService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    await this.runs.createIndexes();
+    await createStartupIndexes([this.runs]);
   }
 
   async createCrawl(input: { records: Record<string, unknown>[]; criteria?: Record<string, unknown>; rawFile?: unknown; runId?: string; cost?: number }, actor: Actor) {
