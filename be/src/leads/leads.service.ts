@@ -467,7 +467,7 @@ export class LeadsService implements OnModuleInit {
     const missingQueries = missing.map((field) => {
       if (field === 'ig') return { $and: [blank('instagramUrl'), blank('instagramHandle')] };
       if (field === 'phone') return blank('phoneE164');
-      if (field === 'whatsapp') return { $and: [blank('whatsapp'), blank('whatsappE164')] };
+      if (field === 'whatsapp') return { $and: [blank('phoneE164'), blank('whatsappE164')] };
       return blank(field);
     });
     if (missingQueries.length) query.$or = missingQueries;
@@ -529,16 +529,16 @@ export class LeadsService implements OnModuleInit {
     }
     const blank = (field: string) => ({ $or: [{ [field]: { $exists: false } }, { [field]: null }, { [field]: '' }] });
     const query = missing === 'whatsapp'
-      ? { $and: [blank('whatsapp'), blank('whatsappE164')] }
+      ? { $and: [blank('phoneE164'), blank('whatsappE164')] }
       : missing === 'instagram'
         ? { $and: [blank('instagramUrl'), blank('instagramHandle')] }
-        : { $and: [blank('whatsapp'), blank('whatsappE164'), blank('phoneE164'), blank('instagramUrl'), blank('instagramHandle'), blank('website')] };
+        : { $and: [blank('whatsappE164'), blank('phoneE164'), blank('instagramUrl'), blank('instagramHandle'), blank('website')] };
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 200;
     const safeSkip = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
     const leads = await this.leadModel.find(query).sort({ businessName: 1, _id: 1 }).skip(safeSkip).limit(safeLimit).lean().exec();
     return leads.map((lead) => ({
       ...this.present(lead, actor),
-      missingWhatsapp: !lead.whatsapp?.trim() && !lead.whatsappE164?.trim(),
+      missingWhatsapp: !lead.phoneE164?.trim() && !lead.whatsappE164?.trim(),
       missingInstagram: !lead.instagramUrl?.trim() && !lead.instagramHandle?.trim(),
     }));
   }

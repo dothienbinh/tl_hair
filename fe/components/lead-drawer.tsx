@@ -148,11 +148,11 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
 
 function ContactBlock({ lead }: { lead: Lead }) {
   const links = contactLinks(lead);
-  if (!links.length && !lead.phone && !lead.whatsapp) return null;
+  if (!links.length && !lead.phone && !lead.whatsapp && !lead.phoneE164 && !lead.whatsappE164) return null;
   return (
     <div>
       <h3 className="section-title">Liên hệ</h3>
-      {(lead.phone || lead.whatsapp) && <p className="text-sm" style={{ margin: '0 0 8px' }}>{lead.phone || lead.whatsapp}{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</p>}
+      {(lead.phone || lead.whatsapp || lead.phoneE164 || lead.whatsappE164) && <p className="text-sm" style={{ margin: '0 0 8px' }}>{lead.phone || lead.whatsapp || '—'}{(lead.phoneE164 || lead.whatsappE164) && <small className="muted" style={{ display: 'block' }}>WhatsApp: {lead.phoneE164 || lead.whatsappE164}</small>}{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</p>}
       {links.length > 0 && <div className="contact-actions">
         {links.map((item) => <a className="contact-btn" href={item.href} key={item.key} target={item.href.startsWith('http') ? '_blank' : undefined} rel="noreferrer">{item.icon}{item.label}</a>)}
       </div>}

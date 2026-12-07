@@ -239,7 +239,7 @@ export function LeadsBoard() {
                           <td className="cell-name"><b>{lead.businessName} {isAdmin && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}</b><span>{place || '—'}</span></td>
                           <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span></td>
                           <td><SourceText source={lead.source} /></td>
-                          <td><span>{lead.phone || lead.whatsapp || '—'}</span>{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
+                          <td><span>{lead.phone || lead.whatsapp || '—'}</span>{(lead.phoneE164 || lead.whatsappE164) && <small className="muted" style={{ display: 'block' }}>WhatsApp: {lead.phoneE164 || lead.whatsappE164}</small>}{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
                         </tr>
                       );
                     })}

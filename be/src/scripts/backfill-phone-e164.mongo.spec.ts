@@ -27,15 +27,16 @@ describe('phone E.164 backfill MongoDB behavior', () => {
       { businessName: 'Fresno Salon', phone: '(559) 431-7394', country: 'United States', score: 0, potentialScore: 0 },
       { businessName: 'Fresno Salon', phone: '(559) 431-7394', country: 'United States', score: 0, potentialScore: 0 },
       { businessName: 'Unknown Salon', phone: '0901234567', score: 0, potentialScore: 0 },
+      { businessName: 'Empty Salon', phone: '   ', score: 0, potentialScore: 0 },
     ]);
 
     const dryRun = await backfillPhoneE164(uri, false);
-    expect(dryRun).toMatchObject({ applied: false, scanned: 3, withRawPhoneNoE164: 3, normalized: 2, needsReview: 1 });
+    expect(dryRun).toMatchObject({ applied: false, scanned: 4, totalLeadsScanned: 4, withRawPhoneNoE164: 3, normalized: 2, needsReview: 1, couldNotResolve: { no_country: 1, invalid_number: 0, empty: 1 } });
     expect(await leads.countDocuments({ phoneE164: { $exists: true } })).toBe(0);
     expect(await links.countDocuments({})).toBe(0);
 
     const applied = await backfillPhoneE164(uri, true);
-    expect(applied).toMatchObject({ applied: true, normalized: 2, needsReview: 1, duplicateLinksAdded: 1 });
+    expect(applied).toMatchObject({ applied: true, normalized: 2, updated: 2, needsReview: 1, duplicateLinksAdded: 1 });
     expect(await leads.countDocuments({ phoneE164: '+15594317394', phoneNeedsReview: false })).toBe(2);
     expect(await leads.countDocuments({ businessName: 'Unknown Salon', phoneNeedsReview: true, phoneE164: { $exists: false } })).toBe(1);
     expect(await links.countDocuments({})).toBe(1);
@@ -46,5 +47,25 @@ describe('phone E.164 backfill MongoDB behavior', () => {
     expect(secondRun.duplicateLinksAdded).toBe(0);
     expect(secondRun.scoreChanged).toBe(0);
     expect(after).toEqual(before);
+  }, 180_000);
+
+  it('corrects stale E.164 values and skips a phone-key collision if a unique index is present', async () => {
+    const leads = connection.collection('leads');
+    const links = connection.collection('leadduplicatelinks');
+    await leads.deleteMany({});
+    await links.deleteMany({});
+    await leads.dropIndexes();
+    await leads.createIndex({ phoneKeys: 1 }, { unique: true, name: 'unique_phone_keys_probe' });
+    await leads.insertOne({ _id: new mongoose.Types.ObjectId(), businessName: 'Wrong old format', phone: '020 7946 0958', countryCode: 'GB', phoneE164: '+12079460958', phoneKeys: ['+12079460958'] });
+    const repairedResult = await backfillPhoneE164(uri, true);
+    expect(repairedResult.uniqueConflicts).toEqual([]);
+    expect(await leads.countDocuments({ phoneE164: '+442079460958' })).toBe(1);
+    await leads.insertOne({ _id: new mongoose.Types.ObjectId(), businessName: 'Would collide', phone: '020 7946 0958', countryCode: 'GB' });
+    const result = await backfillPhoneE164(uri, true);
+    expect(result.uniqueConflicts).toHaveLength(1);
+    expect(await leads.countDocuments({ phoneE164: '+442079460958' })).toBe(1);
+    expect(await leads.countDocuments({ businessName: 'Would collide', phoneE164: { $exists: false } })).toBe(1);
+    const repaired = await leads.findOne({ businessName: 'Wrong old format' });
+    expect(repaired).toMatchObject({ phone: '020 7946 0958', phoneE164: '+442079460958' });
   }, 180_000);
 });

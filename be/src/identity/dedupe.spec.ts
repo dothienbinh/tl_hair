@@ -50,6 +50,13 @@ describe('shared dedupe identity', () => {
     expect(inspectIdentity({ phone: "55 1234 5671'", callingCode: '52' }).phoneE164).toBe('+525512345671');
   });
 
+  it('prefers phoneUnformatted while falling back from null, empty, or whitespace values', () => {
+    expect(inspectIdentity({ phone: null, phoneUnformatted: '+1 718 356 5168' }).phoneE164).toBe('+17183565168');
+    expect(inspectIdentity({ phone: '(718) 356-5168', phoneUnformatted: null, countryCode: 'US' }).phoneE164).toBe('+17183565168');
+    expect(inspectIdentity({ phone: '(718) 356-5168', phoneUnformatted: '  ', countryCode: 'US' }).phoneE164).toBe('+17183565168');
+    expect(inspectIdentity({ phone: '0912 345 678', country: 'Vietnam' }).phoneE164).toBe('+84912345678');
+  });
+
   it('does not dedupe a shared host, and turns a profile URL into a handle or page', () => {
     const instagram = inspectIdentity({
       website: 'https://www.instagram.com/bswbayarea/',

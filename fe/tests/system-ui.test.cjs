@@ -89,6 +89,17 @@ test("maps the six system statuses to Vietnamese badges", () => {
   assert.equal(statusLabel("lost"), "Không thành");
 });
 
+test("builds WhatsApp links only from canonical E.164 values", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../lib/channels.ts"), "utf8");
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const helpers = {};
+  new Function("exports", js)(helpers);
+  assert.equal(helpers.channelLinks({ phone: "0912 345 678" }).some((link) => link.key === "whatsapp"), false);
+  assert.equal(helpers.channelLinks({ whatsapp: "0912 345 678", phoneE164: "+84912345678" }).find((link) => link.key === "whatsapp").href, "https://wa.me/84912345678");
+  assert.equal(helpers.channelLinks({ whatsappE164: "+447911123456" }).find((link) => link.key === "whatsapp").href, "https://wa.me/447911123456");
+  assert.equal(helpers.channelLinks({ phoneE164: "invalid", whatsappE164: "invalid" }).some((link) => link.key === "whatsapp"), false);
+});
+
 test("computes remaining hold time in whole hours", () => {
   const now = Date.parse("2026-12-02T00:00:00Z");
   assert.equal(holdHoursRemaining("2026-12-02T01:01:00Z", now), 2);

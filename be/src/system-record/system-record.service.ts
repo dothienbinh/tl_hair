@@ -7,6 +7,7 @@ import type { Actor } from '../auth/roles';
 import { LeadsService } from '../leads/leads.service';
 import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
 import { parseCityStateCountry } from '../imports/mappers/sheet';
+import { selectPhoneSource } from '../identity/normalize';
 import { CrawlDuplicate, CrawlRun, MessageTemplate, Setting, SystemNote } from './schemas';
 
 @Injectable()
@@ -80,7 +81,8 @@ export class SystemRecordService implements OnModuleInit {
           state: this.value(row, 'state') ?? addressParts.state,
           city: this.value(row, 'city') ?? addressParts.city,
           address, street: this.value(row, 'street'),
-          website: this.value(row, 'website', 'domain', 'websiteDomain'), placeId: this.value(row, 'placeId'), phone: this.value(row, 'phone'), whatsapp: this.value(row, 'whatsapp'),
+          website: this.value(row, 'website', 'domain', 'websiteDomain'), placeId: this.value(row, 'placeId'),
+          phone: selectPhoneSource(row.phoneUnformatted, row.phone), whatsapp: this.value(row, 'whatsapp'),
           instagram: this.value(row, 'instagram', 'instagramUrl'), facebook: this.value(row, 'facebook'), email: this.value(row, 'email'),
           mapsUrl: this.value(row, 'mapsUrl', 'googleMapsUrl', 'url'), source: this.value(row, 'source') ?? 'crawl',
           rating: this.numeric(row.rating) ?? this.numeric(row.totalScore), reviewsCount: this.integer(row.reviewsCount) ?? this.integer(row.reviewCount),
@@ -212,7 +214,7 @@ export class SystemRecordService implements OnModuleInit {
     for (const [key, value] of Object.entries(record)) {
       const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
       const aliases: Record<string, string> = {
-        title: 'businessName', businessname: 'businessName', name: 'businessName', phone: 'phone', phoneunformatted: 'phone',
+        title: 'businessName', businessname: 'businessName', name: 'businessName', phone: 'phone', phoneunformatted: 'phoneUnformatted',
         countrycode: 'countryCode', categoryname: 'categoryName', urlmap: 'mapsUrl', url: 'mapsUrl',
         googlemapsurl: 'googleMapsUrl', mapsurl: 'mapsUrl', placeid: 'placeId', callingcode: 'callingCode', domain: 'website', websitedomain: 'website',
         instagram: 'instagram', instagramurl: 'instagramUrl', website: 'website', street: 'street', address: 'address',

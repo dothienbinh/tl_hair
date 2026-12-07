@@ -20,7 +20,7 @@ describe('lead pagination stability', () => {
   afterAll(async () => {
     await connection.close();
     await memory.stop();
-  });
+  }, 180_000);
 
   it.each([100, 37])('returns disjoint missing-contact pages covering total with limit %i', async (limit) => {
     const leadModel = connection.model(Lead.name, LeadSchema);

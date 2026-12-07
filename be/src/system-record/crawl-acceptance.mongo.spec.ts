@@ -27,6 +27,39 @@ describe('crawl acceptance', () => {
     await memory.stop();
   });
 
+  it('normalizes crawler phoneUnformatted first and falls back from null while retaining the selected raw phone', async () => {
+    const leadModel = connection.model(Lead.name, LeadSchema);
+    const settingModel = connection.model(Setting.name, SettingSchema);
+    const statusModel = connection.model(StatusEvent.name, StatusEventSchema);
+    const runModel = connection.model(CrawlRun.name, CrawlRunSchema);
+    const duplicateModel = connection.model(CrawlDuplicate.name, CrawlDuplicateSchema);
+    connection.model(MessageLog.name, MessageLogSchema);
+    connection.model(CommercialDocumentRecord.name, CommercialSchema);
+    connection.model(LeadContact.name, LeadContactSchema);
+    connection.model(LeadDuplicateLink.name, LeadDuplicateLinkSchema);
+    connection.model(MessageTemplate.name, MessageTemplateSchema);
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const leads = new LeadsService(leadModel as Model<Lead>, {} as any, {} as any, {} as any, statusModel as Model<StatusEvent>,
+      {} as any, settingModel as Model<Setting>, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, audit as any);
+    const crawls = new SystemRecordService(runModel as Model<CrawlRun>, duplicateModel as Model<CrawlDuplicate>,
+      {} as any, settingModel as Model<Setting>, {} as any, leads, audit as any);
+    const bot: Actor = { kind: 'bot', id: 'phone-source', keyId: 'phone-source', role: 'lead_finder', scopes: ['crawl:write'], label: 'Crawler' };
+
+    await crawls.createCrawl({ records: [
+      { businessName: 'Crawl phone formatted fallback', phone: null, phoneUnformatted: '+1 718 356 5168' },
+      { businessName: 'Crawl phone null unformatted', phone: '(718) 356-5168', phoneUnformatted: null, countryCode: 'US' },
+      { businessName: 'Crawl phone localized country', phone: '0912 345 678', country: 'Vietnam' },
+    ] }, bot);
+    const stored = await leadModel.find({ businessName: /^Crawl phone/ }).lean().exec();
+    expect(stored).toHaveLength(3);
+    expect(Object.fromEntries(stored.map((lead) => [lead.businessName, [lead.phone, lead.phoneE164]]))).toEqual({
+      'Crawl phone formatted fallback': ['+1 718 356 5168', '+17183565168'],
+      'Crawl phone null unformatted': ['(718) 356-5168', '+17183565168'],
+      'Crawl phone localized country': ['0912 345 678', '+84912345678'],
+    });
+    expect(stored.every((lead) => lead.phoneKeys?.includes(lead.phoneE164!))).toBe(true);
+  }, 180_000);
+
   it('stores the first raw crawl and skips its repeat as a duplicate with matching criteria', async () => {
     const leadModel = connection.model(Lead.name, LeadSchema);
     const settingModel = connection.model(Setting.name, SettingSchema);

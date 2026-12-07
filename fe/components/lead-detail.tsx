@@ -421,7 +421,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
     ['Đánh giá Google Maps', lead.rating != null || lead.reviewsCount != null || lead.reviewCount != null ? `${lead.rating ?? '—'}${(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}` : ''],
     ['Website', lead.website],
     ['Email', lead.email],
-    ['Điện thoại', lead.phone],
+    ['Điện thoại', [lead.phone, (lead.phoneE164 || lead.whatsappE164) ? `WhatsApp: ${lead.phoneE164 || lead.whatsappE164}` : undefined].filter(Boolean).join(' · ')],
     ['Danh mục', lead.categories?.filter(Boolean).join(', ')],
     ['Lý do không thành', lead.lostReason],
     ['Nguồn', lead.source ? sourceLabel(lead.source) : ''],

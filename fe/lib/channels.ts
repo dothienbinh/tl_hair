@@ -99,10 +99,8 @@ function phoneHref(lead: ChannelLead) {
 }
 
 function whatsappHref(lead: ChannelLead) {
-  const raw = (lead.whatsapp || lead.whatsappE164 || '').trim();
-  if (!raw) return '';
-  if (/^(https?:\/\/|wa\.me\/)/i.test(raw)) return withProtocol(raw);
-  const normalized = (lead.whatsappE164 || '').trim();
+  const normalized = (lead.phoneE164 || lead.whatsappE164 || '').trim();
+  if (!/^\+\d{7,15}$/.test(normalized)) return '';
   const number = digits(normalized);
   return number ? `https://wa.me/${number}` : '';
 }

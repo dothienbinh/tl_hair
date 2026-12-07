@@ -1,4 +1,4 @@
-import { inferPhoneRegion, normalizeEmail, normalizeInstagram, normalizePhone } from './normalize';
+import { inferPhoneRegion, normalizeEmail, normalizeInstagram, normalizePhone, selectPhoneSource } from './normalize';
 import { describeWebsite } from './website';
 
 export const DEDUPE_FIELDS = ['phone', 'instagram', 'facebook', 'website', 'placeId'] as const;
@@ -6,6 +6,7 @@ export type DedupeField = (typeof DEDUPE_FIELDS)[number];
 
 export type IdentityInput = {
   phone?: string | null;
+  phoneUnformatted?: string | null;
   whatsapp?: string | null;
   instagram?: string | null;
   instagramUrl?: string | null;
@@ -94,7 +95,7 @@ export function placeIdFromMapsUrl(value?: string | null): string | undefined {
  * A lead with only an Instagram handle is valid: phone and placeId stay empty.
  */
 export function inspectIdentity(input: IdentityInput): LeadIdentity {
-  const phoneRaw = blank(input.phone);
+  const phoneRaw = selectPhoneSource(input.phoneUnformatted, input.phone);
   const whatsappRaw = blank(input.whatsapp);
   const instagramRaw = blank(input.instagram) ?? blank(input.instagramUrl);
   const websiteRaw = blank(input.website);

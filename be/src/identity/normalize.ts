@@ -1,4 +1,4 @@
-import { getCountries, isSupportedCountry, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
+import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 
 const COUNTRY_ALIASES: Record<string, CountryCode> = {
   us: 'US', usa: 'US', 'united states': 'US', 'united states of america': 'US', america: 'US', mỹ: 'US', my: 'US',
@@ -7,6 +7,12 @@ const COUNTRY_ALIASES: Record<string, CountryCode> = {
   gb: 'GB', uk: 'GB', 'united kingdom': 'GB', england: 'GB', britain: 'GB', anh: 'GB',
   au: 'AU', australia: 'AU', úc: 'AU', uc: 'AU',
   vn: 'VN', vietnam: 'VN', 'viet nam': 'VN', 'việt nam': 'VN',
+  th: 'TH', thailand: 'TH', thai: 'TH', ไทย: 'TH',
+  de: 'DE', germany: 'DE', deutschland: 'DE', đức: 'DE', duc: 'DE',
+  fr: 'FR', france: 'FR', pháp: 'FR', phap: 'FR',
+  ae: 'AE', 'united arab emirates': 'AE', uae: 'AE', 'các tiểu vương quốc ả rập thống nhất': 'AE',
+  sg: 'SG', singapore: 'SG',
+  ph: 'PH', philippines: 'PH', pilipinas: 'PH',
 };
 
 function countryKey(value: string) {
@@ -29,7 +35,7 @@ export function phoneRegion(value?: string | null): CountryCode | undefined {
   const raw = value.trim();
   const upper = raw.toUpperCase();
   if (isSupportedCountry(upper)) return upper as CountryCode;
-  const callingCodes: Record<string, CountryCode> = { '+1': 'US', '1': 'US', '+52': 'MX', '52': 'MX', '+44': 'GB', '44': 'GB', '+61': 'AU', '61': 'AU', '+84': 'VN', '84': 'VN' };
+  const callingCodes: Record<string, CountryCode> = { '+1': 'US', '1': 'US', '+52': 'MX', '52': 'MX', '+44': 'GB', '44': 'GB', '+61': 'AU', '61': 'AU', '+84': 'VN', '84': 'VN', '+66': 'TH', '66': 'TH', '+49': 'DE', '49': 'DE', '+33': 'FR', '33': 'FR', '+971': 'AE', '971': 'AE', '+65': 'SG', '65': 'SG', '+63': 'PH', '63': 'PH' };
   if (callingCodes[raw]) return callingCodes[raw];
   const direct = COUNTRY_ALIASES[countryKey(raw)];
   if (direct) return direct;
@@ -56,6 +62,14 @@ export function inferPhoneRegion(input: { country?: string | null; countryCode?:
   const state = countryKey(input.state ?? '');
   if (US_STATE_NAMES.has(state) || US_STATE_CODES.has(state)) return 'US';
   return phoneRegion(input.address) ?? phoneRegion(input.city);
+}
+
+/** Crawler payloads can contain a null/blank formatted phone alongside a usable unformatted value. */
+export function selectPhoneSource(phoneUnformatted?: unknown, phone?: unknown): string | undefined {
+  for (const value of [phoneUnformatted, phone]) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
 }
 
 const INSTAGRAM_RESERVED = new Set([
@@ -88,9 +102,20 @@ export function normalizePhone(value?: string | null, region?: string | null): s
     const legacyLocalMobile = /^1(\d{10})$/.exec(localDigits);
     if (legacyLocalMobile) candidate = `+52${legacyLocalMobile[1]}`;
   }
-  const parsed = explicitCountry
+  const resolvedRegion = phoneRegion(region);
+  let parsed = explicitCountry
     ? parsePhoneNumberFromString(candidate)
-    : (phoneRegion(region) ? parsePhoneNumberFromString(candidate, phoneRegion(region)!) : undefined);
+    : (resolvedRegion ? parsePhoneNumberFromString(candidate, resolvedRegion) : undefined);
+  // Some crawlers omit '+' while retaining the international calling code (e.g. 44 7...).
+  // Prefer that interpretation only when the prefix matches the resolved market and libphonenumber validates it.
+  if (!explicitCountry && resolvedRegion) {
+    const digits = candidate.replace(/\D/g, '');
+    const callingCode = getCountryCallingCode(resolvedRegion);
+    if (digits.startsWith(callingCode)) {
+      const international = parsePhoneNumberFromString(`+${digits}`);
+      if (international?.isValid() && international.countryCallingCode === callingCode) parsed = international;
+    }
+  }
   if (!parsed?.isValid()) return undefined;
   return parsed.number;
 }

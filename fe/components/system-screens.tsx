@@ -105,7 +105,7 @@ function messageErrorText(cause: unknown) {
 function ChannelDots({ lead }: { lead: Lead }) {
   const channels = lead.contactedChannels ?? [];
   const instagram = Boolean(lead.instagramUrl || lead.instagramHandle);
-  const whatsapp = Boolean(lead.whatsapp || lead.phone || lead.whatsappE164);
+  const whatsapp = Boolean(lead.phoneE164 || lead.whatsappE164);
   return (
     <span>
       {instagram && (
@@ -927,6 +927,7 @@ export function SystemLeadDetail() {
             <Contact
               label="WhatsApp / Điện thoại"
               value={lead.whatsapp || lead.phone}
+              international={lead.phoneE164 || lead.whatsappE164}
               phoneNeedsReview={lead.phoneNeedsReview}
             />
             <Contact label="Email" value={lead.email} />
@@ -1132,7 +1133,7 @@ export function SystemLeadDetail() {
     </AppShell>
   );
 }
-function Contact({ label, value, phoneNeedsReview, linkKind }: { label: string; value?: string; phoneNeedsReview?: boolean; linkKind?: "website" | "instagram" }) {
+function Contact({ label, value, international, phoneNeedsReview, linkKind }: { label: string; value?: string; international?: string; phoneNeedsReview?: boolean; linkKind?: "website" | "instagram" }) {
   const isLink = Boolean(value && linkKind);
   let href = value || "";
   let display = value || "Chưa có";
@@ -1152,7 +1153,7 @@ function Contact({ label, value, phoneNeedsReview, linkKind }: { label: string; 
   return (
     <div className="contact-line">
       <span>{label}</span>
-      <strong>{isLink ? <a href={href} target="_blank" rel="noopener noreferrer" title={value}>{display}</a> : display}{phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</strong>
+      <strong>{isLink ? <a href={href} target="_blank" rel="noopener noreferrer" title={value}>{display}</a> : display}{international && <small className="muted" style={{ display: 'block' }}>WhatsApp: {international}</small>}{phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>}</strong>
     </div>
   );
 }
