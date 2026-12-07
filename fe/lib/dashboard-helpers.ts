@@ -9,3 +9,11 @@ export async function loadOptionalQuota<T>(load: () => Promise<T>): Promise<T | 
     return undefined;
   }
 }
+
+export async function loadOptionalGeo<T>(load: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await load();
+  } catch {
+    return undefined;
+  }
+}

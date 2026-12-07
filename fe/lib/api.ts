@@ -880,6 +880,19 @@ export type Report = {
   droppedBeforeMessage?: number;
 };
 
+export type GeoReport = {
+  byCountry: { country: string; countryCode?: string; count: number }[];
+  byCity: { city: string; country: string; countryCode?: string; count: number }[];
+};
+
+export function getGeoReport(range?: { from?: string; to?: string }) {
+  const params = new URLSearchParams();
+  if (range?.from) params.set("from", range.from);
+  if (range?.to) params.set("to", range.to);
+  const query = params.size ? `?${params}` : "";
+  return request<GeoReport>(`/reports/geo${query}`);
+}
+
 export function getReport(range?: { from?: string; to?: string }) {
   const params = new URLSearchParams();
   if (range?.from) params.set("from", range.from);

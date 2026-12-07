@@ -23,3 +23,8 @@ test("a quota request failure degrades without rejecting dashboard data", async 
   assert.equal(await helpers.loadOptionalQuota(async () => { throw new Error("403"); }), undefined);
   assert.deepEqual(await helpers.loadOptionalQuota(async () => ({ used: 2, limit: 10 })), { used: 2, limit: 10 });
 });
+
+test("a geo request failure degrades to the dashboard block", async () => {
+  assert.equal(await helpers.loadOptionalGeo(async () => { throw new Error("403"); }), undefined);
+  assert.deepEqual(await helpers.loadOptionalGeo(async () => ({ byCountry: [], byCity: [] })), { byCountry: [], byCity: [] });
+});

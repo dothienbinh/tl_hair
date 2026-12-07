@@ -15,6 +15,18 @@ export class ReportsController {
 
 }
 
+@Controller('reports')
+@Roles('admin', 'sales_lead', 'viewer')
+@Scopes('leads:read')
+export class GeoReportsController {
+  constructor(private readonly reports: ReportsService) {}
+
+  @Get('geo')
+  geo(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.geo(from, to);
+  }
+}
+
 @Controller('api')
 @Roles('admin', 'reporter', 'sales_lead')
 @Scopes('stats:read')

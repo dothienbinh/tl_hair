@@ -22,6 +22,7 @@ import {
   getCrawlRecords,
   getFirstContactLimits,
   getLead,
+  getGeoReport,
   getLeadMessages,
   getScoreHistory,
   getOrders,
@@ -53,6 +54,7 @@ import {
   type ScoreEvent,
   type MessageTemplate,
   type Report,
+  type GeoReport,
   type StoredAsset,
 } from "../lib/api";
 import {
@@ -60,7 +62,7 @@ import {
   kpiCounterText,
   statusLabel,
 } from "../lib/system-ui.mjs";
-import { categoryLabel, countryName, filterStatusHistory, formatDate, formatDateOnly, formatMoney, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
+import { categoryLabel, countryName, filterStatusHistory, formatDate, formatDateOnly, formatMoney, formatNumber, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
@@ -69,7 +71,7 @@ import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-ur
 import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
 import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
 import { canAccessNav } from "../lib/nav-permissions";
-import { canViewFirstContactQuota, loadOptionalQuota } from "../lib/dashboard-helpers";
+import { canViewFirstContactQuota, loadOptionalGeo, loadOptionalQuota } from "../lib/dashboard-helpers";
 import { formatReportDate, maskReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
 import { waitedLabel } from "../lib/waited-days";
 import { duplicatesFromSearchParams, writeDuplicatesParam, type DuplicateMode } from "../lib/duplicate-mode";
@@ -173,6 +175,11 @@ export function SystemDashboard() {
   const [countsByStatus, setCountsByStatus] = useState(overviewCache?.statusCounts ?? null);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(Boolean(overviewCache));
+  const [geo, setGeo] = useState<GeoReport | undefined>();
+  const [geoLoaded, setGeoLoaded] = useState(false);
+  const [geoError, setGeoError] = useState(false);
+  const [showAllCountries, setShowAllCountries] = useState(false);
+  const [showAllCities, setShowAllCities] = useState(false);
   useEffect(() => {
     void cachedRequest("overview", () => Promise.all([
       getLeads(), getLeads(false, { status: "new" }), import("../lib/api").then((api) => api.getLeadCounts()),
@@ -181,6 +188,16 @@ export function SystemDashboard() {
       onValue: (data) => { setLeads(data.leads); setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
     })
       .catch(() => setError("Không tải được số liệu."));
+  }, []);
+  useEffect(() => {
+    let active = true;
+    void loadOptionalGeo(getGeoReport).then((result) => {
+      if (!active) return;
+      setGeo(result);
+      setGeoError(!result);
+      setGeoLoaded(true);
+    });
+    return () => { active = false; };
   }, []);
   const counts = countsByStatus?.statuses ?? {};
   const tasks = [...new Map([
@@ -201,6 +218,26 @@ export function SystemDashboard() {
           <Stat label="Đang giữ" value={countsByStatus ? countsByStatus.held : <SkeletonBlock />} />
           <Stat label="Cần trả lời" value={countsByStatus ? countsByStatus.replied : <SkeletonBlock />} />
           <Stat label="Quan tâm" value={loaded ? counts.interested ?? 0 : <SkeletonBlock />} />
+        </div>
+        <div className="screen-grid cols-2">
+          <section className="screen-card">
+            <h2>Khách theo quốc gia</h2>
+            {!geoLoaded ? <p className="muted">Đang tải số liệu…</p> : geoError ? <p className="muted">Chưa tải được số liệu địa lý.</p> : geo?.byCountry.length ? <>
+              <ul className="list">
+                {(showAllCountries ? geo.byCountry : geo.byCountry.slice(0, 8)).map((row) => <li className="list__item" key={row.countryCode ?? row.country}><span>{countryName(row.countryCode || row.country)}</span><b>{formatNumber(row.count)}</b></li>)}
+              </ul>
+              {geo.byCountry.length > 8 && <button className="outline-button" type="button" onClick={() => setShowAllCountries((value) => !value)}>{showAllCountries ? "Thu gọn" : "Xem thêm"}</button>}
+            </> : <p className="muted">Chưa có dữ liệu</p>}
+          </section>
+          <section className="screen-card">
+            <h2>Khách theo thành phố</h2>
+            {!geoLoaded ? <p className="muted">Đang tải số liệu…</p> : geoError ? <p className="muted">Chưa tải được số liệu địa lý.</p> : geo?.byCity.length ? <>
+              <ul className="list">
+                {(showAllCities ? geo.byCity : geo.byCity.slice(0, 8)).map((row) => <li className="list__item" key={`${row.countryCode ?? row.country}-${row.city}`}><span>{row.city}<small className="muted">{countryName(row.countryCode || row.country)}</small></span><b>{formatNumber(row.count)}</b></li>)}
+              </ul>
+              {geo.byCity.length > 8 && <button className="outline-button" type="button" onClick={() => setShowAllCities((value) => !value)}>{showAllCities ? "Thu gọn" : "Xem thêm"}</button>}
+            </> : <p className="muted">Chưa có dữ liệu</p>}
+          </section>
         </div>
         <div className="screen-grid cols-2">
           <section className="screen-card">

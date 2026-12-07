@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, PipelineStage } from 'mongoose';
 import { appTimeZone, parseReportRange, zonedDateKey, zonedDayRange } from '../common/zoned-day';
 import { MediaFlag } from '../assets/schemas/media-flag.schema';
 import { AssetsService } from '../assets/assets.service';
@@ -14,6 +14,7 @@ import { CrawlRun, MessageTemplate, Setting } from '../system-record/schemas';
 import { buildReport } from './report';
 import { leadSeenAtExpression } from './seen-at';
 import { replyRateForLeads } from './reply-rate';
+import { phoneRegion } from '../identity/normalize';
 
 @Injectable()
 export class ReportsService {
@@ -30,6 +31,45 @@ export class ReportsService {
     @InjectModel(User.name) private readonly users: Model<User>,
     private readonly assetsService: AssetsService,
   ) {}
+
+  async geo(from?: string, to?: string) {
+    const range = from || to ? parseReportRange(from, to) : undefined;
+    if ((from || to) && !range) throw new BadRequestException('Khoảng ngày from/to không hợp lệ');
+    const pipeline: PipelineStage[] = [
+      { $match: { hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } } },
+    ];
+    if (range) pipeline.push(
+      { $addFields: { seenAt: leadSeenAtExpression() } },
+      { $match: { seenAt: { $gte: range.start, $lt: range.end } } },
+    );
+    pipeline.push({ $group: { _id: { country: '$country', countryCode: '$countryCode', city: '$city' }, count: { $sum: 1 } } });
+    const rows = await this.leads.aggregate(pipeline).exec();
+    const countries = new Map<string, { country: string; countryCode?: string; count: number }>();
+    const cities = new Map<string, { city: string; country: string; countryCode?: string; count: number }>();
+    const countryName = (country?: unknown, countryCode?: unknown) => {
+      const code = phoneRegion(typeof countryCode === 'string' ? countryCode : undefined)
+        ?? phoneRegion(typeof country === 'string' ? country : undefined);
+      const value = typeof country === 'string' && country.trim() ? country : typeof countryCode === 'string' ? countryCode : '';
+      return { key: code ?? value.trim().toLocaleLowerCase(), label: code ?? (value.trim() || 'Chưa rõ'), code };
+    };
+    for (const row of rows) {
+      const place = countryName(row._id.country, row._id.countryCode);
+      const countryEntry = countries.get(place.key) ?? { country: place.label, countryCode: place.code, count: 0 };
+      countryEntry.count += Number(row.count);
+      countries.set(place.key, countryEntry);
+      const rawCity = typeof row._id.city === 'string' ? row._id.city.trim() : '';
+      const city = rawCity ? rawCity.toLocaleLowerCase('vi').replace(/(^|\s)\p{L}/gu, (letter) => letter.toLocaleUpperCase('vi')) : 'Chưa rõ';
+      const cityKey = `${place.key}\u0000${city.toLocaleLowerCase()}`;
+      const cityEntry = cities.get(cityKey) ?? { city, country: place.label, countryCode: place.code, count: 0 };
+      cityEntry.count += Number(row.count);
+      cities.set(cityKey, cityEntry);
+    }
+    const sort = <T extends { count: number; country: string }>(items: T[]) => items.sort((a, b) => b.count - a.count || a.country.localeCompare(b.country, 'vi'));
+    return {
+      byCountry: sort([...countries.values()]).slice(0, 100),
+      byCity: [...cities.values()].sort((a, b) => b.count - a.count || a.city.localeCompare(b.city, 'vi') || a.country.localeCompare(b.country, 'vi')).slice(0, 100),
+    };
+  }
 
   async stats() {
     const { start, end } = zonedDayRange();

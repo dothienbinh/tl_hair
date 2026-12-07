@@ -9,7 +9,7 @@ import { MessageLog, MessageLogSchema } from '../leads/schemas/message-log.schem
 import { StatusEvent, StatusEventSchema } from '../leads/schemas/status-event.schema';
 import { User, UserSchema } from '../auth/schemas/user.schema';
 import { CrawlRun, CrawlRunSchema, MessageTemplate, MessageTemplateSchema, Setting, SettingSchema } from '../system-record/schemas';
-import { ReportsController, StatsController } from './reports.controller';
+import { GeoReportsController, ReportsController, StatsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 
 @Module({
@@ -28,7 +28,7 @@ import { ReportsService } from './reports.service';
       { name: User.name, schema: UserSchema },
     ]),
   ],
-  controllers: [ReportsController, StatsController],
+  controllers: [ReportsController, StatsController, GeoReportsController],
   providers: [ReportsService],
 })
 export class ReportsModule {}
