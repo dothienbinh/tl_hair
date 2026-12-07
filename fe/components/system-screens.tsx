@@ -69,6 +69,7 @@ import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-ur
 import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
 import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
 import { canAccessNav } from "../lib/nav-permissions";
+import { canViewFirstContactQuota, loadOptionalQuota } from "../lib/dashboard-helpers";
 import { formatReportDate, maskReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
 import { waitedLabel } from "../lib/waited-days";
 import { duplicatesFromSearchParams, writeDuplicatesParam, type DuplicateMode } from "../lib/duplicate-mode";
@@ -174,9 +175,10 @@ export function SystemDashboard() {
   const [loaded, setLoaded] = useState(Boolean(overviewCache));
   useEffect(() => {
     void cachedRequest("overview", () => Promise.all([
-      getLeads(), getLeads(false, { status: "new" }), getFirstContactLimits(), import("../lib/api").then((api) => api.getLeadCounts()),
-    ]).then(([all, newQueue, counter, statusCounts]) => ({ leads: [...all.data, ...newQueue.data], limits: counter.channels[0], statusCounts })), {
-      onValue: (data) => { setLeads(data.leads); if (data.limits) setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
+      getLeads(), getLeads(false, { status: "new" }), import("../lib/api").then((api) => api.getLeadCounts()),
+      canViewFirstContactQuota(session?.role) ? loadOptionalQuota(getFirstContactLimits) : Promise.resolve(undefined),
+    ]).then(([all, newQueue, statusCounts, counter]) => ({ leads: [...all.data, ...newQueue.data], limits: counter?.channels[0], statusCounts })), {
+      onValue: (data) => { setLeads(data.leads); setLimits(data.limits); setCountsByStatus(data.statusCounts); setLoaded(true); },
     })
       .catch(() => setError("Không tải được số liệu."));
   }, []);
@@ -195,7 +197,7 @@ export function SystemDashboard() {
           <Stat label="Thành công" value={loaded ? counts.won ?? 0 : <SkeletonBlock />} />
         </div>
         <div className="screen-stats">
-          <Stat label={session?.role === "admin" ? "Admin không giới hạn" : "Liên hệ lần đầu hôm nay"} value={session?.role === "admin" ? "∞" : limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />} />
+          {canViewFirstContactQuota(session?.role) && <Stat label={session?.role === "admin" ? "Admin không giới hạn" : "Liên hệ lần đầu hôm nay"} value={session?.role === "admin" ? "∞" : limits ? `${limits.used}/${limits.limit}` : <SkeletonBlock />} />}
           <Stat label="Đang giữ" value={countsByStatus ? countsByStatus.held : <SkeletonBlock />} />
           <Stat label="Cần trả lời" value={countsByStatus ? countsByStatus.replied : <SkeletonBlock />} />
           <Stat label="Quan tâm" value={loaded ? counts.interested ?? 0 : <SkeletonBlock />} />

@@ -47,4 +47,4 @@ export class ImportRun {
 }
 
 export const ImportRunSchema = SchemaFactory.createForClass(ImportRun);
-ImportRunSchema.index({ createdAt: -1 });
+ImportRunSchema.index({ createdAt: -1, _id: 1 });

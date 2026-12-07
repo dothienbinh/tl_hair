@@ -117,6 +117,6 @@ describe('customer list order and not-messaged filter', () => {
     await service.findForDailyOutreach();
     const pipeline = aggregate.mock.calls[0][0];
     expect(pipeline[0].$match).toEqual({ status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } });
-    expect(pipeline[2].$sort).toEqual({ _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1 });
+    expect(pipeline[2].$sort).toEqual({ _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1, _id: 1 });
   });
 });

@@ -70,6 +70,48 @@ describe('crawl acceptance', () => {
     expect(flagged?.phoneKeys ?? []).toEqual([]);
   }, 180_000);
 
+  it('merges batches with the same Apify run id and records cost once', async () => {
+    const leadModel = connection.model(Lead.name, LeadSchema);
+    const settingModel = connection.model(Setting.name, SettingSchema);
+    const statusModel = connection.model(StatusEvent.name, StatusEventSchema);
+    const runModel = connection.model(CrawlRun.name, CrawlRunSchema);
+    const duplicateModel = connection.model(CrawlDuplicate.name, CrawlDuplicateSchema);
+    connection.model(MessageLog.name, MessageLogSchema);
+    connection.model(CommercialDocumentRecord.name, CommercialSchema);
+    connection.model(LeadContact.name, LeadContactSchema);
+    connection.model(LeadDuplicateLink.name, LeadDuplicateLinkSchema);
+    connection.model(MessageTemplate.name, MessageTemplateSchema);
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const leads = new LeadsService(leadModel as Model<Lead>, {} as any, {} as any, {} as any,
+      statusModel as Model<StatusEvent>, {} as any, settingModel as Model<Setting>, {} as any, {} as any, {} as any,
+      {} as any, {} as any, {} as any, audit as any);
+    const crawls = new SystemRecordService(runModel as Model<CrawlRun>, duplicateModel as Model<CrawlDuplicate>,
+      {} as any, settingModel as Model<Setting>, {} as any, leads, audit as any);
+    const bot: Actor = { kind: 'bot', id: 'key-run-merge', keyId: 'key-run-merge', role: 'lead_finder', scopes: ['crawl:write'], label: 'Crawler' };
+
+    const first = await crawls.createCrawl({ runId: 'apify-run-merge-1', cost: 0.42, records: [{ businessName: 'SE11 First Batch Salon' }] }, bot);
+    const second = await crawls.createCrawl({ runId: 'apify-run-merge-1', cost: 1.25, records: [{ businessName: 'SE11 Second Batch Salon' }] }, bot);
+    const storedRuns = await runModel.find({ runId: 'apify-run-merge-1' }).lean().exec();
+
+    expect(first.id).toBe(second.id);
+    expect(storedRuns).toHaveLength(1);
+    expect(storedRuns[0]).toMatchObject({ received: 2, added: 2, duplicates: 0, errorCount: 0, cost: 0.42 });
+    expect(storedRuns[0].rawFile).toEqual([
+      { businessName: 'SE11 First Batch Salon' },
+      { businessName: 'SE11 Second Batch Salon' },
+    ]);
+    const runIdIndex = (await runModel.collection.indexes()).find((index) => index.key.runId === 1);
+    expect(runIdIndex?.unique).not.toBe(true);
+
+    await Promise.all([
+      crawls.createCrawl({ runId: 'apify-concurrent-merge', records: [{ businessName: 'SE11 Concurrent Batch A' }] }, bot),
+      crawls.createCrawl({ runId: 'apify-concurrent-merge', records: [{ businessName: 'SE11 Concurrent Batch B' }] }, bot),
+    ]);
+    const concurrentRuns = await runModel.find({ runId: 'apify-concurrent-merge' }).lean().exec();
+    expect(concurrentRuns).toHaveLength(1);
+    expect(concurrentRuns[0]).toMatchObject({ received: 2, added: 2 });
+  }, 180_000);
+
   it('maps original sheet headers, calling codes, Maps place ids, robust row errors, and suspected name-city matches', async () => {
     const leadModel = connection.model(Lead.name, LeadSchema);
     const settingModel = connection.model(Setting.name, SettingSchema);

@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
+import { createHash } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import type { Actor } from '../auth/roles';
 import { LeadsService } from '../leads/leads.service';
@@ -9,7 +10,7 @@ import { parseCityStateCountry } from '../imports/mappers/sheet';
 import { CrawlDuplicate, CrawlRun, MessageTemplate, Setting, SystemNote } from './schemas';
 
 @Injectable()
-export class SystemRecordService {
+export class SystemRecordService implements OnModuleInit {
   constructor(
     @InjectModel(CrawlRun.name) private readonly runs: Model<CrawlRun>,
     @InjectModel(CrawlDuplicate.name) private readonly duplicatesModel: Model<CrawlDuplicate>,
@@ -20,10 +21,33 @@ export class SystemRecordService {
     private readonly audit: AuditService,
   ) {}
 
-  async createCrawl(input: { records: Record<string, unknown>[]; criteria?: Record<string, unknown>; rawFile?: unknown }, actor: Actor) {
+  async onModuleInit() {
+    await this.runs.createIndexes();
+  }
+
+  async createCrawl(input: { records: Record<string, unknown>[]; criteria?: Record<string, unknown>; rawFile?: unknown; runId?: string; cost?: number }, actor: Actor) {
     if (!Array.isArray(input.records)) throw new BadRequestException('records phải là một danh sách');
     if (!input.records.length) throw new BadRequestException('Không có bản ghi nào để nhập');
-    const run = await this.runs.create({ bot: actor.label, criteria: input.criteria ?? {}, rawFile: input.rawFile ?? input.records, received: input.records.length });
+    const runId = input.runId?.trim() || undefined;
+    let run;
+    if (runId) {
+      const existing = await this.runs.findOne({ runId }).select('_id').exec();
+      const runKey = existing?._id ?? deterministicCrawlRunId(runId);
+      const identityFilter = existing ? { _id: runKey } : { _id: runKey, runId };
+      const createOrRead = () => this.runs.findOneAndUpdate(identityFilter, { $setOnInsert: {
+        runId, bot: actor.label, criteria: input.criteria ?? {}, rawFile: [], received: 0, added: 0, duplicates: 0, errorCount: 0,
+      } }, { upsert: true, new: true, setDefaultsOnInsert: true }).exec();
+      try {
+        run = await createOrRead();
+      } catch (error) {
+        // Concurrent upserts share the deterministic _id. The winner created the run.
+        if ((error as { code?: number })?.code !== 11000) throw error;
+        run = await this.runs.findOne({ runId }).exec();
+        if (!run) throw error;
+      }
+    } else {
+      run = await this.runs.create({ bot: actor.label, criteria: input.criteria ?? {}, rawFile: input.rawFile ?? input.records, received: input.records.length });
+    }
     let added = 0;
     let duplicates = 0;
     let errors = 0;
@@ -78,19 +102,28 @@ export class SystemRecordService {
         results.push({ row: index, status: 'error', reason: error instanceof Error ? error.message : 'Không thể xử lý bản ghi' });
       }
     }
-    run.added = added;
-    run.duplicates = duplicates;
-    run.errorCount = errors;
-    await run.save();
+    if (runId) {
+      await this.runs.updateOne({ _id: run._id }, {
+        $inc: { received: input.records.length, added, duplicates, errorCount: errors },
+        $push: { rawFile: { $each: input.records } },
+      }).exec();
+      if (input.cost !== undefined) await this.runs.updateOne({ _id: run._id, cost: { $exists: false } }, { $set: { cost: input.cost } }).exec();
+    } else {
+      run.added = added;
+      run.duplicates = duplicates;
+      run.errorCount = errors;
+      await run.save();
+    }
     await this.audit.record({ action: 'crawl.run', actor, targetType: 'crawl_run', targetId: run._id.toString(), metadata: { received: input.records.length, added, duplicates, errors } });
     const suspected = results.filter((item) => item.status === 'suspected_duplicate').length;
-    return { id: run._id.toString(), received: run.received, added, addedClean: added - suspected, duplicates, suspected, errors, results };
+    const storedRun = runId ? await this.runs.findById(run._id).lean().exec() : run;
+    return { id: run._id.toString(), received: storedRun?.received ?? input.records.length, added: storedRun?.added ?? added, addedClean: added - suspected, duplicates: storedRun?.duplicates ?? duplicates, suspected, errors: storedRun?.errorCount ?? errors, results };
   }
 
   listCrawls(limit = 50, skip = 0) {
     const safe = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 50;
     const offset = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
-    return this.runs.find().sort({ createdAt: -1 }).skip(offset).limit(safe).select('-rawFile').lean().exec();
+    return this.runs.find().sort({ createdAt: -1, _id: 1 }).skip(offset).limit(safe).select('-rawFile').lean().exec();
   }
 
   async raw(id: string) {
@@ -200,4 +233,8 @@ export class SystemRecordService {
 
   private numeric(value: unknown) { const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN; return Number.isFinite(number) ? number : undefined; }
   private integer(value: unknown) { const number = this.numeric(value); return number !== undefined && Number.isInteger(number) && number >= 0 ? number : undefined; }
+}
+
+function deterministicCrawlRunId(runId: string): Types.ObjectId {
+  return new Types.ObjectId(createHash('sha256').update(runId).digest('hex').slice(0, 24));
 }

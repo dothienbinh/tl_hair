@@ -13,6 +13,8 @@ export const LeadContactSchema = SchemaFactory.createForClass(LeadContact);
 @Schema({ timestamps: true })
 export class CrawlRun {
   @Prop({ index: true }) bot?: string;
+  @Prop({ index: true }) runId?: string;
+  @Prop() cost?: number;
   @Prop({ type: Object }) criteria?: Record<string, unknown>;
   @Prop({ type: Object }) rawFile: unknown;
   @Prop({ default: 0 }) received: number;
@@ -21,6 +23,7 @@ export class CrawlRun {
   @Prop({ default: 0 }) errorCount: number;
 }
 export const CrawlRunSchema = SchemaFactory.createForClass(CrawlRun);
+CrawlRunSchema.index({ createdAt: -1, _id: 1 });
 
 @Schema({ timestamps: true })
 export class CrawlDuplicate {

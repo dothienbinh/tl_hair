@@ -1,4 +1,5 @@
 import { ReportsService } from './reports.service';
+import { zonedDateKey } from '../common/zoned-day';
 
 describe('bot aggregate stats', () => {
   it('returns range reply rate and identical score distribution aliases without customer data', async () => {
@@ -52,7 +53,7 @@ describe('bot aggregate stats', () => {
     expect(result.bySales[0]).toMatchObject({ id: 'sales-1', name: 'Sales One', firstContacts: 2, replies: 1, replyRate: result.replyRate, won: 1, orderValue: 99, droppedBeforeMessage: 1 });
     expect(result.scoreDistribution).toEqual(result.scoreDistributionInRange);
     expect(result.repliedLeads).toBe(1);
-    expect(result.quota).toMatchObject({ date: '2026-12-06', timezone: 'Asia/Ho_Chi_Minh', limit: 20 });
+    expect(result.quota).toMatchObject({ date: zonedDateKey(), timezone: 'Asia/Ho_Chi_Minh', limit: 20 });
     expect(result.notMessagedByWait).toEqual({ lt7: 1, d7to30: 2, gt30: 1, total: 4 });
     expectNoCustomerData(result);
   });

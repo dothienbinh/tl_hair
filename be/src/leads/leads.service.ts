@@ -79,7 +79,7 @@ export class LeadsService implements OnModuleInit {
 
   async onModuleInit() {
     // Create additive indexes only; do not drop operator-managed indexes during startup.
-    await Promise.all([this.leadModel.createIndexes(), this.messageModel.createIndexes()]);
+    await Promise.all([this.leadModel.createIndexes(), this.messageModel.createIndexes(), this.crawlHistoryModel.createIndexes()]);
   }
 
   async importLeads(leads: CreateLeadDto[], actor?: Actor) {
@@ -280,7 +280,7 @@ export class LeadsService implements OnModuleInit {
   async getCrawlHistory(limit = 50, skip = 0) {
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 50;
     const safeSkip = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
-    return this.crawlHistoryModel.find().sort({ startedAt: -1 }).skip(safeSkip).limit(safeLimit).exec();
+    return this.crawlHistoryModel.find().sort({ startedAt: -1, _id: 1 }).skip(safeSkip).limit(safeLimit).exec();
   }
 
   async getCrawlSettings() {
@@ -475,7 +475,7 @@ export class LeadsService implements OnModuleInit {
     const rows = await this.leadModel.aggregate([
       { $match: query },
       { $addFields: { _statusOrder: { $indexOfArray: [['new', 'contacted', 'replied', 'interested', 'won', 'lost'], '$status'] } } },
-      { $sort: { _statusOrder: 1, createdAt: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }, { $project: { _statusOrder: 0 } },
+      { $sort: { _statusOrder: 1, createdAt: -1, _id: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit }, { $project: { _statusOrder: 0 } },
     ]).exec();
     const items: Array<Record<string, any>> = await this.presentListWithDuplicates(rows, actor);
     const contacts = await this.secondaryContactsFor(items.map((item) => String(item._id)));
@@ -535,7 +535,7 @@ export class LeadsService implements OnModuleInit {
         : { $and: [blank('whatsapp'), blank('whatsappE164'), blank('phoneE164'), blank('instagramUrl'), blank('instagramHandle'), blank('website')] };
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 200) : 200;
     const safeSkip = Number.isFinite(skip) ? Math.max(Math.floor(skip), 0) : 0;
-    const leads = await this.leadModel.find(query).sort({ businessName: 1 }).skip(safeSkip).limit(safeLimit).lean().exec();
+    const leads = await this.leadModel.find(query).sort({ businessName: 1, _id: 1 }).skip(safeSkip).limit(safeLimit).lean().exec();
     return leads.map((lead) => ({
       ...this.present(lead, actor),
       missingWhatsapp: !lead.whatsapp?.trim() && !lead.whatsappE164?.trim(),
@@ -594,7 +594,7 @@ export class LeadsService implements OnModuleInit {
   }
 
   async myTasks(actor: Actor) {
-    const leads = await this.leadModel.find({ status: 'replied', doNotContact: { $ne: true }, ownerId: actor.id }).sort({ updatedAt: -1 }).limit(100).lean().exec();
+    const leads = await this.leadModel.find({ status: 'replied', doNotContact: { $ne: true }, ownerId: actor.id }).sort({ updatedAt: -1, _id: 1 }).limit(100).lean().exec();
     const awaitingReply = [];
     for (const lead of leads) {
       const last = await this.messageModel.findOne({ leadId: String(lead._id) }).sort({ occurredAt: -1 }).lean().exec();
@@ -1057,7 +1057,7 @@ export class LeadsService implements OnModuleInit {
     return this.leadModel.aggregate([
       { $match: match },
       { $addFields: { _sortPotential: { $ifNull: ['$potentialScore', '$score'] }, _sortReviews: { $ifNull: ['$reviewsCount', { $ifNull: ['$reviewCount', -1] }] } } },
-      { $sort: { _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1 } },
+      { $sort: { _sortPotential: -1, createdAt: -1, _sortReviews: -1, businessName: 1, _id: 1 } },
       { $skip: skip }, { $limit: limit },
       { $project: { _sortPotential: 0, _sortReviews: 0 } },
     ]).collation({ locale: 'vi' }).exec();

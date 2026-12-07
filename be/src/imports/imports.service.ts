@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
@@ -34,7 +34,7 @@ export function resolveImportRunId(value: unknown): string | undefined {
 }
 
 @Injectable()
-export class ImportsService {
+export class ImportsService implements OnModuleInit {
   constructor(
     @InjectModel(ImportRun.name) private readonly runs: Model<ImportRun>,
     @InjectModel(ImportRow.name) private readonly rows: Model<ImportRow>,
@@ -42,6 +42,10 @@ export class ImportsService {
     private readonly leads: LeadsService,
     private readonly audit: AuditService,
   ) {}
+
+  async onModuleInit() {
+    await this.runs.createIndexes();
+  }
 
   async create(body: Record<string, unknown>, actor: Actor) {
     const envelope = this.envelope(body);
@@ -86,7 +90,7 @@ export class ImportsService {
   async list(limit?: string, offset?: string) {
     const size = this.limit(limit, 50, 200);
     const skip = Math.max(Math.floor(Number(offset) || 0), 0);
-    const runs = await this.runs.find().sort({ createdAt: -1 }).skip(skip).limit(size).lean().exec();
+    const runs = await this.runs.find().sort({ createdAt: -1, _id: 1 }).skip(skip).limit(size).lean().exec();
     return runs.map((run) => this.summary(run));
   }
 

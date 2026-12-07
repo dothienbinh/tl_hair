@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import { IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CurrentActor } from '../auth/current-actor.decorator';
 import { Roles, Scopes } from '../auth/decorators';
 import type { Actor } from '../auth/roles';
@@ -12,6 +12,8 @@ class CrawlInputDto {
   @IsOptional() @IsArray({ message: 'records phải là một danh sách' }) records?: Record<string, unknown>[];
   @IsOptional() @IsObject({ message: 'criteria phải là một đối tượng' }) criteria?: Record<string, unknown>;
   @IsOptional() rawFile?: unknown;
+  @IsOptional() @IsString() @MaxLength(300) runId?: string;
+  @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) cost?: number;
 }
 
 class NoteInputDto {
@@ -67,7 +69,7 @@ export class SystemRecordController {
       rawFile = { filename: file.originalname, mimeType: file.mimetype, content: file.buffer.toString('utf8') };
     }
     if (!records) throw new BadRequestException('Cần gửi danh sách records hoặc tệp raw JSON');
-    return this.records.createCrawl({ records, criteria: body.criteria, rawFile }, actor);
+    return this.records.createCrawl({ records, criteria: body.criteria, rawFile, runId: body.runId, cost: body.cost }, actor);
   }
 
   @Get('crawl-runs')

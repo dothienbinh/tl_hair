@@ -4,10 +4,13 @@ import { NestFactory } from '@nestjs/core';
 import { static as serveStatic } from 'express';
 import { resolve } from 'node:path';
 import { AppModule } from './app.module';
+import { jsonBodyParser, urlencodedBodyParser } from './body-parsers';
 import { validationMessages } from './validation/validation-messages';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  app.use(jsonBodyParser());
+  app.use(urlencodedBodyParser());
   const config = app.get(ConfigService);
   const frontendOrigins = config
     .get<string>('FRONTEND_ORIGIN', 'http://localhost:3001')
