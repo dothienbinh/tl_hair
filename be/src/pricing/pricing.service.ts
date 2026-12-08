@@ -6,7 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import type { Actor } from '../auth/roles';
 import { Lead } from '../leads/schemas/lead.schema';
@@ -159,7 +159,9 @@ export function computeGoodsLine(
   )
     throw new BadRequestException('Đơn vị số lượng không phù hợp với bảng giá');
   const options = [...new Set(input.options ?? [])];
-  const luxury = input.grade === 'Luxury' || options.includes('luxury');
+  if (options.includes('luxury'))
+    throw new BadRequestException('Luxury là hạng (grade), hãy chọn grade = Luxury');
+  const luxury = input.grade === 'Luxury';
   if (input.table === 3 && group === 'A' && !options.includes('bulk-weft'))
     options.push('bulk-weft');
   const row = priceRows.find(
@@ -173,6 +175,7 @@ export function computeGoodsLine(
   const applicable = surcharges.filter(
     (s) =>
       s.active !== false &&
+      s.key !== 'luxury' &&
       s.table === sourceTable &&
       (s.product === product ||
         s.product ===
@@ -187,7 +190,7 @@ export function computeGoodsLine(
     throw new BadRequestException(
       'Không thể áp dụng Tape hoặc kiểu hàng này cho Closure/Frontal',
     );
-  if (options.some((key) => key !== 'luxury' && !validOptionKeys.has(key)))
+  if (options.some((key) => !validOptionKeys.has(key)))
     throw new BadRequestException(
       'Tùy chọn phụ phí không hợp lệ cho sản phẩm này',
     );
@@ -347,6 +350,13 @@ export class PricingService implements OnModuleInit {
       try { await this.seedIfEmpty(model, values); }
       catch (error) { console.error(`Pricing seed failed for ${model.collection.collectionName}`, error); }
     }
+    try {
+      const retired = await this.surcharges.updateMany(
+        { 'data.key': 'luxury' },
+        { $set: { 'data.active': false } },
+      ).exec();
+      if (retired.matchedCount) console.warn(`Deactivated legacy luxury surcharge row(s): matched ${retired.matchedCount}, changed ${retired.modifiedCount}`);
+    } catch (error) { console.error('Legacy luxury surcharge cleanup failed', error); }
   }
   private async seedIfEmpty(model: Model<any>, values: any[]) {
     if ((await model.countDocuments().exec()) === 0)
@@ -392,7 +402,7 @@ export class PricingService implements OnModuleInit {
     if (bulkCatalogRow && !bulkCatalogRow.grades.includes('Luxury'))
       bulkCatalogRow.grades.push('Luxury');
     const optionRows = surcharges
-      .filter((s) => s.active !== false)
+      .filter((s) => s.active !== false && s.key !== 'luxury')
       .map((s) => ({
         ...s,
         amount: money(s.amountCents),
@@ -400,16 +410,6 @@ export class PricingService implements OnModuleInit {
         max: s.maxAmountCents == null ? undefined : money(s.maxAmountCents),
         thresholdSetting: 'colorRangeThresholdInch',
       }));
-    optionRows.push({
-      key: 'luxury',
-      name: 'Luxury',
-      table: 1,
-      product: 'bulk',
-      selectOneGroup: 'quality',
-      amountCents: 0,
-      amount: 0,
-      active: true,
-    });
     const groupProducts = (marketKey: string) => {
       const rows =
         marketKey === 'A'
@@ -555,6 +555,8 @@ export class PricingService implements OnModuleInit {
       )
     )
       throw new BadRequestException('Thông tin dòng hàng không hợp lệ');
+    if (body.items.some((item: any) => (item.options ?? []).includes('luxury')))
+      throw new BadRequestException('Luxury là hạng (grade), hãy chọn grade = Luxury');
     const quoteItems: ItemInput[] = body.items.map((item: any) => ({
       ...item,
       table: Number(item.table),
@@ -576,6 +578,10 @@ export class PricingService implements OnModuleInit {
     const country = body.country.toUpperCase();
     if (!/^[A-Z]{2}$/.test(country))
       throw new BadRequestException('Quốc gia cần dùng mã ISO-2');
+    if (body.region !== undefined && !['south', 'other'].includes(body.region))
+      throw new BadRequestException('Vùng Trung Quốc không hợp lệ');
+    if (body.region !== undefined && country !== 'CN')
+      throw new BadRequestException('Chỉ chọn vùng khi quốc gia là Trung Quốc');
     const autoGroup = groupForCountry(country, groups);
     const group = body.priceGroup ?? autoGroup;
     if (!['A', 'B'].includes(group))
@@ -584,8 +590,8 @@ export class PricingService implements OnModuleInit {
     const overrideReason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if (isPriceGroupOverride && actor?.role !== 'admin')
       throw new ForbiddenException('Chỉ Admin được đổi nhóm giá');
-    if (isPriceGroupOverride && !overrideReason)
-      throw new BadRequestException('Cần nhập lý do khi đổi nhóm giá');
+    if (isPriceGroupOverride && overrideReason.length < 5)
+      throw new BadRequestException('Lý do đổi nhóm giá phải có ít nhất 5 ký tự');
     if (body.noVoucher && !body.noVoucherReason && !body.reason)
       throw new BadRequestException('Cần nhập lý do khi bỏ voucher');
     const lines = quoteItems.map((item, index) => {
@@ -669,7 +675,7 @@ export class PricingService implements OnModuleInit {
     )
       throw new BadRequestException('Kích thước thùng phải là số dương');
     weight = Math.ceil(weight / roundUpStepKg - 1e-9) * roundUpStepKg;
-    const carrierQuotes = rates
+    const eligibleRates = rates
       .filter(
         (r: any) =>
           r.countries?.includes(country) &&
@@ -677,7 +683,30 @@ export class PricingService implements OnModuleInit {
             ? Math.ceil(weight) >= r.weightKg &&
               Math.ceil(weight) <= r.maxWeightKg
             : r.weightKg === weight),
-      )
+      );
+    const chinaZones: Record<string, { south: string; other: string }> = {
+      'UPS VN': { south: '10', other: '3' },
+      'FedEx VN': { south: 'K', other: 'W' },
+      'DHL VN': { south: 'Vùng 2', other: 'Vùng 5' },
+      'DHL SIN': { south: 'Zone 11', other: 'Zone 11' },
+    };
+    const regionSelections = new Map<string, { zone: string; region: string }>();
+    if (country === 'CN') {
+      for (const carrier of [...new Set(eligibleRates.map((r: any) => r.carrier))]) {
+        const mapping = chinaZones[carrier];
+        const candidates = eligibleRates.filter((r: any) => r.carrier === carrier);
+        const requestedZone = body.region && mapping ? mapping[body.region as 'south' | 'other'] : undefined;
+        const chosen = requestedZone
+          ? candidates.find((r: any) => r.zone === requestedZone)
+          : [...candidates].sort((a: any, b: any) =>
+              calculateShipping(b, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd -
+              calculateShipping(a, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd,
+            )[0];
+        if (chosen) regionSelections.set(carrier, { zone: chosen.zone, region: body.region ?? 'higher-priced' });
+      }
+    }
+    const carrierQuotes = eligibleRates
+      .filter((r: any) => country !== 'CN' || regionSelections.get(r.carrier)?.zone === r.zone)
       .map((r: any) => {
         const converted = calculateShipping(
           r,
@@ -706,6 +735,7 @@ export class PricingService implements OnModuleInit {
         return {
           carrier: r.carrier,
           zone: r.zone,
+          ...(country === 'CN' ? { chinaRegion: regionSelections.get(r.carrier)?.region ?? body.region ?? 'higher-priced' } : {}),
           weightKg: weight,
           fuelIncluded: r.fuelIncluded ?? null,
           warning: warningText,
@@ -726,6 +756,8 @@ export class PricingService implements OnModuleInit {
         'Hãng vận chuyển này không có giá cho kiện hàng',
       );
     warnings.push(...lines.map((x: any) => x.warning).filter(Boolean));
+    if (country === 'CN' && body.region === undefined)
+      warnings.push('Chưa chọn vùng Trung Quốc: dùng giá vùng cao hơn cho từng hãng');
     warnings.push('Cước ước tính, chưa gồm thuế/phí nhập khẩu nước đến');
     if (shippingQuotes.some((item: any) => item.warning))
       warnings.push('DHL VN/DHL SIN: phụ phí nhiên liệu chưa rõ');
@@ -735,6 +767,7 @@ export class PricingService implements OnModuleInit {
       warnings.push(`Đã đổi nhóm giá sang ${group}: ${overrideReason}`);
     return {
       country,
+      chinaRegion: country === 'CN' ? (body.region ?? null) : null,
       priceGroup: group,
       priceGroupOverride: isPriceGroupOverride
         ? { from: autoGroup, to: group, reason: overrideReason, changedBy: actor?.id ?? null, changedByRole: actor?.role ?? null }
@@ -779,6 +812,8 @@ export class PricingService implements OnModuleInit {
 
   async saveQuote(body: any, actor: Actor) {
     const quoteInput = { ...body };
+    if (quoteInput.leadId && !Types.ObjectId.isValid(quoteInput.leadId))
+      throw new BadRequestException('Mã khách không hợp lệ');
     const leadSnapshot: any = quoteInput.leadId
       ? await this.leads.findById(quoteInput.leadId).lean().exec()
       : null;
@@ -890,6 +925,7 @@ export class PricingService implements OnModuleInit {
     return quote;
   }
   async createOrderFromQuote(id: string, actor: Actor) {
+    this.validateQuoteId(id);
     const quote = await this.quotes.findById(id).lean().exec();
     if (!quote) throw new NotFoundException('Không tìm thấy báo giá');
     if (!quote.leadId)
@@ -935,12 +971,14 @@ export class PricingService implements OnModuleInit {
     return order;
   }
   async listQuotes(actor: Actor, leadId?: string) {
+    if (leadId && !Types.ObjectId.isValid(leadId)) throw new BadRequestException('Mã khách không hợp lệ');
     const filter: any = leadId ? { leadId } : {};
     if (actor.role !== 'admin' && actor.role !== 'viewer')
       filter.createdBy = actor.id;
     return this.quotes.find(filter).sort({ createdAt: -1 }).limit(200).exec();
   }
   async getQuote(id: string, actor: Actor) {
+    this.validateQuoteId(id);
     const q = await this.quotes.findById(id).exec();
     if (!q) throw new NotFoundException('Không tìm thấy báo giá');
     if (
@@ -950,6 +988,9 @@ export class PricingService implements OnModuleInit {
     )
       throw new ForbiddenException('Bạn chỉ được xem báo giá của mình');
     return q;
+  }
+  private validateQuoteId(id: string) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Mã báo giá không hợp lệ');
   }
 
   async readCollection(name: string) {
@@ -962,8 +1003,15 @@ export class PricingService implements OnModuleInit {
   async historyPage(collection?: string, pageInput?: string, limitInput?: string) {
     const allowed = new Set(['prices', 'surcharges', 'marketGroups', 'shippingRates', 'vouchers', 'settings']);
     if (collection && !allowed.has(collection)) throw new BadRequestException('Danh mục lịch sử không hợp lệ');
-    const page = Math.max(1, Math.floor(Number(pageInput) || 1));
-    const limit = Math.min(100, Math.max(1, Math.floor(Number(limitInput) || 25)));
+    const parsePositiveInteger = (input: string | undefined, fallback: number, maximum: number, name: string) => {
+      if (input === undefined) return fallback;
+      const value = Number(input);
+      if (!Number.isSafeInteger(value) || value < 1 || value > maximum)
+        throw new BadRequestException(`${name} không hợp lệ`);
+      return value;
+    };
+    const page = parsePositiveInteger(pageInput, 1, 1000000, 'Trang');
+    const limit = parsePositiveInteger(limitInput, 25, 100, 'Giới hạn');
     const filter = collection ? { 'data.collection': collection } : {};
     const [rows, total] = await Promise.all([
       this.history.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean().exec(),

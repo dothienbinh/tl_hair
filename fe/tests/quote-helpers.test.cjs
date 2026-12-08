@@ -22,6 +22,12 @@ test('payload builder includes optional override, voucher, shipping and lead fie
   });
 });
 
+test('payload builder preserves the selected China region', () => {
+  assert.deepEqual(buildQuotePayload({ country: 'CN', region: 'south', items: [] }), {
+    country: 'CN', region: 'south', items: [],
+  });
+});
+
 test('copy text uses calculated server explanation and shipping selection', () => {
   const copy = buildQuoteCopyText({ country: 'US', priceGroup: 'A', lines: [{ description: 'Bulk Double Drawn 20 inch', explanation: '$578.00 + $130.00 (Wavy) = $708.00/kg × 1 kg = $708.00', lineTotal: 708, quantity: 1, unit: 'kg' }], subtotal: 708, goodsAfterDiscount: 708, shippingUsd: 180, selectedCarrier: 'UPS', total: 888 });
   assert.match(copy, /Bulk Double Drawn 20 inch — \$578\.00 \+ \$130\.00 \(Wavy\)/);

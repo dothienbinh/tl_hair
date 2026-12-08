@@ -249,6 +249,17 @@ export function normalizeShippingSeed(source: any) {
       if (!list.includes(country)) list.push(country);
       countriesByZone.set(zone, list);
     }
+    const chinaZonePairs: Record<string, string[]> = {
+      ups_vn: ['3', '10'],
+      fedex_vn: ['K', 'W'],
+      dhl_vn: ['Vùng 2', 'Vùng 5'],
+      dhl_sin: ['Zone 11'],
+    };
+    for (const zone of chinaZonePairs[service.id] ?? []) {
+      const list = countriesByZone.get(zone) ?? [];
+      if (!list.includes('CN')) list.push('CN');
+      countriesByZone.set(zone, list);
+    }
     const headers = new Set<string>([
       ...Object.keys(service.rates?.[0]?.vnd_per_shipment ?? {}),
       ...Object.keys(service.per_kg_tiers?.[0]?.vnd_per_kg ?? {}),

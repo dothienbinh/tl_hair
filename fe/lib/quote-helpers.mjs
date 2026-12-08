@@ -5,8 +5,9 @@ export const canQuote = (role) => role === 'admin' || role === 'sales_lead';
 export const canReadQuotes = (role) => ['admin', 'sales_lead', 'viewer'].includes(role);
 export const canManagePricing = (role) => role === 'admin';
 
-export function buildQuotePayload({ country, items, priceGroup, reason, voucherCode, noVoucher, noVoucherReason, chargeableWeightKg, boxCm, carrier, leadId }) {
+export function buildQuotePayload({ country, region, items, priceGroup, reason, voucherCode, noVoucher, noVoucherReason, chargeableWeightKg, boxCm, carrier, leadId }) {
   const payload = { country, items };
+  if (region) payload.region = region;
   if (priceGroup) Object.assign(payload, { priceGroup, reason });
   if (voucherCode) payload.voucherCode = voucherCode;
   if (noVoucher) Object.assign(payload, { noVoucher: true, noVoucherReason });

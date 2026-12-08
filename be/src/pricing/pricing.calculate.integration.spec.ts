@@ -45,6 +45,8 @@ describe('quote calculate API integration', () => {
     expect(groupAWeft.options.some((x: any) => x.selectOneGroup === 'construction' || x.key === 'bulk-weft')).toBe(false);
     expect(groupAWeft.options.some((x: any) => x.key === 'bulk-wavy')).toBe(true);
     expect(groupAWeft.options.some((x: any) => x.key.startsWith('bulk-color-'))).toBe(true);
+    expect(catalog.options.some((x: any) => x.key === 'luxury')).toBe(false);
+    await expect(api.calculate({ country: 'US', items: [{ ...bulk.items[0], options: ['luxury'] }] }, actor)).rejects.toThrow('Luxury là hạng (grade), hãy chọn grade = Luxury');
 
     for (const voucherCode of ['UNKNOWN', 'OLD', 'OTHER']) {
       const invalidVoucher = await api.calculate({ ...bulk, voucherCode }, actor);
@@ -80,7 +82,7 @@ describe('quote calculate API integration', () => {
     const result = await api.calculate(request, admin);
     expect(result.priceGroup).toBe('B');
     expect(result.priceGroupOverride).toEqual({ from: 'A', to: 'B', reason: request.reason, changedBy: 'admin-1', changedByRole: 'admin' });
-    await expect(api.calculate({ ...request, reason: '  ' }, admin)).rejects.toThrow('Cần nhập lý do khi đổi nhóm giá');
+    await expect(api.calculate({ ...request, reason: '  ab ' }, admin)).rejects.toThrow('Lý do đổi nhóm giá phải có ít nhất 5 ký tự');
     await expect(api.calculate(request, sales)).rejects.toThrow('Chỉ Admin được đổi nhóm giá');
     await expect(api.calculate(request, salesKey)).rejects.toThrow('Chỉ Admin được đổi nhóm giá');
     expect((await api.calculate(request, adminKey)).priceGroupOverride?.changedByRole).toBe('admin');
@@ -92,11 +94,40 @@ describe('quote calculate API integration', () => {
     expect((await pricing.readCollection('settings')).some((setting: any) => setting.key === 'allowSalesChangePriceGroup')).toBe(false);
   });
 
+  it('validates quote ids and Chinese sub-regions and selects carrier-specific zones', async () => {
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), model([]), model(DEFAULT_SETTINGS), model([]),
+      model([]), model([]), {} as any, {} as any, {} as any,
+    );
+    const api = new QuotesController(pricing);
+    const actor: Actor = { kind: 'user', id: 'sales-1', role: 'sales_lead', scopes: [], label: 'Sales' };
+    await expect(api.get('abc', actor)).rejects.toThrow('Mã báo giá không hợp lệ');
+    await expect(api.createOrder('abc', actor)).rejects.toThrow('Mã báo giá không hợp lệ');
+    await expect(api.create({ leadId: 'abc' }, actor)).rejects.toThrow('Mã khách không hợp lệ');
+    await expect(api.list(actor, 'abc')).rejects.toThrow('Mã khách không hợp lệ');
+    await expect(pricing.historyPage(undefined, 'NaN')).rejects.toThrow('Trang không hợp lệ');
+    await expect(pricing.referenceFilePath('../bad.jpg')).rejects.toThrow('Không tìm thấy ảnh tham khảo');
+    const request = { country: 'CN', chargeableWeightKg: 1, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const south = await api.calculate({ ...request, region: 'south' }, actor);
+    expect(south.chinaRegion).toBe('south');
+    expect(Object.fromEntries(south.shipping.map((x: any) => [x.carrier, x.zone]))).toMatchObject({ 'UPS VN': '10', 'FedEx VN': 'K', 'DHL VN': 'Vùng 2', 'DHL SIN': 'Zone 11' });
+    const other = await api.calculate({ ...request, region: 'other' }, actor);
+    expect(Object.fromEntries(other.shipping.map((x: any) => [x.carrier, x.zone]))).toMatchObject({ 'UPS VN': '3', 'FedEx VN': 'W', 'DHL VN': 'Vùng 5', 'DHL SIN': 'Zone 11' });
+    const unknown = await api.calculate(request, actor);
+    expect(unknown.chinaRegion).toBeNull();
+    expect(unknown.warnings).toContain('Chưa chọn vùng Trung Quốc: dùng giá vùng cao hơn cho từng hãng');
+    expect(unknown.shipping.every((x: any) => x.chinaRegion === 'higher-priced')).toBe(true);
+    await expect(api.calculate({ ...request, region: 'north' }, actor)).rejects.toThrow('Vùng Trung Quốc không hợp lệ');
+    await expect(api.calculate({ ...request, country: 'US', region: 'south' }, actor)).rejects.toThrow('Chỉ chọn vùng khi quốc gia là Trung Quốc');
+  });
+
   it('keeps startup non-fatal when an existing pricing collection rejects its declared index', async () => {
     const existing = (name: string) => ({
       collection: { collectionName: name },
       createIndexes: async () => { throw new Error('existing index differs'); },
       countDocuments: () => ({ exec: async () => 1 }),
+      updateMany: () => ({ exec: async () => ({ modifiedCount: 0 }) }),
     }) as any;
     const pricing = new PricingService(
       existing('pricing_prices'), existing('pricing_surcharges'), existing('pricing_market_groups'),
