@@ -1,11 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
-  assert.equal(formatVnd(4559641), '4.559.641 đ');
+  assert.equal(formatVnd(4559641), '4.559.641 ₫');
   assert.equal(formatWeight(8), '8,0 kg');
+});
+
+test('quote line label uses Vietnamese catalog name and preserves entered quantity unit', () => {
+  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['bulk-tape', 'curly'] } }, [{ products: [{ table: 1, product: 'bulk', productLabel: 'Bulk' }] }]), 'Bulk – Double Drawn – 20" – Bulk Tape – Curly · 300 g');
 });
 
 test('quote permission helpers match admin, sales and viewer access', () => {

@@ -1,6 +1,17 @@
-export const formatUsd = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(amount || 0));
-export const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(amount || 0))} đ`;
+export const formatUsd = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(typeof amount === 'string' ? Number(amount) : Number(amount || 0));
+export const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(amount || 0))} ₫`;
 export const formatWeight = (kg) => `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(kg || 0))} kg`;
+export function quoteLineLabel(line, catalog = []) {
+  const item = line.item || line;
+  const product = catalog.flatMap((g) => g.products || []).find((p) => p.product === item.product && Number(p.table) === Number(item.table));
+  const name = product?.productLabel || line.productLabel || line.description || (item.table === 1 ? 'Bulk' : item.table === 2 ? `Closure/Frontal ${String(item.product || '').replaceAll('_', ' ')}` : 'Weft');
+  const grade = item.grade && item.table !== 2 ? ` – ${item.grade}` : '';
+  const inch = item.lengthInch ? ` – ${item.lengthInch}\"` : '';
+  const options = (item.options || []).map((code) => line.optionLabels?.[code] || codeLabel(code)).filter(Boolean);
+  const quantity = `${Number(item.quantity ?? line.quantity)} ${item.unit || line.unit || ''}`.trim();
+  return `${name}${grade}${inch}${options.length ? ` – ${options.join(' – ')}` : ''} · ${quantity}`;
+}
+function codeLabel(code) { return String(code || '').replaceAll('_', ' ').replaceAll('-', ' ').replace(/\b\w/g, (x) => x.toUpperCase()); }
 export const canQuote = (role) => role === 'admin' || role === 'sales_lead';
 export const canReadQuotes = (role) => ['admin', 'sales_lead', 'viewer'].includes(role);
 export const canManagePricing = (role) => role === 'admin';
