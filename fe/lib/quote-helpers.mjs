@@ -15,17 +15,28 @@ export function filterCountrySuggestions(query, countries = []) {
   const needle = normalizeCountrySearch(query).trim();
   if (!needle) return [...countries];
   return countries.map((country, index) => {
-    const names = [country.nameVi, country.nameEn, String(country.label ?? '').replace(/\s·\s[A-Z]{2}$/, ''), country.englishName, country.name]
+    const names = [...new Set([country.nameVi, country.nameEn, String(country.label ?? '').replace(/\s·\s[A-Z]{2}$/, ''), country.englishName, country.name]
       .filter(Boolean)
-      .map(normalizeCountrySearch);
-    const isPrefix = names.some((name) => name.startsWith(needle));
-    const isContains = names.some((name) => name.includes(needle));
-    const codeMatch = needle.length === 2 && normalizeCountrySearch(country.code) === needle;
-    const rank = isPrefix ? 0 : isContains ? 1 : codeMatch ? 2 : Infinity;
-    return { country, index, rank };
+      .map(normalizeCountrySearch))];
+    const code = normalizeCountrySearch(country.code);
+    const rank = code === needle ? 0
+      : names.some((name) => name === needle) ? 1
+        : names.some((name) => name.startsWith(needle)) ? 2
+          : code.startsWith(needle) ? 3
+            : names.some((name) => name.includes(needle)) ? 4
+              : Infinity;
+    const alphabeticalName = names.find(Boolean) || code;
+    return { country, index, rank, alphabeticalName, code };
   }).filter((entry) => Number.isFinite(entry.rank))
-    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .sort((a, b) => a.rank - b.rank || a.alphabeticalName.localeCompare(b.alphabeticalName) || a.code.localeCompare(b.code) || a.index - b.index)
     .map(({ country }) => country);
+}
+export function nextCountrySuggestionIndex(current, count, direction) {
+  if (!Number.isFinite(count) || count <= 0) return -1;
+  if (direction !== 'up' && direction !== 'down') return Math.min(Math.max(Number(current) || 0, 0), count - 1);
+  const index = Number.isInteger(current) ? current : -1;
+  if (index < 0 || index >= count) return direction === 'down' ? 0 : count - 1;
+  return (index + (direction === 'down' ? 1 : -1) + count) % count;
 }
 export function quoteTabHref(tab, search = '') {
   const params = new URLSearchParams(search);
