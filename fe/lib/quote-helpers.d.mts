@@ -6,7 +6,8 @@ export function quoteCountryInputValue(country: string, countries: Array<{ code:
 export function filterCountrySuggestions<T extends { code: string; label?: string; nameVi?: string; nameEn?: string; englishName?: string; name?: string }>(query: string, countries?: T[]): T[];
 export function nextCountrySuggestionIndex(current: number, count: number, direction: 'up' | 'down'): number;
 export function computeDropdownPosition(inputRect: { left: number; bottom: number; width: number }, viewport: { width: number }, sidebarRight?: number | null): { left: number; top: number; width: number };
-export function sanitizeQuoteItems<T extends { table: number; product: string; options?: string[]; surchargeAmountsCents?: Record<string, number> }>(items: T[], products: any[]): T[];
+export function sanitizeQuoteItems<T extends { table: number; product: string; options?: string[]; surchargeAmountsCents?: Record<string, number> }>(items: T[], products: any[], previousProducts?: any[]): T[];
+export function resolveQuoteProductChange<T extends { table: number; product: string }>(item: T, products: any[], table: number, product: string): T;
 export function isLatestQuoteCalculation(requestId: number, latestRequestId: number): boolean;
 export function quoteTabHref(tab: 'calculate' | 'saved', search?: string): string;
 export function formatZoneLabel(carrier: string, zone: string | number | null | undefined): string;

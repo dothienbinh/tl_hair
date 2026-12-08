@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, filterCountrySuggestions, nextCountrySuggestionIndex, computeDropdownPosition, sanitizeQuoteItems, isLatestQuoteCalculation, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, filterCountrySuggestions, nextCountrySuggestionIndex, computeDropdownPosition, sanitizeQuoteItems, resolveQuoteProductChange, isLatestQuoteCalculation, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
@@ -14,6 +14,7 @@ test('quote line label uses Vietnamese catalog name and preserves entered quanti
   assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['bulk-tape', 'bulk-curly'] } }, [{ products: [{ table: 1, product: 'bulk', productLabel: 'Bulk' }] }]), 'Tóc Bulk – Tóc đôi – 20" – Tóc nối Tape – Xoăn · 300 g');
   assert.equal(quoteLineLabel({ item: { table: 2, product: 'closure_5x5', lengthInch: 18, quantity: 3, unit: 'pcs' } }), 'Closure 5x5 – 18" · 3 cái');
   assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', lengthInch: 20, quantity: 0.5, unit: 'kg' } }), 'Tóc Bulk – 20" · 0.5 kg');
+  assert.equal(quoteLineLabel({ item: { table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }, productLabel: 'Bulk' }, [{ products: [{ table: 3, product: 'weft', productLabel: 'Bulk' }] }]), 'Tóc Weft – Tóc đôi – 20" · 1 kg');
 });
 
 test('initial quote destination commits the visible United States and its market group', () => {
@@ -70,12 +71,28 @@ test('country dropdown stays anchored to the input on desktop', () => {
   assert.deepEqual(computeDropdownPosition({ left: 800, bottom: 140, width: 320 }, { width: 1440 }, null), { left: 800, top: 144, width: 320 });
 });
 
-test('country change removes surcharge options and amounts missing from the new group catalog', () => {
+test('country change maps equivalent options and drops only options with no equivalent', () => {
   const items = [{ id: 'weft', table: 3, product: 'weft', options: ['weft-color-fashion', 'weft-wavy'], surchargeAmountsCents: { 'weft-color-fashion': 2500, 'weft-wavy': 1000 } }];
-  const groupA = [{ table: 3, product: 'weft', options: [{ key: 'weft-color-fashion' }, { key: 'weft-wavy' }] }];
-  const groupB = [{ table: 3, product: 'weft', options: [{ key: 'weft-wavy' }] }];
-  assert.deepEqual(sanitizeQuoteItems(items, groupA), items);
-  assert.deepEqual(sanitizeQuoteItems(items, groupB), [{ ...items[0], options: ['weft-wavy'], surchargeAmountsCents: { 'weft-wavy': 1000 } }]);
+  const groupA = [{ table: 3, product: 'weft', options: [{ key: 'bulk-color-light', name: 'Make color #24, #613, #60, #1001…', selectOneGroup: 'color', minAmountCents: 10000, maxAmountCents: 13000 }, { key: 'bulk-wavy', name: 'Wavy', selectOneGroup: 'texture' }] }];
+  const groupB = [{ table: 3, product: 'weft', options: [{ key: 'weft-color-light', name: 'Make color #24, #613, #60', selectOneGroup: 'color', amountCents: 1000 }, { key: 'weft-wavy', name: 'Making wavy', selectOneGroup: 'texture', amountCents: 400 }] }];
+  const toB = sanitizeQuoteItems([{ ...items[0], options: ['bulk-color-light', 'bulk-wavy'], surchargeAmountsCents: { 'bulk-color-light': 12500 } }], groupB, groupA);
+  assert.deepEqual(toB[0].options, ['weft-color-light', 'weft-wavy']);
+  assert.deepEqual(toB[0].surchargeAmountsCents, {});
+  const toA = sanitizeQuoteItems(toB, groupA, groupB);
+  assert.deepEqual(toA[0].options, ['bulk-color-light', 'bulk-wavy']);
+  const noEquivalent = [{ table: 3, product: 'weft', options: [{ key: 'weft-color-fashion', name: 'Dyed fashion color', selectOneGroup: 'color' }] }];
+  const dropped = sanitizeQuoteItems([{ ...items[0], options: ['bulk-color-light'], surchargeAmountsCents: { 'bulk-color-light': 12000 } }], noEquivalent, groupA);
+  assert.deepEqual(dropped[0].options, []);
+  assert.deepEqual(dropped[0].surchargeAmountsCents, {});
+  assert.equal(dropped[0].optionDropNotice, true);
+});
+
+test('product changes resolve every line field from the current group and reset incompatible options', () => {
+  const current = [{ table: 1, product: 'bulk', grades: ['Double Drawn', 'Luxury'], lengths: [{ inch: 8 }, { inch: 20 }] }, { table: 3, product: 'weft', grades: ['Single Drawn', 'Double Drawn'], lengths: [{ inch: 6 }, { inch: 20 }] }];
+  const item = { id: 'line', table: 1, product: 'bulk', grade: 'Luxury', lengthInch: 30, quantity: 300, unit: 'g', options: ['bulk-weft', 'bulk-color-light'], surchargeAmountsCents: { 'bulk-color-light': 12000 }, optionDropNotice: true };
+  assert.deepEqual(resolveQuoteProductChange(item, current, 3, 'weft'), { ...item, table: 3, product: 'weft', grade: 'Single Drawn', lengthInch: 6, unit: 'g', options: [], surchargeAmountsCents: {}, optionDropNotice: false });
+  const closure = resolveQuoteProductChange(item, [{ table: 2, product: 'closure_5x5', grades: [], lengths: [{ inch: 18 }] }], 2, 'closure_5x5');
+  assert.deepEqual(closure, { ...item, table: 2, product: 'closure_5x5', grade: '', lengthInch: 18, unit: 'pcs', options: [], surchargeAmountsCents: {}, optionDropNotice: false });
 });
 
 test('sanitizing an already valid quote preserves the items array reference', () => {

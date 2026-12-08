@@ -47,23 +47,78 @@ export function computeDropdownPosition(inputRect, viewport, sidebarRight = null
   const left = Math.min(Math.max(Number(inputRect?.left) || 0, leftBound), Math.max(leftBound, safeRight - width));
   return { left, top: (Number(inputRect?.bottom) || 0) + 4, width };
 }
-export function sanitizeQuoteItems(items, products) {
+function findQuoteProduct(products, item) {
+  return (products || []).find((row) => row.product === item.product && Number(row.table) === Number(item.table));
+}
+function optionIdentity(option) {
+  const key = String(option?.key || '').toLowerCase().replace(/^(bulk|weft|closure|frontal)-/, '');
+  const label = String(option?.nameVi || option?.name || '').toLowerCase();
+  const group = String(option?.selectOneGroup || option?.key || '');
+  if (group === 'color' || /color|màu/.test(group)) {
+    if (/light|#24|#613|#60|#1001/.test(`${key} ${label}`)) return `${group}:light`;
+    if (/2.?18|#2.*#18/.test(`${key} ${label}`)) return `${group}:2-18`;
+  }
+  const semantic = key || label.replace(/^(making|make)\s+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `${group}:${semantic}`;
+}
+function equivalentOption(sourceOption, options) {
+  if (!sourceOption) return undefined;
+  const identity = optionIdentity(sourceOption);
+  return options.find((option) => optionIdentity(option) === identity);
+}
+export function sanitizeQuoteItems(items, products, previousProducts) {
   if (!Array.isArray(products) || !products.length) return items;
   let changed = false;
   const sanitized = items.map((item) => {
-    const product = products.find((row) => row.product === item.product && Number(row.table) === Number(item.table));
-    const validKeys = new Set((product?.options || []).map((option) => option.key));
-    const options = (item.options || []).filter((key) => validKeys.has(key));
-    const surchargeAmountsCents = Object.fromEntries(Object.entries(item.surchargeAmountsCents || {}).filter(([key]) => validKeys.has(key) && options.includes(key)));
+    const product = findQuoteProduct(products, item);
+    const previous = previousProducts ? findQuoteProduct(previousProducts, item) : null;
+    const validOptions = product?.options || [];
+    const sourceOptions = previous?.options || [];
+    let droppedColor = false;
+    const mapped = (item.options || []).map((key) => {
+      const direct = validOptions.find((option) => option.key === key);
+      if (direct) return [key, direct];
+      const prior = sourceOptions.find((option) => option.key === key);
+      const target = prior ? equivalentOption(prior, validOptions) : undefined;
+      if (target) return [target.key, target];
+      if (prior?.selectOneGroup === 'color') droppedColor = true;
+      return null;
+    }).filter(Boolean);
+    const options = [...new Set(mapped.map(([key]) => key))];
+    const sourceAmounts = item.surchargeAmountsCents || {};
+    const surchargeAmountsCents = {};
+    for (const [sourceKey, target] of mapped) {
+      const amount = sourceAmounts[sourceKey];
+      if (amount == null) continue;
+      if (!previousProducts && sourceKey === target.key) {
+        surchargeAmountsCents[target.key] = amount;
+        continue;
+      }
+      if (target.minAmountCents == null || target.maxAmountCents == null) continue;
+      if (amount >= target.minAmountCents && amount <= target.maxAmountCents) surchargeAmountsCents[target.key] = amount;
+    }
     const originalAmounts = item.surchargeAmountsCents || {};
     const optionsUnchanged = options.length === (item.options || []).length && options.every((key, index) => key === item.options[index]);
     const amountsUnchanged = Object.keys(surchargeAmountsCents).length === Object.keys(originalAmounts).length
       && Object.entries(surchargeAmountsCents).every(([key, value]) => originalAmounts[key] === value);
-    if (optionsUnchanged && amountsUnchanged) return item;
+    if (optionsUnchanged && amountsUnchanged && !(droppedColor && !item.optionDropNotice)) return item;
     changed = true;
-    return { ...item, options, surchargeAmountsCents };
+    return { ...item, options, surchargeAmountsCents, optionDropNotice: item.optionDropNotice || droppedColor };
   });
   return changed ? sanitized : items;
+}
+export function resolveQuoteProductChange(item, products, table, productName) {
+  const product = (products || []).find((row) => row.product === productName && Number(row.table) === Number(table));
+  if (!product) return item;
+  const grades = (product.grades || []).filter((grade) => grade !== 'Luxury');
+  const firstLength = product.lengths?.[0]?.inch;
+  return {
+    ...item,
+    table: Number(table), product: product.product, grade: grades[0] || '',
+    lengthInch: firstLength ?? 20,
+    unit: Number(table) === 2 ? 'pcs' : Number(table) === 3 ? 'g' : 'kg',
+    options: [], surchargeAmountsCents: {}, optionDropNotice: false,
+  };
 }
 export const isLatestQuoteCalculation = (requestId, latestRequestId) => requestId === latestRequestId;
 export function quoteTabHref(tab, search = '') {
@@ -88,10 +143,17 @@ export function quoteLineLabel(line, catalog = []) {
   const product = catalog.flatMap((g) => g.products || []).find((p) => p.product === item.product && Number(p.table) === Number(item.table));
   const rawProduct = String(item.product || '');
   const fallbackProduct = item.table === 1 ? 'Bulk' : item.table === 2 ? rawProduct.replace(/^closure_/, 'Closure ').replace(/^frontal_/, 'Frontal ').replaceAll('_', ' ×') : 'Weft';
-  const name = localProductName(product?.productLabelVi || product?.productLabel || line.productLabel || line.description || fallbackProduct);
+  const catalogName = Number(item.table) === 1 && item.product === 'bulk' ? 'Bulk'
+    : Number(item.table) === 3 && item.product === 'weft' ? 'Weft'
+      : product?.productLabelVi || product?.productLabel || line.productLabel || line.description || fallbackProduct;
+  const name = localProductName(catalogName);
   const grade = item.grade && item.table !== 2 ? ` – ${({ 'Double Drawn':'Tóc đôi', 'Super Double':'Tóc siêu kép', 'Single Drawn':'Tóc đơn', Luxury:'Luxury' })[item.grade] || item.grade}` : '';
   const inch = item.lengthInch ? ` – ${item.lengthInch}\"` : '';
-  const options = (item.options || []).map((code) => codeLabel(code, line.optionLabels?.[code])).filter(Boolean);
+  const options = (item.options || []).map((code) => {
+    if (Number(item.table) === 3 && item.product === 'weft' && code === 'bulk-color-light') return 'Màu sáng #24, #613, #60';
+    if (Number(item.table) === 3 && item.product === 'weft' && code === 'bulk-color-2-18') return 'Màu #2–#18';
+    return codeLabel(code, line.optionLabels?.[code]);
+  }).filter(Boolean);
   const quantityValue = Number(item.quantity ?? line.quantity);
   const quantity = `${Number.isInteger(quantityValue) ? quantityValue : String(quantityValue)} ${unitLabel(item.unit || line.unit || (item.table === 2 ? 'pcs' : ''))}`.trim();
   return `${name}${grade}${inch}${options.length ? ` – ${options.join(' – ')}` : ''} · ${quantity}`;
