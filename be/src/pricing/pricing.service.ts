@@ -480,7 +480,6 @@ export class PricingService implements OnModuleInit {
         ).find((item: any) => item.iso2 === iso2);
         return { iso2, name: source?.name_in_source ?? iso2 };
       }),
-      allowSalesChangePriceGroup: setting.allowSalesChangePriceGroup !== false,
       references: [
         {
           title: 'Bảng giá Bulk USD/kg',
@@ -581,15 +580,12 @@ export class PricingService implements OnModuleInit {
     const group = body.priceGroup ?? autoGroup;
     if (!['A', 'B'].includes(group))
       throw new BadRequestException('Nhóm giá không hợp lệ');
-    if (body.priceGroup && !body.reason && body.priceGroup !== autoGroup)
+    const isPriceGroupOverride = Boolean(body.priceGroup && body.priceGroup !== autoGroup);
+    const overrideReason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (isPriceGroupOverride && actor?.role !== 'admin')
+      throw new ForbiddenException('Chỉ Admin được đổi nhóm giá');
+    if (isPriceGroupOverride && !overrideReason)
       throw new BadRequestException('Cần nhập lý do khi đổi nhóm giá');
-    if (
-      body.priceGroup &&
-      body.priceGroup !== autoGroup &&
-      actor?.role !== 'admin' &&
-      setting.allowSalesChangePriceGroup === false
-    )
-      throw new ForbiddenException('Bạn không có quyền đổi nhóm giá');
     if (body.noVoucher && !body.noVoucherReason && !body.reason)
       throw new BadRequestException('Cần nhập lý do khi bỏ voucher');
     const lines = quoteItems.map((item, index) => {
@@ -735,11 +731,14 @@ export class PricingService implements OnModuleInit {
       warnings.push('DHL VN/DHL SIN: phụ phí nhiên liệu chưa rõ');
     if (!shippingQuotes.length)
       warnings.push('Cần báo giá riêng với THD Express');
-    if (group !== autoGroup)
-      warnings.push(`Đã đổi nhóm giá sang ${group}: ${body.reason}`);
+    if (isPriceGroupOverride)
+      warnings.push(`Đã đổi nhóm giá sang ${group}: ${overrideReason}`);
     return {
       country,
       priceGroup: group,
+      priceGroupOverride: isPriceGroupOverride
+        ? { from: autoGroup, to: group, reason: overrideReason, changedBy: actor?.id ?? null, changedByRole: actor?.role ?? null }
+        : null,
       lines,
       subtotal: money(subtotalCents),
       subtotalCents,
@@ -871,7 +870,9 @@ export class PricingService implements OnModuleInit {
         targetId: quote.id,
         metadata: {
           priceGroup: quoteInput.priceGroup,
-          reason: quoteInput.reason,
+          reason: String(quoteInput.reason).trim(),
+          from: result.priceGroupOverride?.from ?? null,
+          changedByRole: actor.role,
           country: quoteInput.country,
         },
       });
@@ -953,7 +954,10 @@ export class PricingService implements OnModuleInit {
 
   async readCollection(name: string) {
     const model = this.model(name);
-    return this.records(model);
+    const rows = await this.records(model);
+    return name === 'settings'
+      ? rows.filter((row: any) => row.key !== 'allowSalesChangePriceGroup')
+      : rows;
   }
   async historyPage(collection?: string, pageInput?: string, limitInput?: string) {
     const allowed = new Set(['prices', 'surcharges', 'marketGroups', 'shippingRates', 'vouchers', 'settings']);

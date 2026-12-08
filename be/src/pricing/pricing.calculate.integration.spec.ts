@@ -58,6 +58,40 @@ describe('quote calculate API integration', () => {
     }, actor)).rejects.toThrow('Weft nhóm A đã bao gồm phụ phí WEFT');
   });
 
+  it('allows only admins to override the automatic price group, regardless of legacy settings', async () => {
+    const settings = [...DEFAULT_SETTINGS, { key: 'allowSalesChangePriceGroup', value: true }];
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), model([]), model(settings), model([]),
+      model([]), model([]), {} as any, {} as any, {} as any,
+    );
+    const api = new QuotesController(pricing);
+    const request = {
+      country: 'US',
+      priceGroup: 'B',
+      reason: 'Khách cần bảng giá nhóm B',
+      items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }],
+    };
+    const admin: Actor = { kind: 'user', id: 'admin-1', role: 'admin', scopes: [], label: 'Admin' };
+    const adminKey: Actor = { kind: 'bot', id: 'key-admin', role: 'admin', scopes: ['quotes:write'], label: 'Admin API key' };
+    const sales: Actor = { kind: 'user', id: 'sales-1', role: 'sales_lead', scopes: [], label: 'Sales' };
+    const salesKey: Actor = { kind: 'bot', id: 'key-sales', role: 'sales_lead', scopes: ['quotes:write'], label: 'Sales API key' };
+
+    const result = await api.calculate(request, admin);
+    expect(result.priceGroup).toBe('B');
+    expect(result.priceGroupOverride).toEqual({ from: 'A', to: 'B', reason: request.reason, changedBy: 'admin-1', changedByRole: 'admin' });
+    await expect(api.calculate({ ...request, reason: '  ' }, admin)).rejects.toThrow('Cần nhập lý do khi đổi nhóm giá');
+    await expect(api.calculate(request, sales)).rejects.toThrow('Chỉ Admin được đổi nhóm giá');
+    await expect(api.calculate(request, salesKey)).rejects.toThrow('Chỉ Admin được đổi nhóm giá');
+    expect((await api.calculate(request, adminKey)).priceGroupOverride?.changedByRole).toBe('admin');
+
+    const sameAsAutomatic = await api.calculate({ ...request, priceGroup: 'A', reason: undefined }, sales);
+    expect(sameAsAutomatic.priceGroup).toBe('A');
+    expect(sameAsAutomatic.priceGroupOverride).toBeNull();
+    expect((await pricing.catalog() as any).allowSalesChangePriceGroup).toBeUndefined();
+    expect((await pricing.readCollection('settings')).some((setting: any) => setting.key === 'allowSalesChangePriceGroup')).toBe(false);
+  });
+
   it('keeps startup non-fatal when an existing pricing collection rejects its declared index', async () => {
     const existing = (name: string) => ({
       collection: { collectionName: name },
