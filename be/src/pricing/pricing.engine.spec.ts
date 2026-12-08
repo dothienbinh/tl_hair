@@ -8,6 +8,8 @@ import {
 } from './pricing.seed';
 import {
   calculateShipping,
+  effectiveShippingRates,
+  deriveShippingAnomalies,
   calculateVoucherDiscount,
   computeGoodsLine,
   eligibleVouchers,
@@ -18,7 +20,7 @@ import {
 const line = (input: any, group = 'B') =>
   computeGoodsLine(input, DEFAULT_PRICES, DEFAULT_SURCHARGES, 15, 20, group);
 const rating = (carrier: string, country: string, weightKg: number) =>
-  DEFAULT_SHIPPING.rates.find(
+  effectiveShippingRates(DEFAULT_SHIPPING.rates).find(
     (row: any) =>
       row.carrier === carrier &&
       row.countries.includes(country) &&
@@ -359,13 +361,15 @@ describe('pricing quote engine acceptance', () => {
 
   it('normalizes decreasing shipping rows and resolves country-specific exception columns', () => {
     expect(DEFAULT_SHIPPING.rates).toHaveLength(2920);
-    expect(DEFAULT_SHIPPING.decreasingCells).toHaveLength(9);
+    expect(DEFAULT_SHIPPING.decreasingCells).toHaveLength(13);
     expect(
       DEFAULT_SHIPPING.rates.find(
         (row: any) =>
           row.carrier === 'FedEx VN' && row.zone === 'K' && row.weightKg === 3,
       ).vnd,
-    ).toBe(1802918);
+    ).not.toBe(1802918);
+    expect(effectiveShippingRates(DEFAULT_SHIPPING.rates).find((row: any) => row.carrier === 'FedEx VN' && row.zone === 'K' && row.weightKg === 3).vnd).toBe(1802918);
+    expect(deriveShippingAnomalies(DEFAULT_SHIPPING.rates)).toHaveLength(13);
     expect(rating('FedEx VN', 'IL', 5).zone).toBe('Israel');
     expect(rating('DHL SIN', 'SG', 5)).toBeUndefined();
     expect(rating('DHL SIN', 'BN', 5).zone).toBe('Brunei (BN)');

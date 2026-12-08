@@ -38,6 +38,7 @@ type HeaderMap = Record<string, string | string[] | undefined>;
 @Injectable()
 export class AuthService implements OnModuleInit {
   private readonly logger = new Logger(AuthService.name);
+  private readonly apiKeyActorCache = new Map<string, { actor: Actor; expiresAt: number }>();
 
   constructor(
     @InjectModel(User.name) private readonly users: Model<User>,
@@ -302,6 +303,7 @@ export class AuthService implements OnModuleInit {
   async revokeApiKey(id: string, actor: Actor) {
     const key = await this.apiKeys.findById(id).exec();
     if (!key) throw new NotFoundException('API key not found');
+    this.apiKeyActorCache.delete(key.keyHash);
     if (!key.revokedAt) {
       key.revokedAt = new Date();
       await key.save();
@@ -369,13 +371,17 @@ export class AuthService implements OnModuleInit {
   }
 
   private async authenticateApiKey(presented: string): Promise<Actor | null> {
+    const presentedHash = sha256(presented);
+    const cached = this.apiKeyActorCache.get(presentedHash);
+    if (cached && cached.expiresAt > Date.now()) return cached.actor;
+    if (cached) this.apiKeyActorCache.delete(presentedHash);
     const key = await this.apiKeys
-      .findOne({ keyHash: sha256(presented) })
+      .findOne({ keyHash: presentedHash })
       .exec();
     if (
       !key ||
       !isApiKeyUsable(key) ||
-      !safeEqualHex(key.keyHash, sha256(presented))
+      !safeEqualHex(key.keyHash, presentedHash)
     )
       return null;
     key.lastUsedAt = new Date();
@@ -394,7 +400,7 @@ export class AuthService implements OnModuleInit {
       targetId: key._id.toString(),
       metadata: { scopes: key.scopes },
     });
-    return {
+    const result: Actor = {
       kind: 'bot',
       id: key._id.toString(),
       keyId: key._id.toString(),
@@ -402,6 +408,8 @@ export class AuthService implements OnModuleInit {
       scopes: key.scopes,
       label: key.name,
     };
+    this.apiKeyActorCache.set(presentedHash, { actor: result, expiresAt: Date.now() + 60_000 });
+    return result;
   }
 
   private async assertNotLastAdmin(user: UserDocument, input: UpdateUserDto) {

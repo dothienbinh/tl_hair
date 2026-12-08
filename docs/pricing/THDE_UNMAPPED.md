@@ -10,3 +10,5 @@ The committed `pricing/seed/shipping.json` seed provides ISO-2 codes for the THD
 | Cộng hòa Trung Mỹ | CF | The source label refers to Central African Republic (CF), not a Central American country. |
 
 The service-specific exceptions follow spec v0.2: UPS zone `CNS` maps to rate column `10`; FedEx `IL` uses its `Israel` column and `MX` uses `US/CA`; DHL SIN `BN` and `PK` use their dedicated columns, while `SG` has no DHL SIN mapping. DHL fuel status remains unknown (`null`).
+
+Shipping imports and startup normalization retain the source amount in `vnd` (and `sourceVnd` for compatibility). The “never cheaper than a lighter bracket” rule and anomaly flags are derived from those raw amounts; no source cell is rewritten to its floor value. Per-country or per-region zone changes are stored separately in `pricing_settings.shippingZoneOverrides` and survive restart without editing the source seed.

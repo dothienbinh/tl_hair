@@ -348,12 +348,11 @@ export function normalizeShippingSeed(source: any) {
     ]);
     for (const zone of headers) {
       let maxLighter = 0;
-      let previousOriginal = 0;
       for (const bracket of service.rates ?? []) {
         const raw = Number(bracket.vnd_per_shipment?.[zone]);
         if (!Number.isFinite(raw)) continue;
         const original = Math.round(raw);
-        if (original < previousOriginal)
+        if (original < maxLighter)
           decreasingCells.push({
             service: service.id,
             zone,
@@ -361,23 +360,23 @@ export function normalizeShippingSeed(source: any) {
             originalVnd: original,
             floorVnd: maxLighter,
           });
-        const vnd = Math.max(maxLighter, original);
         rates.push({
           carrier,
           zone,
           countries: countriesByZone.get(zone) ?? [],
           weightKg: Number(bracket.weight_kg),
-          vnd,
+          // Keep the source sheet value intact. The running floor is applied
+          // only when a quote is calculated.
+          vnd: original,
           sourceVnd: original,
           fuelIncluded: service.fuel_surcharge_included ?? null,
           warning:
             service.fuel_surcharge_included == null
               ? 'phụ phí nhiên liệu chưa rõ'
               : null,
-          isDecreasingCell: original < previousOriginal,
+          isDecreasingCell: original < maxLighter,
         });
-        maxLighter = vnd;
-        previousOriginal = original;
+        maxLighter = Math.max(maxLighter, original);
       }
       const lotFloor =
         service.id === 'fedex_vn'

@@ -8,6 +8,31 @@ const model = (data: any[]) => ({
 }) as any;
 
 describe('quote calculate API integration', () => {
+  it('persists country and region zone overrides with reason and audit history', async () => {
+    const settingsData: any[] = DEFAULT_SETTINGS.map((row: any) => ({ ...row }));
+    const settings = {
+      find: () => ({ lean: () => ({ exec: async () => settingsData.map((data) => ({ data })) }) }),
+      updateOne: (_filter: any, update: any) => ({ exec: async () => { const value = update.$set.data; const index = settingsData.findIndex((row) => row.key === value.key); if (index < 0) settingsData.push(value); else settingsData[index] = value; } }),
+    } as any;
+    const history = { create: jest.fn(async () => undefined) } as any;
+    const audit = { record: jest.fn(async () => undefined) } as any;
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS), model(DEFAULT_SHIPPING.rates), model([]),
+      settings, history, {} as any, {} as any, {} as any, audit, {} as any,
+    );
+    const actor: Actor = { kind: 'user', id: 'admin-1', role: 'admin', scopes: ['pricing:write'], label: 'Admin' };
+    const saved = await pricing.setShippingZone({ carrier: 'UPS VN', countryCode: 'US', zone: '7', reason: 'Điều chỉnh theo hãng' }, actor);
+    expect(saved).toMatchObject({ carrier: 'UPS VN', countryCode: 'US', region: null, zone: '7' });
+    expect(await pricing.shippingZones()).toEqual([saved]);
+    const quote = await pricing.calculate({ country: 'US', chargeableWeightKg: 1, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] }, actor);
+    expect(quote.shipping.find((rate: any) => rate.carrier === 'UPS VN')?.zone).toBe('7');
+    expect(history.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ collection: 'shippingZones', reason: 'Điều chỉnh theo hãng', oldValue: expect.objectContaining({ zone: expect.any(String) }), newValue: saved }) }));
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'pricing.shippingZones.update' }));
+    await expect(pricing.setShippingZone({ carrier: 'UPS VN', countryCode: 'US', zone: 'unknown', reason: 'valid reason' }, actor)).rejects.toThrow('Zone không có trong bảng cước');
+    await expect(pricing.setShippingZone({ carrier: 'UPS VN', countryCode: 'ES', region: 'not-a-region', zone: '7', reason: 'valid reason' }, actor)).rejects.toThrow('Vùng nhận không hợp lệ');
+    await expect(pricing.setShippingZone({ carrier: 'UPS VN', countryCode: 'US', zone: '7', reason: 'abc' }, actor)).rejects.toThrow('ít nhất 5 ký tự');
+  });
+
   it('calculates seeded acceptance data through the controller and the same service used by web', async () => {
     const vouchers = [
       { code: 'AUTO', name: 'Auto', active: true, type: 'percent', valueBasisPoints: 1000, countries: ['US'], groups: [], minOrderCents: 0 },

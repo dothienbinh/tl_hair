@@ -116,6 +116,47 @@ export function calculateShipping(
   return { vnd, usd, estimated: true };
 }
 
+export function effectiveShippingRates(rates: any[]) {
+  const groups = new Map<string, any[]>();
+  for (const rate of rates) {
+    if (rate.perKg) continue;
+    const key = `${rate.carrier}|${rate.zone}`;
+    groups.set(key, [...(groups.get(key) ?? []), rate]);
+  }
+  const effective = new Map<string, number>();
+  for (const [key, rows] of groups) {
+    let floor = 0;
+    for (const row of [...rows].sort((a, b) => Number(a.weightKg) - Number(b.weightKg))) {
+      floor = Math.max(floor, Number(row.vnd));
+      effective.set(`${key}|${row.weightKg}`, floor);
+    }
+  }
+  return rates.map((rate) => rate.perKg ? rate : {
+    ...rate,
+    vnd: effective.get(`${rate.carrier}|${rate.zone}|${rate.weightKg}`) ?? Number(rate.vnd),
+    sourceVnd: Number(rate.vnd),
+    isDecreasingCell: false,
+  });
+}
+
+export function deriveShippingAnomalies(rates: any[]) {
+  const groups = new Map<string, any[]>();
+  for (const row of rates.filter((rate) => !rate.perKg)) {
+    const key = `${row.carrier}|${row.zone}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const decreasingCells: any[] = [];
+  for (const rows of groups.values()) {
+    let floor = 0;
+    for (const row of rows.sort((a, b) => Number(a.weightKg) - Number(b.weightKg))) {
+      const sourceVnd = Number(row.vnd);
+      if (sourceVnd < floor) decreasingCells.push({ carrier: row.carrier, zone: row.zone, weightKg: row.weightKg, sourceVnd, usedVnd: floor });
+      floor = Math.max(floor, sourceVnd);
+    }
+  }
+  return decreasingCells;
+}
+
 export function gramsFrom(quantity: number, unit: ItemInput['unit']): number {
   if (!Number.isFinite(quantity) || quantity <= 0)
     throw new BadRequestException('Số lượng phải lớn hơn 0');
@@ -380,18 +421,27 @@ export class PricingService implements OnModuleInit {
   }
   private async normalizeStoredShippingZones() {
     const before = await this.records(this.shipping);
-    const normalized = normalizeDuplicateZoneCountries(before);
-    const changed = normalized.rates.filter((row: any, index: number) =>
-      JSON.stringify(row.countries) !== JSON.stringify(before[index]?.countries),
+    const normalized = normalizeDuplicateZoneCountries(before.map((row: any) => ({ ...row, vnd: Number(row.sourceVnd ?? row.vnd) })));
+    const anomalyKeys = new Set(deriveShippingAnomalies(normalized.rates).map((row: any) => `${row.carrier}|${row.zone}|${row.weightKg}`));
+    const normalizedRates = normalized.rates.map((row: any) => {
+      const sourceVnd = Number(row.sourceVnd ?? row.vnd);
+      return {
+        ...row,
+        ...(!row.perKg ? { vnd: sourceVnd, sourceVnd, isDecreasingCell: anomalyKeys.has(`${row.carrier}|${row.zone}|${row.weightKg}`) } : {}),
+        warning: row.perKg || row.fuelIncluded != null ? null : 'phụ phí nhiên liệu chưa rõ',
+      };
+    });
+    const changed = normalizedRates.filter((row: any, index: number) =>
+      JSON.stringify(row) !== JSON.stringify(before[index]),
     );
     if (changed.length) {
       for (const row of changed) await this.shipping.updateOne(
         { 'data.carrier': row.carrier, 'data.zone': row.zone, 'data.weightKg': row.weightKg },
-        { $set: { 'data.countries': row.countries } },
+        { $set: { data: row } },
       ).exec();
       await this.history.create({ data: {
         collection: 'shippingRates', key: 'startup-zone-normalization', actorId: 'system', actorLabel: 'System', at: new Date(),
-        oldValue: { changedRows: changed.length }, newValue: { changedRows: changed.length, duplicateZoneCountries: normalized.duplicateZoneCountries },
+        oldValue: { changedRows: changed.length }, newValue: { changedRows: changed.length, duplicateZoneCountries: normalized.duplicateZoneCountries, rawPricesPreserved: true },
       } });
       await this.audit.record({ action: 'pricing.shippingRates.normalizeZones', actor: { kind: 'user', id: 'system', role: 'admin', scopes: [], label: 'System' }, targetType: 'shippingRates', targetId: 'startup-zone-normalization', metadata: { changedRows: changed.length, duplicateZoneCountries: normalized.duplicateZoneCountries } });
     }
@@ -615,6 +665,7 @@ export class PricingService implements OnModuleInit {
         this.records(this.vouchers),
         this.records(this.settings),
       ]);
+    const effectiveRates = effectiveShippingRates(rates);
     const setting = Object.fromEntries(
       settings.map((s: any) => [s.key, s.value]),
     );
@@ -726,7 +777,7 @@ export class PricingService implements OnModuleInit {
     )
       throw new BadRequestException('Kích thước thùng phải là số dương');
     weight = Math.ceil(weight / roundUpStepKg - 1e-9) * roundUpStepKg;
-    const eligibleRates = rates
+    const eligibleRates = effectiveRates
       .filter(
         (r: any) =>
           r.countries?.includes(country) &&
@@ -736,9 +787,11 @@ export class PricingService implements OnModuleInit {
             : r.weightKg === weight),
       );
     const regionSelections = new Map<string, { zone: string; region: string }>();
-    if (zoneDefinition && (regionDefinition || zoneDefinition.ambiguous)) {
+    const zoneOverrides = Array.isArray(setting.shippingZoneOverrides) ? setting.shippingZoneOverrides : [];
+    const hasCountryOverride = zoneOverrides.some((item: any) => item.countryCode === country);
+    if ((zoneDefinition || hasCountryOverride) && (regionDefinition || zoneDefinition?.ambiguous || hasCountryOverride)) {
       const regionZonesByCarrier = new Map<string, Set<string>>();
-      if (zoneDefinition.ambiguous) {
+      if (zoneDefinition?.ambiguous) {
         for (const region of zoneDefinition.regions) {
           for (const [carrier, zone] of Object.entries(region.zones)) {
             const zones = regionZonesByCarrier.get(carrier) ?? new Set<string>();
@@ -749,17 +802,17 @@ export class PricingService implements OnModuleInit {
       }
       const carriers = [
         ...new Set(
-          zoneDefinition.ambiguous
+          zoneDefinition?.ambiguous
             ? [...regionZonesByCarrier.keys()]
-            : eligibleRates.map((rate: any) => rate.carrier),
+            : [...new Set([...eligibleRates.map((rate: any) => rate.carrier), ...zoneOverrides.filter((item: any) => item.countryCode === country).map((item: any) => item.carrier)])],
         ),
       ];
       for (const carrier of carriers) {
         const defaultCandidates = eligibleRates.filter((rate: any) => rate.carrier === carrier);
-        const candidates = zoneDefinition.ambiguous
+        const candidates = zoneDefinition?.ambiguous
           ? [...(regionZonesByCarrier.get(carrier) ?? [])]
               .map((zone) =>
-                rates.find(
+                effectiveRates.find(
                   (rate: any) =>
                     rate.carrier === carrier &&
                     rate.zone === zone &&
@@ -771,17 +824,18 @@ export class PricingService implements OnModuleInit {
               )
               .filter(Boolean)
           : defaultCandidates;
-        const requestedZone = regionDefinition?.zones[carrier];
+        const matchingOverride = zoneOverrides.find((item: any) => item.carrier === carrier && item.countryCode === country && (item.region ?? null) === (regionDefinition?.key ?? null));
+        const requestedZone = matchingOverride?.zone ?? regionDefinition?.zones[carrier];
         const chosen = requestedZone
-          ? rates.find((rate: any) => rate.carrier === carrier && rate.zone === requestedZone && (rate.perKg ? Math.ceil(weight) >= rate.weightKg && Math.ceil(weight) <= rate.maxWeightKg : rate.weightKg === weight))
-          : zoneDefinition.ambiguous
+          ? effectiveRates.find((rate: any) => rate.carrier === carrier && rate.zone === requestedZone && (rate.perKg ? Math.ceil(weight) >= rate.weightKg && Math.ceil(weight) <= rate.maxWeightKg : rate.weightKg === weight))
+          : zoneDefinition?.ambiguous
             ? [...candidates].sort((a: any, b: any) => calculateShipping(b, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd - calculateShipping(a, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd)[0]
             : defaultCandidates[0];
-        if (chosen) regionSelections.set(carrier, { zone: chosen.zone, region: regionDefinition?.key ?? 'higher-priced' });
+        if (chosen) regionSelections.set(carrier, { zone: chosen.zone, region: regionDefinition?.key ?? (zoneDefinition?.ambiguous ? 'higher-priced' : 'default') });
       }
     }
     const selectedRegionRates = [...regionSelections.entries()].flatMap(([carrier, selection]) => {
-      const row = rates.find((rate: any) => rate.carrier === carrier && rate.zone === selection.zone && (rate.perKg ? Math.ceil(weight) >= rate.weightKg && Math.ceil(weight) <= rate.maxWeightKg : rate.weightKg === weight));
+      const row = effectiveRates.find((rate: any) => rate.carrier === carrier && rate.zone === selection.zone && (rate.perKg ? Math.ceil(weight) >= rate.weightKg && Math.ceil(weight) <= rate.maxWeightKg : rate.weightKg === weight));
       return row ? [row] : [];
     });
     const carrierQuoteRates = regionSelections.size
@@ -795,7 +849,7 @@ export class PricingService implements OnModuleInit {
           Number(setting.exchangeRateVndUsd ?? 25000),
           Number(setting.safetyMarginPercent ?? 0),
         );
-        const previous = rates.find(
+        const previous = effectiveRates.find(
           (candidate: any) =>
             candidate.carrier === r.carrier &&
             candidate.zone === r.zone &&
@@ -1118,21 +1172,42 @@ export class PricingService implements OnModuleInit {
     return { rows: rows.map((row: any) => ({ ...(row.data ?? {}), _id: row._id, createdAt: row.createdAt })), page, limit, total, pages: Math.ceil(total / limit) };
   }
   async shippingAnomalies() {
-    const [cellRows, warningRow] = await Promise.all([this.shipping
-      .find({ 'data.isDecreasingCell': true })
-      .sort({ 'data.carrier': 1, 'data.zone': 1, 'data.weightKg': 1 })
-      .lean()
-      .exec(), this.settings.findOne({ 'data.key': 'shippingDuplicateZoneCountries' }).lean().exec()]);
+    const [rates, warningRow] = await Promise.all([this.records(this.shipping), this.settings.findOne({ 'data.key': 'shippingDuplicateZoneCountries' }).lean().exec()]);
     return {
-      decreasingCells: cellRows.map((row: any) => ({
-          carrier: row.data.carrier,
-          zone: row.data.zone,
-          weightKg: row.data.weightKg,
-          sourceVnd: row.data.sourceVnd,
-          usedVnd: row.data.vnd,
-      })),
+      decreasingCells: deriveShippingAnomalies(rates),
       duplicateZoneCountries: warningRow?.data?.value ?? [],
     };
+  }
+  async shippingZones() {
+    const rows = await this.records(this.settings);
+    return rows.find((row: any) => row.key === 'shippingZoneOverrides')?.value ?? [];
+  }
+  async setShippingZone(input: any, actor: Actor) {
+    const carrier = typeof input?.carrier === 'string' ? input.carrier.trim() : '';
+    const countryCode = typeof input?.countryCode === 'string' ? input.countryCode.trim().toUpperCase() : '';
+    const region = input?.region == null || input.region === '' ? null : String(input.region);
+    const zone = typeof input?.zone === 'string' ? input.zone.trim() : '';
+    const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
+    if (!carrier || !countryCode || !zone || reason.length < 5) throw new BadRequestException('Cần nhập hãng, mã nước, zone và lý do ít nhất 5 ký tự');
+    const rates = await this.records(this.shipping);
+    if (!rates.some((rate: any) => rate.carrier === carrier)) throw new BadRequestException('Hãng vận chuyển không tồn tại');
+    if (!rates.some((rate: any) => rate.carrier === carrier && rate.zone === zone)) throw new BadRequestException('Zone không có trong bảng cước của hãng này');
+    const knownCountries = new Set<string>([...DEFAULT_MARKET_GROUPS.flatMap((group: any) => group.countries ?? []), ...rates.flatMap((rate: any) => rate.countries ?? [])]);
+    if (!/^[A-Z]{2}$/.test(countryCode) || countryCodeError(countryCode, knownCountries)) throw new BadRequestException('Mã quốc gia không có trong danh mục');
+    const definition = SHIPPING_ZONE_DEFINITIONS[countryCode];
+    if (region && !definition?.regions.some((item) => item.key === region)) throw new BadRequestException('Vùng nhận không hợp lệ cho quốc gia này');
+    const current = await this.shippingZones();
+    const key = (row: any) => `${row.carrier}|${row.countryCode}|${row.region ?? ''}`;
+    const target = { carrier, countryCode, region, zone };
+    const defaultZone = region
+      ? definition?.regions.find((item) => item.key === region)?.zones[carrier]
+      : definition?.mainZones[carrier] ?? rates.find((rate: any) => rate.carrier === carrier && rate.countries?.includes(countryCode))?.zone;
+    const before = current.find((row: any) => key(row) === key(target)) ?? (defaultZone ? { carrier, countryCode, region, zone: defaultZone } : null);
+    const next = [...current.filter((row: any) => key(row) !== key(target)), target];
+    await this.settings.updateOne({ 'data.key': 'shippingZoneOverrides' }, { $set: { data: { key: 'shippingZoneOverrides', value: next } } }, { upsert: true }).exec();
+    await this.history.create({ data: { collection: 'shippingZones', key: key(target), actorId: actor.id, actorLabel: actor.label, at: new Date(), reason, oldValue: before, newValue: target } });
+    await this.audit.record({ action: 'pricing.shippingZones.update', actor, targetType: 'shippingZones', targetId: key(target), metadata: { oldValue: before, newValue: target, reason } });
+    return target;
   }
   private model(name: string): Model<any> {
     const models: Record<string, Model<any>> = {
@@ -1152,25 +1227,25 @@ export class PricingService implements OnModuleInit {
     if (name === 'shippingRates') {
       let imported: { rates: any[]; decreasingCells: any[]; duplicateZoneCountries: any[] };
       if (Array.isArray(input) || Array.isArray(input?.rows)) {
-        const deduped = normalizeDuplicateZoneCountries(rows.map((row: any) => ({ ...row })));
-        const rates = deduped.rates;
-        const decreasingCells: any[] = [];
-        const groups = new Map<string, any[]>();
-        for (const row of rates.filter((item: any) => !item.perKg)) {
-          const key = `${row.carrier}|${row.zone}`;
-          groups.set(key, [...(groups.get(key) ?? []), row]);
-        }
-        for (const values of groups.values()) {
-          values.sort((a, b) => Number(a.weightKg) - Number(b.weightKg));
-          let floor = 0;
-          for (const row of values) {
-            const sourceVnd = Number(row.vnd);
-            if (sourceVnd < floor) decreasingCells.push({ carrier: row.carrier, zone: row.zone, weightKg: row.weightKg, sourceVnd, usedVnd: floor });
-            floor = Math.max(floor, sourceVnd);
-            row.sourceVnd = sourceVnd;
-            row.vnd = floor;
-            row.isDecreasingCell = sourceVnd < floor;
-          }
+        const deduped = normalizeDuplicateZoneCountries(rows.map((row: any) => {
+          if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+          const { sourceVnd: _sourceVnd, isDecreasingCell: _anomaly, floorVnd: _floor, effectiveVnd: _effective, warning: _warning, ...source } = row;
+          return { ...source, vnd: Number(row.vnd), sourceVnd: Number(row.vnd) };
+        }));
+        const rates = deduped.rates.map((row: any) => {
+          const fedexLotFloor = row.carrier === 'FedEx VN' && row.perKg
+            ? Number(deduped.rates.find((candidate: any) => candidate.carrier === row.carrier && candidate.zone === row.zone && Number(candidate.weightKg) === 20.5)?.vnd ?? 0)
+            : row.floorVnd;
+          return { ...row, ...(row.perKg ? { floorVnd: fedexLotFloor } : {}), warning: row.fuelIncluded == null && !row.perKg ? 'phụ phí nhiên liệu chưa rõ' : null };
+        });
+        const decreasingCells = deriveShippingAnomalies(rates);
+        const rawByKey = new Map<string, number>();
+        for (const values of rates.filter((item: any) => !item.perKg).sort((a: any, b: any) => Number(a.weightKg) - Number(b.weightKg))) {
+          const key = `${values.carrier}|${values.zone}`;
+          const previous = rawByKey.get(key);
+          values.isDecreasingCell = previous !== undefined && Number(values.vnd) < previous;
+          values.sourceVnd = Number(values.vnd);
+          rawByKey.set(key, Math.max(previous ?? 0, Number(values.vnd)));
         }
         imported = { rates, decreasingCells, duplicateZoneCountries: deduped.duplicateZoneCountries };
       } else {
@@ -1178,13 +1253,7 @@ export class PricingService implements OnModuleInit {
         imported = {
           rates: normalized.rates,
           duplicateZoneCountries: normalized.duplicateZoneCountries,
-          decreasingCells: normalized.decreasingCells.map((row: any) => ({
-            carrier: row.service,
-            zone: row.zone,
-            weightKg: row.weightKg,
-            sourceVnd: row.originalVnd,
-            usedVnd: row.floorVnd,
-          })),
+          decreasingCells: deriveShippingAnomalies(normalized.rates),
         };
       }
       const normalizedRates = imported.rates;

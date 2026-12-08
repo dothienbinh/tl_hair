@@ -90,6 +90,15 @@ export class PricingController {
   @Get('shipping-rates') @Roles('admin') @Scopes('pricing:write') shipping() {
     return this.pricing.readCollection('shippingRates');
   }
+  @Get('shipping-zones') @Roles('admin') @Scopes('pricing:write') shippingZones() {
+    return this.pricing.shippingZones();
+  }
+  @Put('shipping-zones') @Roles('admin') @Scopes('pricing:write') setShippingZone(
+    @Body() body: any,
+    @CurrentActor() actor: Actor,
+  ) {
+    return this.pricing.setShippingZone(body, actor);
+  }
   @Put('shipping-rates') @Roles('admin') @Scopes('pricing:write') setShipping(
     @Body() body: any,
     @CurrentActor() actor: Actor,
