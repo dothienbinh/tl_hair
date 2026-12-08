@@ -7,12 +7,15 @@ export function filterCountrySuggestions<T extends { code: string; label?: strin
 export function nextCountrySuggestionIndex(current: number, count: number, direction: 'up' | 'down'): number;
 export function computeDropdownPosition(inputRect: { left: number; bottom: number; width: number }, viewport: { width: number }, sidebarRight?: number | null): { left: number; top: number; width: number };
 export function sanitizeQuoteItems<T extends { table: number; product: string; options?: string[]; surchargeAmountsCents?: Record<string, number> }>(items: T[], products: any[], previousProducts?: any[]): T[];
-export function resolveQuoteProductChange<T extends { table: number; product: string }>(item: T, products: any[], table: number, product: string): T;
+export function resolveQuoteProductChange<T extends { table: number; product: string }>(item: T, products: any[], table: number, product: string, priceGroup?: string): T;
+export function quoteLinePriceUnit(item: any, priceGroup?: string): string;
+export function quoteLineQuantity(item: any, priceGroup?: string): { quantity: number; unit: string };
+export function convertQuoteItemUnit<T extends { quantity?: number; unit?: string; table?: number }>(item: T, targetUnit: string): T;
 export function isLatestQuoteCalculation(requestId: number, latestRequestId: number): boolean;
 export function quoteTabHref(tab: 'calculate' | 'saved', search?: string): string;
 export function formatZoneLabel(carrier: string, zone: string | number | null | undefined): string;
 export function isValidQuoteDraft(draft: any): boolean;
-export function quoteLineLabel(line: any, catalog?: any[]): string;
+export function quoteLineLabel(line: any, catalog?: any[], priceGroup?: string): string;
 export function canQuote(role?: string): boolean;
 export function canReadQuotes(role?: string): boolean;
 export function canManagePricing(role?: string): boolean;

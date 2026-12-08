@@ -107,16 +107,41 @@ export function sanitizeQuoteItems(items, products, previousProducts) {
   });
   return changed ? sanitized : items;
 }
-export function resolveQuoteProductChange(item, products, table, productName) {
+export function quoteLinePriceUnit(item, priceGroup = 'B') {
+  if (Number(item?.table) === 2) return 'cái';
+  return priceGroup === 'A' ? 'kg' : '100 g';
+}
+export function quoteLineQuantity(item, priceGroup = 'B') {
+  if (Number(item?.table) === 2) return { quantity: Number(item?.quantity ?? 1), unit: 'cái' };
+  const grams = Number(item?.quantity || 0) * (item?.unit === 'kg' ? 1000 : 1);
+  if (priceGroup === 'A') {
+    const quantity = Number((grams / 1000).toFixed(3));
+    return { quantity, unit: 'kg' };
+  }
+  return { quantity: Number(grams.toFixed(3)), unit: 'g' };
+}
+export function convertQuoteItemUnit(item, targetUnit) {
+  const currentUnit = item?.unit || (Number(item?.table) === 2 ? 'pcs' : 'kg');
+  if (targetUnit === currentUnit) return item;
+  if (targetUnit === 'pcs') return { ...item, quantity: 1, unit: targetUnit };
+  if (currentUnit === 'pcs') return { ...item, quantity: targetUnit === 'kg' ? 1 : 1000, unit: targetUnit };
+  const grams = Number(item?.quantity || 0) * (currentUnit === 'kg' ? 1000 : 1);
+  const quantity = targetUnit === 'kg' ? Number((grams / 1000).toFixed(3)) : Number(grams.toFixed(3));
+  return { ...item, quantity, unit: targetUnit };
+}
+export function resolveQuoteProductChange(item, products, table, productName, priceGroup) {
   const product = (products || []).find((row) => row.product === productName && Number(row.table) === Number(table));
   if (!product) return item;
   const grades = (product.grades || []).filter((grade) => grade !== 'Luxury');
   const firstLength = product.lengths?.[0]?.inch;
+  const defaultUnit = Number(table) === 2 ? 'pcs' : priceGroup ? (priceGroup === 'A' ? 'kg' : 'g') : Number(table) === 3 ? 'g' : 'kg';
+  const converted = convertQuoteItemUnit(item, defaultUnit);
   return {
-    ...item,
+    ...converted,
     table: Number(table), product: product.product, grade: grades[0] || '',
     lengthInch: firstLength ?? 20,
-    unit: Number(table) === 2 ? 'pcs' : Number(table) === 3 ? 'g' : 'kg',
+    unit: defaultUnit,
+    quantity: Number(table) === 2 && item.unit !== 'pcs' ? 1 : converted.quantity,
     options: [], surchargeAmountsCents: {}, optionDropNotice: false,
   };
 }
@@ -138,7 +163,7 @@ export function formatZoneLabel(carrier, zone) {
 export function isValidQuoteDraft(draft) {
   return draft?.version === 1 && typeof draft.country === 'string' && /^[A-Z]{2}$/.test(draft.country) && Array.isArray(draft.items) && draft.items.every((item) => item && typeof item.id === 'string' && [1, 2, 3].includes(Number(item.table)) && typeof item.product === 'string' && Number.isFinite(Number(item.quantity)) && Array.isArray(item.options) && item.surchargeAmountsCents && typeof item.surchargeAmountsCents === 'object');
 }
-export function quoteLineLabel(line, catalog = []) {
+export function quoteLineLabel(line, catalog = [], priceGroup) {
   const item = line.item || line;
   const product = catalog.flatMap((g) => g.products || []).find((p) => p.product === item.product && Number(p.table) === Number(item.table));
   const rawProduct = String(item.product || '');
@@ -150,12 +175,12 @@ export function quoteLineLabel(line, catalog = []) {
   const grade = item.grade && item.table !== 2 ? ` – ${({ 'Double Drawn':'Tóc đôi', 'Super Double':'Tóc siêu kép', 'Single Drawn':'Tóc đơn', Luxury:'Luxury' })[item.grade] || item.grade}` : '';
   const inch = item.lengthInch ? ` – ${item.lengthInch}\"` : '';
   const options = (item.options || []).map((code) => {
-    if (Number(item.table) === 3 && item.product === 'weft' && code === 'bulk-color-light') return 'Màu sáng #24, #613, #60';
-    if (Number(item.table) === 3 && item.product === 'weft' && code === 'bulk-color-2-18') return 'Màu #2–#18';
-    return codeLabel(code, line.optionLabels?.[code]);
+    const catalogOption = catalog.flatMap((g) => g.products || []).flatMap((p) => p.options || []).find((option) => option.key === code);
+    const resultLabel = line.optionLabels?.[code];
+    return catalogOption?.nameVi || (typeof resultLabel === 'string' && /[À-ỹđĐ]/i.test(resultLabel) ? resultLabel : codeLabel(code, resultLabel));
   }).filter(Boolean);
-  const quantityValue = Number(item.quantity ?? line.quantity);
-  const quantity = `${Number.isInteger(quantityValue) ? quantityValue : String(quantityValue)} ${unitLabel(item.unit || line.unit || (item.table === 2 ? 'pcs' : ''))}`.trim();
+  const pricedQuantity = quoteLineQuantity({ ...item, quantity: item.quantity ?? line.quantity, unit: item.unit || line.unit }, priceGroup || line.priceGroup || 'B');
+  const quantity = `${pricedQuantity.quantity} ${pricedQuantity.unit}`.trim();
   return `${name}${grade}${inch}${options.length ? ` – ${options.join(' – ')}` : ''} · ${quantity}`;
 }
 function unitLabel(unit) { return ({ pcs: 'cái', piece: 'cái', pieces: 'cái' })[unit] || unit; }
@@ -166,9 +191,9 @@ function localProductName(value) {
   return text.replace(/^closure\s+/i, 'Closure ').replace(/^frontal\s+/i, 'Frontal ').replaceAll('_', ' ×');
 }
 function codeLabel(code, catalogLabel) {
-  const labels = { 'bulk-tape': 'Tóc nối Tape', 'bulk-curly': 'Xoăn', 'bulk-wavy': 'Gợn sóng', 'bulk-weft': 'Tóc may thành mành', 'bulk-u': 'Tóc nối chữ U', 'bulk-i': 'Tóc nối chữ I', 'bulk-v': 'Tóc nối chữ V', 'bulk-flat-tip': 'Tóc nối đầu dẹt', 'bulk-clip-in': 'Tóc kẹp', 'bulk-ponytail': 'Tóc đuôi ngựa', 'bulk-color-2-18': 'Màu #2–#18', 'bulk-color-light': 'Màu sáng #24, #613, #60, #1001…', 'weft-wavy': 'Gợn sóng', 'weft-curly': 'Xoăn', 'weft-bone-straight': 'Thẳng', 'weft-color-2-18': 'Màu #2–#18', 'weft-color-light': 'Màu sáng #24, #613, #60', 'weft-color-fashion': 'Màu nhuộm thời trang', 'closure-texture-wave': 'Gợn sóng', 'closure-texture-curly': 'Xoăn', 'closure-texture-bone-straight': 'Thẳng', 'closure-dark-color': 'Màu tối', 'closure-light-color': 'Màu sáng', 'frontal-texture-wave': 'Gợn sóng', 'frontal-texture-curly': 'Xoăn', 'frontal-texture-bone-straight': 'Thẳng', 'frontal-dark-color': 'Màu tối', 'frontal-light-color': 'Màu sáng' };
+  const labels = { 'bulk-tape': 'Tóc nối Tape', 'bulk-weft': 'Tóc may thành mành', 'bulk-color-light': 'Màu sáng #24, #613, #60', 'bulk-curly': 'Xoăn', 'bulk-wavy': 'Gợn sóng', 'bulk-u': 'Tóc nối chữ U', 'bulk-i': 'Tóc nối chữ I', 'bulk-v': 'Tóc nối chữ V', 'bulk-flat-tip': 'Tóc nối đầu dẹt', 'bulk-clip-in': 'Tóc kẹp', 'bulk-ponytail': 'Tóc đuôi ngựa', 'weft-color-light': 'Màu sáng #24, #613, #60', 'weft-color-2-18': 'Màu #2–#18', 'weft-wavy': 'Gợn sóng', 'weft-curly': 'Xoăn', 'weft-bone-straight': 'Thẳng', 'weft-color-fashion': 'Màu nhuộm thời trang', 'closure-texture-wave': 'Gợn sóng', 'closure-texture-curly': 'Xoăn', 'closure-texture-bone-straight': 'Thẳng', 'closure-dark-color': 'Màu tối', 'closure-light-color': 'Màu sáng', 'frontal-texture-wave': 'Gợn sóng', 'frontal-texture-curly': 'Xoăn', 'frontal-texture-bone-straight': 'Thẳng', 'frontal-dark-color': 'Màu tối', 'frontal-light-color': 'Màu sáng' };
   if (labels[code]) return labels[code];
-  const translated = { Curly:'Xoăn', Wavy:'Gợn sóng', Tape:'Tóc nối Tape', WEFT:'Tóc may thành mành', 'Clip-in':'Tóc kẹp', Ponytail:'Tóc đuôi ngựa', 'Dark color':'Màu tối', 'Light color':'Màu sáng', 'Bone straight':'Thẳng', 'Wave, Curly, Bone Straight':'Kiểu tóc Closure / Frontal', 'Make color #2 to #18':'Màu #2–#18', 'Make color #24, #613, #60, #1001…':'Màu sáng', 'Making wavy':'Gợn sóng', 'Making Curly':'Xoăn', 'Make bone straight':'Thẳng', 'Dyed to color Red, Blue, Pink, Green, Ash, Ombre…':'Màu nhuộm thời trang' };
+  const translated = { Curly:'Xoăn', Wavy:'Gợn sóng', Tape:'Tóc nối Tape', 'Clip-in':'Tóc kẹp', Ponytail:'Tóc đuôi ngựa', 'Dark color':'Màu tối', 'Light color':'Màu sáng', 'Bone straight':'Thẳng', 'Wave, Curly, Bone Straight':'Kiểu tóc Closure / Frontal', 'Make color #2 to #18':'Màu #2–#18', 'Making wavy':'Gợn sóng', 'Making Curly':'Xoăn', 'Make bone straight':'Thẳng' };
   if (translated[catalogLabel]) return translated[catalogLabel];
   if (typeof catalogLabel === 'string' && /[À-ỹđĐ]/i.test(catalogLabel)) return catalogLabel;
   return typeof code === 'string' && code.startsWith('#') ? code : 'Tùy chọn';

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, filterCountrySuggestions, nextCountrySuggestionIndex, computeDropdownPosition, sanitizeQuoteItems, resolveQuoteProductChange, isLatestQuoteCalculation, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, quoteLinePriceUnit, quoteLineQuantity, convertQuoteItemUnit, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, filterCountrySuggestions, nextCountrySuggestionIndex, computeDropdownPosition, sanitizeQuoteItems, resolveQuoteProductChange, isLatestQuoteCalculation, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
@@ -13,8 +13,40 @@ test('formats quoted USD and VND with fixed locale conventions', () => {
 test('quote line label uses Vietnamese catalog name and preserves entered quantity unit', () => {
   assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['bulk-tape', 'bulk-curly'] } }, [{ products: [{ table: 1, product: 'bulk', productLabel: 'Bulk' }] }]), 'Tóc Bulk – Tóc đôi – 20" – Tóc nối Tape – Xoăn · 300 g');
   assert.equal(quoteLineLabel({ item: { table: 2, product: 'closure_5x5', lengthInch: 18, quantity: 3, unit: 'pcs' } }), 'Closure 5x5 – 18" · 3 cái');
-  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', lengthInch: 20, quantity: 0.5, unit: 'kg' } }), 'Tóc Bulk – 20" · 0.5 kg');
-  assert.equal(quoteLineLabel({ item: { table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }, productLabel: 'Bulk' }, [{ products: [{ table: 3, product: 'weft', productLabel: 'Bulk' }] }]), 'Tóc Weft – Tóc đôi – 20" · 1 kg');
+  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', lengthInch: 20, quantity: 0.5, unit: 'kg' } }, [], 'A'), 'Tóc Bulk – 20" · 0.5 kg');
+  assert.equal(quoteLineLabel({ item: { table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }, productLabel: 'Bulk' }, [{ products: [{ table: 3, product: 'weft', productLabel: 'Bulk' }] }], 'A'), 'Tóc Weft – Tóc đôi – 20" · 1 kg');
+});
+
+test('quote breakdown price units and quantities follow the selected market group', () => {
+  const line = { item: { table: 3, product: 'weft', quantity: 300, unit: 'g' } };
+  assert.equal(quoteLinePriceUnit(line.item, 'A'), 'kg');
+  assert.deepEqual(quoteLineQuantity(line.item, 'A'), { quantity: 0.3, unit: 'kg' });
+  assert.equal(quoteLineLabel(line, [], 'A'), 'Tóc Weft · 0.3 kg');
+  assert.equal(quoteLinePriceUnit(line.item, 'B'), '100 g');
+  assert.deepEqual(quoteLineQuantity(line.item, 'B'), { quantity: 300, unit: 'g' });
+  assert.equal(quoteLineLabel(line, [], 'B'), 'Tóc Weft · 300 g');
+  assert.equal(quoteLinePriceUnit({ table: 2 }, 'A'), 'cái');
+});
+
+test('catalog Vietnamese names are used exactly for surcharge and selected color labels', () => {
+  const catalog = [{ products: [{ table: 3, product: 'weft', options: [
+    { key: 'bulk-weft', nameVi: 'Tóc may thành mành' },
+    { key: 'bulk-color-light', nameVi: 'Màu sáng #24, #613, #60' },
+  ] }] }];
+  const line = { item: { table: 3, product: 'weft', quantity: 0.3, unit: 'kg', options: ['bulk-weft', 'bulk-color-light'] } };
+  assert.equal(quoteLineLabel(line, catalog, 'A'), 'Tóc Weft – Tóc may thành mành – Màu sáng #24, #613, #60 · 0.3 kg');
+  assert.ok(!quoteLineLabel(line, catalog, 'A').includes('#1001'));
+});
+
+test('mass quantity conversion keeps the same weight across unit changes', () => {
+  const weftGrams = { table: 3, product: 'weft', quantity: 300, unit: 'g' };
+  assert.deepEqual(convertQuoteItemUnit(weftGrams, 'kg'), { ...weftGrams, quantity: 0.3, unit: 'kg' });
+  assert.deepEqual(convertQuoteItemUnit({ ...weftGrams, quantity: 0.3, unit: 'kg' }, 'g'), weftGrams);
+  const groupA = convertQuoteItemUnit(weftGrams, 'kg');
+  const groupB = convertQuoteItemUnit(groupA, 'g');
+  assert.equal(groupA.quantity, 0.3);
+  assert.deepEqual(groupB, weftGrams);
+  assert.deepEqual(convertQuoteItemUnit({ table: 2, quantity: 3, unit: 'pcs' }, 'kg'), { table: 2, quantity: 1, unit: 'kg' });
 });
 
 test('initial quote destination commits the visible United States and its market group', () => {
@@ -92,7 +124,13 @@ test('product changes resolve every line field from the current group and reset 
   const item = { id: 'line', table: 1, product: 'bulk', grade: 'Luxury', lengthInch: 30, quantity: 300, unit: 'g', options: ['bulk-weft', 'bulk-color-light'], surchargeAmountsCents: { 'bulk-color-light': 12000 }, optionDropNotice: true };
   assert.deepEqual(resolveQuoteProductChange(item, current, 3, 'weft'), { ...item, table: 3, product: 'weft', grade: 'Single Drawn', lengthInch: 6, unit: 'g', options: [], surchargeAmountsCents: {}, optionDropNotice: false });
   const closure = resolveQuoteProductChange(item, [{ table: 2, product: 'closure_5x5', grades: [], lengths: [{ inch: 18 }] }], 2, 'closure_5x5');
-  assert.deepEqual(closure, { ...item, table: 2, product: 'closure_5x5', grade: '', lengthInch: 18, unit: 'pcs', options: [], surchargeAmountsCents: {}, optionDropNotice: false });
+  assert.deepEqual(closure, { ...item, table: 2, product: 'closure_5x5', grade: '', lengthInch: 18, quantity: 1, unit: 'pcs', options: [], surchargeAmountsCents: {}, optionDropNotice: false });
+  const bulk = resolveQuoteProductChange({ ...item, quantity: 300, unit: 'g' }, current, 1, 'bulk', 'A');
+  assert.equal(bulk.quantity, 0.3);
+  assert.equal(bulk.unit, 'kg');
+  const groupBBulk = resolveQuoteProductChange({ ...item, quantity: 0.3, unit: 'kg' }, current, 1, 'bulk', 'B');
+  assert.equal(groupBBulk.quantity, 300);
+  assert.equal(groupBBulk.unit, 'g');
 });
 
 test('sanitizing an already valid quote preserves the items array reference', () => {

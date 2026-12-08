@@ -5,7 +5,7 @@ import path from 'node:path';
 const envFile = process.env.QUOTE_E2E_ENV_FILE;
 const credentials = envFile && fs.existsSync(envFile) ? readCredentials(envFile) : null;
 const baseURL = process.env.QUOTE_E2E_BASE_URL || 'http://localhost:3011';
-const screenshots = path.resolve(process.cwd(), 'test-results/quote-render');
+const screenshots = path.resolve(process.cwd(), 'test-results/quote-render-v9');
 
 function readCredentials(file: string) {
   const values: Record<string, string> = {};
@@ -99,6 +99,9 @@ test('live quote prices, product payloads, and market option round trips stay co
     if (response.ok()) void response.json().then((body) => calculations.push({ payload: response.request().postDataJSON(), response: body }));
   });
   await login(page);
+  const account = path.basename(envFile || 'unknown').includes('pda') ? 'Admin' : 'Sales';
+  const report = path.join(screenshots, 'RESULT.md');
+  const observed: Array<{ scenario: string; market: string; price: string; breakdown: string; summary: string }> = [];
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${baseURL}/bao-gia`);
   const country = page.getByRole('combobox', { name: /Quốc gia nhận/ });
@@ -107,6 +110,13 @@ test('live quote prices, product payloads, and market option round trips stay co
   const product = line.getByLabel('Sản phẩm');
   const waitPrice = async (price: string) => expect.poll(() => line.locator('.quote-calculation').textContent(), { timeout: 15000 }).toContain(price);
   const lastCalculation = (predicate: (entry: {payload:any;response:any}) => boolean) => [...calculations].reverse().find(predicate);
+  const captureScenario = async (scenario: string, market: string) => {
+    const breakdown = (await line.locator('.quote-calculation').innerText()).replace(/\s+/g, ' ').trim();
+    const summary = (await page.locator('.summary-lines > div').first().innerText()).replace(/\s+/g, ' ').trim();
+    const price = (await line.locator('.quote-calculation b').last().innerText()).trim();
+    observed.push({ scenario, market, price, breakdown, summary });
+    await page.screenshot({ path: path.join(screenshots, `${account.toLowerCase()}-${scenario}.png`), fullPage: true });
+  };
   const chooseCountry = async (query: string, label: RegExp) => {
     await country.fill(query);
     await page.getByRole('option', { name: label }).click();
@@ -117,11 +127,15 @@ test('live quote prices, product payloads, and market option round trips stay co
   await line.getByLabel('Số lượng').fill('1');
   await line.getByLabel('Đơn vị').selectOption('kg');
   await waitPrice('$578.00');
+  await expect(line.locator('.quote-calculation')).toContainText('= $578.00/kg × 1 kg = $578.00');
+  await captureScenario('us-bulk-578', 'US · A');
   const bulkDefault = lastCalculation((x) => x.response.lines?.[0]?.product === 'bulk' && x.response.lines?.[0]?.lineTotal === 578);
   expect(bulkDefault).toBeTruthy();
   await line.getByLabel('Kiểu tóc').selectOption('bulk-curly');
   await line.getByLabel('Kiểu nối').selectOption('bulk-tape');
   await waitPrice('$708.00');
+  await expect(line.locator('.quote-calculation')).toContainText('= $708.00/kg × 1 kg = $708.00');
+  await captureScenario('us-bulk-tape-curly-708', 'US · A');
   const bulkTapeCurly = lastCalculation((x) => x.response.lines?.[0]?.product === 'bulk'
     && x.response.lines?.[0]?.lineTotal === 708
     && x.payload.items?.[0]?.options?.includes('bulk-tape')
@@ -156,42 +170,79 @@ test('live quote prices, product payloads, and market option round trips stay co
   await line.getByLabel('Đơn vị').selectOption('kg');
   await waitPrice('=');
   await expect(page.locator('.summary-lines')).toContainText('Tóc Weft');
-  await expect(line).not.toContainText('Tóc may thành mành');
-  await expect(line).not.toContainText('Màu sáng #24, #613, #60, #1001');
+  await expect(line.locator('.quote-calculation')).toContainText('+ $70.00 (Tóc may thành mành)');
+  await expect(line.locator('.quote-calculation')).toContainText('= $648.00/kg × 1 kg = $648.00');
   const usWeft = lastCalculation((x) => x.response.lines?.[0]?.product === 'weft' && x.response.lines?.[0]?.table === 3 && x.response.lines?.[0]?.lineTotal === 648);
   expect(usWeft).toBeTruthy();
   expect(usWeft?.payload.items?.[0]).toMatchObject({ table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg' });
+  await captureScenario('us-weft-648', 'US · A');
 
-  await chooseCountry('Nigeria', /Nigeria · NG/);
-  await line.getByLabel('Số lượng').fill('300');
-  await line.getByLabel('Đơn vị').selectOption('g');
   const color = line.getByLabel('Màu sắc');
+  const usLightOption = color.locator('option[value="bulk-color-light"]');
+  await expect(usLightOption).toContainText('Màu sáng #24, #613, #60');
+  await expect(usLightOption).not.toContainText('#1001');
+  await color.selectOption('bulk-color-light');
+  await expect(line.locator('.range-control strong')).toContainText('Màu sáng #24, #613, #60');
+  await expect(line.locator('.range-control strong')).not.toContainText('#1001');
+  await line.getByLabel('Đơn vị').selectOption('g');
+  await expect(line.getByLabel('Số lượng')).toHaveValue('1000');
+  await line.getByLabel('Số lượng').fill('300');
+  await waitPrice('$224.40');
+  await expect(line.locator('.quote-calculation')).toContainText('= $748.00/kg × 0.3 kg = $224.40');
+  await expect(line.locator('.quote-calculation')).toContainText('(Màu sáng #24, #613, #60)');
+  await expect(line.locator('.quote-calculation')).not.toContainText('#1001');
+  await expect(page.locator('.summary-lines')).toContainText('0.3 kg');
+  await expect(page.locator('.summary-lines')).toContainText('Màu sáng #24, #613, #60');
+  await expect(page.locator('.summary-lines')).not.toContainText('#1001');
+  await captureScenario('us-weft-224-40', 'US · A');
+
+  await line.getByLabel('Đơn vị').selectOption('kg');
+  await expect(line.getByLabel('Số lượng')).toHaveValue('0.3');
+  await chooseCountry('Nigeria', /Nigeria · NG/);
+  await expect(line.getByLabel('Đơn vị')).toHaveValue('g');
+  await expect(line.getByLabel('Số lượng')).toHaveValue('300');
   await color.selectOption('weft-color-light');
   await waitPrice('=');
   const ngInitial = lastCalculation((x) => x.response.country === 'NG' && x.response.lines?.[0]?.product === 'weft');
   expect(ngInitial?.response.lines?.[0]).toMatchObject({ table: 3, grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', lineTotal: 165 });
   expect(ngInitial?.payload.items?.[0]?.options).toContain('weft-color-light');
+  await expect(line.locator('.quote-calculation')).toContainText('/100 g × 300 g = $165.00');
+  await expect(page.locator('.summary-lines')).toContainText('300 g');
+  await captureScenario('nigeria-weft-165', 'Nigeria · B');
 
   const roundTripUs: number[] = [];
   for (let cycle = 0; cycle < 4; cycle += 1) {
     await chooseCountry('US', /Hoa Kỳ · US/);
     await waitPrice('=');
+    await expect(line.getByLabel('Đơn vị')).toHaveValue('kg');
+    await expect(line.getByLabel('Số lượng')).toHaveValue('0.3');
+    await expect(line.locator('.quote-calculation')).toContainText('/kg × 0.3 kg = $224.40');
     await expect(line.getByLabel('Màu sắc')).toHaveValue('bulk-color-light');
     const usCycle = lastCalculation((x) => x.response.country === 'US' && x.response.lines?.[0]?.product === 'weft' && x.payload.items?.[0]?.options?.includes('bulk-color-light'));
     if (usCycle) roundTripUs.push(usCycle.response.lines[0].lineTotal);
     await chooseCountry('Nigeria', /Nigeria · NG/);
     await waitPrice('=');
+    await expect(line.getByLabel('Đơn vị')).toHaveValue('g');
+    await expect(line.getByLabel('Số lượng')).toHaveValue('300');
     await expect(line.getByLabel('Màu sắc')).toHaveValue('weft-color-light');
   }
   const ngFinal = lastCalculation((x) => x.response.country === 'NG' && x.response.lines?.[0]?.product === 'weft');
   expect(ngFinal?.response.lines?.[0]?.lineTotal).toBe(165);
   expect(ngFinal?.payload.items?.[0]?.options).toContain('weft-color-light');
+  await chooseCountry('US', /Hoa Kỳ · US/);
+  await waitPrice('=');
+  await line.getByLabel('Đơn vị').selectOption('g');
+  await expect(line.getByLabel('Số lượng')).toHaveValue('300');
+  await product.selectOption('1|bulk');
+  await expect(line.getByLabel('Đơn vị')).toHaveValue('kg');
+  await expect(line.getByLabel('Số lượng')).toHaveValue('0.3');
+  await waitPrice('=');
+  await expect(line.locator('.quote-calculation')).toContainText('/kg × 0.3 kg');
+  await captureScenario('product-switch-300g-to-0-3kg', 'US · A');
   expect(badCalculations).toEqual([]);
   await expect(page.locator('.quote-summary .quote-error')).toHaveCount(0);
   expect(errors).toEqual([]);
 
-  const account = path.basename(envFile || 'unknown').includes('pda') ? 'Admin' : 'Sales';
-  const report = path.join(screenshots, 'RESULT-v8.md');
   fs.mkdirSync(screenshots, { recursive: true });
   const money = (value: number | undefined) => `$${(value || 0).toFixed(2)}`;
   const prices = [
@@ -203,12 +254,9 @@ test('live quote prices, product payloads, and market option round trips stay co
   fs.appendFileSync(report, [
     `\n## ${account}`,
     '',
-    '| Scenario | Market | Exact line price observed |',
-    '|---|---|---:|',
-    `| Bulk Double Drawn 20" 1 kg | US | ${money(prices[0])} |`,
-    `| Bulk Double Drawn 20" 1 kg + Tape + Curly | US | ${money(prices[1])} |`,
-    `| Weft Double Drawn 20" 1 kg | US | ${money(prices[2])} |`,
-    `| Weft Double Drawn 20" 300 g #613 | Nigeria | ${money(prices[3])} |`,
+    '| Scenario | Market | Exact price | Breakdown text | Summary text |',
+    '|---|---|---:|---|---|',
+    ...observed.map((row) => `| ${row.scenario} | ${row.market} | ${row.price} | ${row.breakdown} | ${row.summary} |`),
     ...roundTripUs.map((price, index) => `| Weft Double Drawn 20" 300 g #613 · round trip ${index + 1} | US | ${money(price)} |`),
     '',
     `Round-trip Nigerian result after four US↔Nigeria cycles: $${(ngFinal?.response.lines?.[0]?.lineTotal || 0).toFixed(2)} with option \`${ngFinal?.payload.items?.[0]?.options?.join(', ') || ''}\`.`,
