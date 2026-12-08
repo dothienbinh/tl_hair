@@ -49,14 +49,21 @@ export function computeDropdownPosition(inputRect, viewport, sidebarRight = null
 }
 export function sanitizeQuoteItems(items, products) {
   if (!Array.isArray(products) || !products.length) return items;
-  return (items || []).map((item) => {
+  let changed = false;
+  const sanitized = items.map((item) => {
     const product = products.find((row) => row.product === item.product && Number(row.table) === Number(item.table));
     const validKeys = new Set((product?.options || []).map((option) => option.key));
     const options = (item.options || []).filter((key) => validKeys.has(key));
     const surchargeAmountsCents = Object.fromEntries(Object.entries(item.surchargeAmountsCents || {}).filter(([key]) => validKeys.has(key) && options.includes(key)));
-    if (options.length === (item.options || []).length && Object.keys(surchargeAmountsCents).length === Object.keys(item.surchargeAmountsCents || {}).length) return item;
+    const originalAmounts = item.surchargeAmountsCents || {};
+    const optionsUnchanged = options.length === (item.options || []).length && options.every((key, index) => key === item.options[index]);
+    const amountsUnchanged = Object.keys(surchargeAmountsCents).length === Object.keys(originalAmounts).length
+      && Object.entries(surchargeAmountsCents).every(([key, value]) => originalAmounts[key] === value);
+    if (optionsUnchanged && amountsUnchanged) return item;
+    changed = true;
     return { ...item, options, surchargeAmountsCents };
   });
+  return changed ? sanitized : items;
 }
 export const isLatestQuoteCalculation = (requestId, latestRequestId) => requestId === latestRequestId;
 export function quoteTabHref(tab, search = '') {

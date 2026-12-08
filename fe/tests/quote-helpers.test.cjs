@@ -78,6 +78,12 @@ test('country change removes surcharge options and amounts missing from the new 
   assert.deepEqual(sanitizeQuoteItems(items, groupB), [{ ...items[0], options: ['weft-wavy'], surchargeAmountsCents: { 'weft-wavy': 1000 } }]);
 });
 
+test('sanitizing an already valid quote preserves the items array reference', () => {
+  const items = [{ id: 'weft', table: 3, product: 'weft', options: ['weft-wavy'], surchargeAmountsCents: { 'weft-wavy': 1000 } }];
+  const products = [{ table: 3, product: 'weft', options: [{ key: 'weft-wavy' }] }];
+  assert.equal(sanitizeQuoteItems(items, products), items);
+});
+
 test('superseded quote calculations cannot publish their response or error', () => {
   assert.equal(isLatestQuoteCalculation(4, 5), false);
   assert.equal(isLatestQuoteCalculation(5, 5), true);

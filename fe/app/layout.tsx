@@ -11,6 +11,7 @@ import './pricing.css';
 export const metadata: Metadata = {
   title: 'TL Hair',
   description: 'Khách hàng và báo cáo của TL Hair.',
+  icons: { icon: '/logo-icon.svg' },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
