@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, quoteLineLabel, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
@@ -9,7 +9,21 @@ test('formats quoted USD and VND with fixed locale conventions', () => {
 });
 
 test('quote line label uses Vietnamese catalog name and preserves entered quantity unit', () => {
-  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['bulk-tape', 'curly'] } }, [{ products: [{ table: 1, product: 'bulk', productLabel: 'Bulk' }] }]), 'Bulk – Double Drawn – 20" – Bulk Tape – Curly · 300 g');
+  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['bulk-tape', 'bulk-curly'] } }, [{ products: [{ table: 1, product: 'bulk', productLabel: 'Bulk' }] }]), 'Bulk – Double Drawn – 20" – Tape – Curly · 300 g');
+  assert.equal(quoteLineLabel({ item: { table: 2, product: 'closure_5x5', lengthInch: 18, quantity: 3, unit: 'pcs' } }), 'Closure 5x5 – 18" · 3 cái');
+  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', lengthInch: 20, quantity: 0.5, unit: 'kg' } }), 'Bulk – 20" · 0.5 kg');
+});
+
+test('initial quote destination commits the visible United States and its market group', () => {
+  assert.deepEqual(initialQuoteDestination(), { country: 'US', group: 'A' });
+});
+
+test('draft validation accepts the supported shape and safely rejects mismatches', () => {
+  const draft = { version: 1, country: 'US', items: [{ id: 'one', table: 1, product: 'bulk', quantity: 1, options: [], surchargeAmountsCents: {} }] };
+  assert.equal(isValidQuoteDraft(draft), true);
+  assert.equal(isValidQuoteDraft({ ...draft, version: 2 }), false);
+  assert.equal(isValidQuoteDraft({ ...draft, items: [{ ...draft.items[0], table: 8 }] }), false);
+  assert.equal(isValidQuoteDraft({ ...draft, country: 'ZZZ' }), false);
 });
 
 test('quote permission helpers match admin, sales and viewer access', () => {

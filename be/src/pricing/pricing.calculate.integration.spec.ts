@@ -52,12 +52,29 @@ describe('quote calculate API integration', () => {
       const invalidVoucher = await api.calculate({ ...bulk, voucherCode }, actor);
       expect(invalidVoucher.voucher.code).toBe('AUTO');
       expect(invalidVoucher.warnings).toContain('Mã voucher không hợp lệ hoặc không áp dụng cho đơn này');
-      expect(invalidVoucher.shipping.every((x: any) => x.estimated === true)).toBe(true);
+      expect(invalidVoucher.shipping.filter((x: any) => x.available).every((x: any) => x.estimated === true)).toBe(true);
     }
     await expect(api.calculate({
       country: 'US',
       items: [{ table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: ['bulk-tape'] }],
     }, actor)).rejects.toThrow('Weft nhóm A đã bao gồm phụ phí WEFT');
+  });
+
+  it('returns unavailable carrier rows, defaults to the cheapest available carrier, and rejects saving an unavailable carrier', async () => {
+    const onlyFedex = DEFAULT_SHIPPING.rates.filter((rate: any) => rate.carrier === 'FedEx VN');
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(onlyFedex), model([]), model(DEFAULT_SETTINGS), model([]),
+      model([]), model([]), {} as any, {} as any, {} as any,
+    );
+    const request = { country: 'US', chargeableWeightKg: 3, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const result = await pricing.calculate(request);
+    expect(result.selectedCarrier).toBe('FedEx VN');
+    expect(result.shipping.find((rate: any) => rate.carrier === 'UPS VN')).toMatchObject({ available: false, estimated: false, warning: expect.any(String) });
+    expect(result.shipping.find((rate: any) => rate.carrier === 'FedEx VN')).toMatchObject({ available: true, estimated: true, cheapest: true });
+    await expect(pricing.calculate({ ...request, carrier: 'UPS VN' })).rejects.toThrow('Hãng vận chuyển này không có giá cho kiện hàng');
+    const actor: Actor = { kind: 'user', id: 'sales-1', role: 'sales_lead', scopes: [], label: 'Sales' };
+    await expect(pricing.saveQuote({ ...request, carrier: 'UPS VN' }, actor)).rejects.toThrow('Hãng vận chuyển này không có giá cho kiện hàng');
   });
 
   it('allows only admins to override the automatic price group, regardless of legacy settings', async () => {

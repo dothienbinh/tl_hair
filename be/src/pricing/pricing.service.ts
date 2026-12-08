@@ -293,6 +293,9 @@ export function computeGoodsLine(
   const explanation = `$${money(baseCents).toFixed(2)}${surchargeExplanation} = $${money(unitCents).toFixed(2)}/${unit} × ${pricedQuantity} ${unit} = $${money(lineCents).toFixed(2)}`;
   return {
     table: input.table,
+    item: { ...input, options: [...(input.options ?? [])] },
+    productLabel: sourceTable === 1 ? 'Bulk' : sourceTable === 3 ? 'Weft' : String(product).replace(/^closure_/, 'Closure ').replace(/^frontal_/, 'Frontal ').replaceAll('_', ' ×'),
+    optionLabels: Object.fromEntries(applied.map((s) => [s.key, s.name])),
     pricedFromTable: sourceTable,
     product: displayProduct,
     grade: input.grade ?? null,
@@ -825,22 +828,35 @@ export class PricingService implements OnModuleInit {
       });
     const ranked = carrierQuotes.sort((a: any, b: any) => a.vnd - b.vnd);
     const cheapest = ranked[0];
-    const shippingQuotes = ranked.map((x: any) => ({
+    const availableQuotes = ranked.map((x: any) => ({
       ...x,
+      available: true,
       cheapest: x.carrier === cheapest?.carrier,
     }));
     const chosenShipping = body.carrier
-      ? shippingQuotes.find((x: any) => x.carrier === body.carrier)
+      ? availableQuotes.find((x: any) => x.carrier === body.carrier)
       : cheapest;
     if (body.carrier && !chosenShipping)
       throw new BadRequestException(
         'Hãng vận chuyển này không có giá cho kiện hàng',
       );
+    const carrierOrder = ['UPS VN', 'FedEx VN', 'DHL VN', 'DHL SIN'];
+    const shippingQuotes = carrierOrder.map((carrier) =>
+      availableQuotes.find((x: any) => x.carrier === carrier) ?? {
+        carrier,
+        available: false,
+        estimated: false,
+        cheapest: false,
+        zone: null,
+        weightKg: weight,
+        warning: 'Không có giá cho nước nhận hoặc mức cân này',
+      },
+    );
     warnings.push(...lines.map((x: any) => x.warning).filter(Boolean));
     if (zoneDefinition?.ambiguous && body.region === undefined)
       warnings.push('Chưa chọn vùng Trung Quốc: dùng giá vùng cao hơn cho từng hãng');
     warnings.push('Cước ước tính, chưa gồm thuế/phí nhập khẩu nước đến');
-    if (shippingQuotes.some((item: any) => item.warning))
+    if (availableQuotes.some((item: any) => item.warning))
       warnings.push('DHL VN/DHL SIN: phụ phí nhiên liệu chưa rõ');
     if (!shippingQuotes.length)
       warnings.push('Cần báo giá riêng với THD Express');
