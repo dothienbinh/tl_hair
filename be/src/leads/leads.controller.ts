@@ -12,6 +12,7 @@ import { DoNotContactDto } from './dto/do-not-contact.dto';
 import { LogMessageDto } from './dto/log-message.dto';
 import { UpdateCrawlSettingsDto } from './dto/update-crawl-settings.dto';
 import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
+import { UpdateLeadNoteDto } from './dto/update-lead-note.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { LeadsService } from './leads.service';
 
@@ -184,6 +185,13 @@ export class LeadsController {
   @Scopes('leads:update_status')
   updateStatus(@Param('id') id: string, @Body() body: UpdateLeadStatusDto, @CurrentActor() actor: Actor) {
     return this.leads.updateStatus(id, body, actor);
+  }
+
+  @Patch(':id/note')
+  @Roles('admin', 'sales_lead')
+  @Scopes('leads:update_status')
+  updateNote(@Param('id') id: string, @Body() body: UpdateLeadNoteDto, @CurrentActor() actor: Actor) {
+    return this.leads.updateNote(id, body, actor);
   }
 
   @Patch(':id/duplicate-label')

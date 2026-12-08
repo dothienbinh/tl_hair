@@ -594,6 +594,13 @@ export function updateLeadStatus(
   });
 }
 
+export function updateLeadNote(id: string, note: string): Promise<Lead> {
+  return request<Lead>(`/leads/${encodeURIComponent(id)}/note`, {
+    method: "PATCH",
+    body: JSON.stringify({ note }),
+  });
+}
+
 export async function clearDuplicateLabel(id: string): Promise<Lead> {
   return request<Lead>(`/leads/${id}/duplicate-label`, { method: 'PATCH' });
 }

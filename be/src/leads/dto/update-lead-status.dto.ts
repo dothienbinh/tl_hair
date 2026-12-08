@@ -7,6 +7,7 @@ export class UpdateLeadStatusDto {
 
   @IsOptional()
   @IsString({ message: 'Ghi chú phải là văn bản' })
+  @MaxLength(5000, { message: 'Ghi chú tối đa 5000 ký tự' })
   note?: string;
 
   @IsOptional()

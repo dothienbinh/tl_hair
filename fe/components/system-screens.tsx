@@ -33,6 +33,7 @@ import {
   getSystemNotes,
   getSystemSettings,
   updateLeadContactDetails,
+  updateLeadNote,
   getUsers,
   logLeadMessage,
   markAssetPosted,
@@ -754,11 +755,16 @@ export function SystemLeadDetail() {
   const [contactEditorOpen, setContactEditorOpen] = useState(false);
   const [contactSaving, setContactSaving] = useState(false);
   const [contactDraft, setContactDraft] = useState({ phone: "", whatsapp: "", instagramUrl: "", email: "", website: "", facebook: "", address: "", street: "" });
+  const [noteDraft, setNoteDraft] = useState(() => lead?.note ?? "");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteSaveState, setNoteSaveState] = useState<"saved" | "error" | "">("");
   const load = () =>
     cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id), getScoreHistory(id), getMessageTemplates()])
       .then(([l, m, h, counter, settings, orderRows, scoreRows, templateRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows, scoreHistory: scoreRows, templates: templateRows })), {
       onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows, scoreHistory: scoreRows, templates: templateRows }) => {
         setLead(leadData);
+        setNoteDraft(leadData.note ?? "");
+        setNoteSaveState("");
         setMessages(messageRows);
         setHistory(historyRows);
         setOrders(orderRows);
@@ -806,6 +812,25 @@ export function SystemLeadDetail() {
       setError("Không lưu được thông tin liên hệ.");
     } finally {
       setContactSaving(false);
+    }
+  }
+  async function saveLeadNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!lead || readonly || noteSaving) return;
+    const note = noteDraft.trim();
+    if (note === (lead.note ?? "")) return;
+    setNoteSaving(true);
+    setNoteSaveState("");
+    try {
+      const updated = await updateLeadNote(id, note);
+      setLead(updated);
+      setNoteDraft(updated.note ?? "");
+      invalidateCache(`lead:${id}`);
+      setNoteSaveState("saved");
+    } catch {
+      setNoteSaveState("error");
+    } finally {
+      setNoteSaving(false);
     }
   }
   async function saveLost(reason: string, note?: string) {
@@ -945,6 +970,16 @@ export function SystemLeadDetail() {
             <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId} title={!canSendOutbound ? outboundDisabledReason : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void copyTemplate()}>Sao chép mẫu tin</button>
             <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId || firstContactLocked} title={!canSendOutbound ? outboundDisabledReason : firstContactLocked ? kpiCounterText(limits?.used ?? 0, limits?.limit ?? 20) : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void markDirectMessage()}>Đánh dấu đã DM</button>
           </div>
+        </section>
+        <section className="screen-card lead-note-card">
+          <form onSubmit={(event) => void saveLeadNote(event)}>
+            <label htmlFor="lead-note"><h2>Ghi chú</h2></label>
+            <textarea id="lead-note" value={noteDraft} maxLength={5000} rows={5} disabled={readonly || noteSaving} onChange={(event) => { setNoteDraft(event.target.value); setNoteSaveState(""); }} />
+            <div className="lead-note-actions">
+              <span className="muted" aria-live="polite">{noteDraft.length}/5000 ký tự{noteSaveState === "saved" ? " · Đã lưu" : ""}{noteSaveState === "error" ? " · Không lưu được ghi chú. Vui lòng thử lại." : ""}</span>
+              {!readonly && <button className="primary-button" type="submit" disabled={noteSaving || noteDraft.trim() === (lead.note ?? "")}>{noteSaving ? "Đang lưu…" : "Lưu"}</button>}
+            </div>
+          </form>
         </section>
         <div className="screen-grid cols-2">
           <section className="screen-card">

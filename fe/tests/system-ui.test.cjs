@@ -100,6 +100,17 @@ test("builds WhatsApp links only from canonical E.164 values", () => {
   assert.equal(helpers.channelLinks({ phoneE164: "invalid", whatsappE164: "invalid" }).some((link) => link.key === "whatsapp"), false);
 });
 
+test("lead detail provides a permission-aware saved note editor", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "../lib/api.ts"), "utf8");
+  assert.match(source, /<h2>Ghi chú<\/h2>/);
+  assert.match(source, /id="lead-note"[\s\S]*maxLength=\{5000\}/);
+  assert.match(source, /disabled=\{readonly \|\| noteSaving\}/);
+  assert.match(source, /noteSaveState === "saved" \? " · Đã lưu"/);
+  assert.match(source, /Không lưu được ghi chú/);
+  assert.match(api, /\/leads\/\$\{encodeURIComponent\(id\)\}\/note/);
+});
+
 test("computes remaining hold time in whole hours", () => {
   const now = Date.parse("2026-12-02T00:00:00Z");
   assert.equal(holdHoursRemaining("2026-12-02T01:01:00Z", now), 2);

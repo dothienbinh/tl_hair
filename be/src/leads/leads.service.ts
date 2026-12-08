@@ -19,6 +19,7 @@ import { CreateLeadDto } from './dto/create-lead.dto';
 import { DoNotContactDto } from './dto/do-not-contact.dto';
 import { LogMessageDto } from './dto/log-message.dto';
 import { UpdateLeadContactDto } from './dto/update-lead-contact.dto';
+import { UpdateLeadNoteDto } from './dto/update-lead-note.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { hasUsableChannel } from './contact-presence';
 import { firstContactLimit, isFirstContactChannel } from './first-contact';
@@ -830,7 +831,7 @@ export class LeadsService implements OnModuleInit {
       const hasOrder = await this.commercialModel.exists({ leadId: id, kind: 'order' });
       if (!hasOrder) throw new BadRequestException('Cần ghi nhận đơn hàng và giá trị đơn trước khi chuyển Thành công');
     }
-    if (input.note !== undefined) lead.note = input.note;
+    if (input.note !== undefined) lead.note = input.note.trim();
     if (input.status === 'lost' && input.lostReason?.trim()) lead.lostReason = input.lostReason.trim();
     if (input.status === 'lost') lead.lostReasonNote = input.lostReasonNote?.trim() || undefined;
     if (input.status === 'new' && lead.status === 'lost') { lead.lostReason = undefined; lead.lostReasonNote = undefined; }
@@ -841,6 +842,16 @@ export class LeadsService implements OnModuleInit {
     if (input.status === 'won') await this.recomputeOrderValue(lead);
     await lead.save();
     await this.rememberStatus(id, previous, lead.status, actor, { lostReason: lead.lostReason });
+    return this.present(lead, actor);
+  }
+
+  async updateNote(id: string, input: UpdateLeadNoteDto, actor: Actor) {
+    const lead = await this.findOne(id);
+    this.assertOwner(lead, actor);
+    lead.note = input.note.trim();
+    this.markUpdated(lead, actor);
+    await lead.save();
+    await this.audit.record({ action: 'lead.note.update', actor, targetType: 'lead', targetId: id });
     return this.present(lead, actor);
   }
 
