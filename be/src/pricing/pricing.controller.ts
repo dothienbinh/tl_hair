@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { mkdir } from 'node:fs/promises';
@@ -117,6 +117,12 @@ export class PricingController {
   ) {
     return this.pricing.replaceCollection('vouchers', body, actor);
   }
+  @Delete('vouchers/:code') @Roles('admin') @Scopes('pricing:write') deleteVoucher(
+    @Param('code') code: string,
+    @CurrentActor() actor: Actor,
+  ) {
+    return this.pricing.deleteVoucher(code, actor);
+  }
   @Get('settings') @Roles('admin') @Scopes('pricing:write') settings() {
     return this.pricing.readCollection('settings');
   }
@@ -132,6 +138,7 @@ export class PricingController {
 export class QuotesController {
   constructor(private readonly pricing: PricingService) {}
   @Post('calculate')
+  @HttpCode(200)
   @Roles('admin', 'sales_lead')
   @Scopes('quotes:write')
   calculate(@Body() body: any, @CurrentActor() actor: Actor) {

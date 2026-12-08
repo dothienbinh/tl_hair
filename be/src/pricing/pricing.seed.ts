@@ -208,12 +208,78 @@ const serviceLabels: Record<string, string> = {
   dhl_sin: 'DHL SIN',
 };
 
+type RegionDefinition = { key: string; label: string; zones: Record<string, string> };
+type CountryZoneDefinition = { name: string; mainZones: Record<string, string>; regions: RegionDefinition[]; ambiguous?: boolean };
+
+// Shared by seed normalization, runtime zone selection, catalog consumers and
+// startup repair. Missing carrier entries mean that carrier keeps its main zone.
+export const SHIPPING_ZONE_DEFINITIONS: Record<string, CountryZoneDefinition> = {
+  ES: { name: 'Spain', mainZones: { 'UPS VN': '6', 'DHL VN': 'Vùng 8', 'DHL SIN': 'EU 1' }, regions: [
+    { key: 'canary-islands', label: 'Quần đảo Canary', zones: { 'UPS VN': '18', 'DHL VN': 'Vùng 10', 'DHL SIN': 'Zone 7' } },
+    { key: 'ceuta-melilla', label: 'Ceuta / Melilla', zones: { 'UPS VN': '18' } },
+  ] },
+  PT: { name: 'Portugal', mainZones: { 'UPS VN': '7' }, regions: [
+    { key: 'azores-madeira', label: 'Azores / Madeira', zones: { 'UPS VN': '19' } },
+  ] },
+  IT: { name: 'Italy', mainZones: { 'UPS VN': '6' }, regions: [
+    { key: 'livigno-lake-lugano', label: 'Livigno / Lake Lugano', zones: { 'UPS VN': '18' } },
+  ] },
+  NO: { name: 'Norway', mainZones: { 'UPS VN': '6' }, regions: [
+    { key: 'helgeland', label: 'Helgeland', zones: { 'UPS VN': '18' } },
+  ] },
+  CN: { name: 'China', mainZones: {}, ambiguous: true, regions: [
+    { key: 'south', label: 'Nam Trung Quốc', zones: { 'UPS VN': '10', 'FedEx VN': 'K', 'DHL VN': 'Vùng 2', 'DHL SIN': 'Zone 11' } },
+    { key: 'other', label: 'Trung Quốc khác', zones: { 'UPS VN': '3', 'FedEx VN': 'W', 'DHL VN': 'Vùng 5', 'DHL SIN': 'Zone 11' } },
+  ] },
+  MP: { name: 'Northern Mariana Islands', mainZones: { 'UPS VN': '22' }, regions: [
+    { key: 'saipan-tinian-rota', label: 'Saipan / Tinian / Rota', zones: { 'UPS VN': '23' } },
+  ] },
+};
+
+export function duplicateCountryZones(rates: any[]) {
+  const byCarrier = new Map<string, Map<string, Set<string>>>();
+  for (const rate of rates) for (const country of rate.countries ?? []) {
+    const zones = byCarrier.get(rate.carrier) ?? new Map<string, Set<string>>();
+    const countryZones = zones.get(country) ?? new Set<string>();
+    countryZones.add(rate.zone);
+    zones.set(country, countryZones);
+    byCarrier.set(rate.carrier, zones);
+  }
+  const duplicates = new Map<string, { iso2: string; carriers: Record<string, string[]> }>();
+  for (const [carrier, countries] of byCarrier) for (const [iso2, zones] of countries) {
+    if (zones.size < 2) continue;
+    const row = duplicates.get(iso2) ?? { iso2, carriers: {} };
+    row.carriers[carrier] = [...zones];
+    duplicates.set(iso2, row);
+  }
+  return [...duplicates.values()].sort((a, b) => a.iso2.localeCompare(b.iso2));
+}
+
+export function normalizeDuplicateZoneCountries(rates: any[]) {
+  const duplicateZoneCountries = duplicateCountryZones(rates);
+  const normalized = rates.map((rate) => ({ ...rate, countries: [...(rate.countries ?? [])] }));
+  for (const duplicate of duplicateZoneCountries) {
+    const definition = SHIPPING_ZONE_DEFINITIONS[duplicate.iso2];
+    if (definition?.ambiguous) continue;
+    for (const [carrier, zones] of Object.entries(duplicate.carriers)) {
+      const mainZone = definition?.mainZones[carrier] ?? zones[0];
+      for (const rate of normalized) {
+        if (rate.carrier === carrier && rate.zone !== mainZone)
+          rate.countries = rate.countries.filter((country: string) => country !== duplicate.iso2);
+      }
+    }
+  }
+  return { rates: normalized, duplicateZoneCountries };
+}
+
 export function normalizeShippingSeed(source: any) {
   const rates: any[] = [];
   const decreasingCells: any[] = [];
+  const duplicateZoneCountries = new Map<string, { iso2: string; carriers: Record<string, string[]> }>();
   for (const service of source.services ?? []) {
     const carrier = serviceLabels[service.id] ?? service.id;
     const countryZone: Record<string, string> = {};
+    const sourceCountryZones = new Map<string, Array<{ zone: string; name: string }>>();
     for (const entry of service.zone_countries ?? []) {
       for (const country of entry.countries ?? []) {
         const specialNames: Record<string, string> = {
@@ -223,7 +289,24 @@ export function normalizeShippingSeed(source: any) {
           'Cộng hòa Trung Mỹ': 'CF',
         };
         const iso2 = specialNames[country.name_in_source] ?? country.iso2;
-        if (iso2) countryZone[iso2] = entry.zone;
+        if (iso2) {
+          const entries = sourceCountryZones.get(iso2) ?? [];
+          entries.push({ zone: entry.zone, name: String(country.name_in_source ?? '') });
+          sourceCountryZones.set(iso2, entries);
+        }
+      }
+    }
+    for (const [iso2, entries] of sourceCountryZones) {
+      const definition = SHIPPING_ZONE_DEFINITIONS[iso2];
+      const preferred = definition?.mainZones[carrier];
+      const main = entries.find((entry) => entry.zone === preferred)
+        ?? entries.find((entry) => entry.name.toLowerCase() === (definition?.name ?? '').toLowerCase())
+        ?? entries[0];
+      if (main) countryZone[iso2] = main.zone;
+      if (entries.length > 1) {
+        const duplicate = duplicateZoneCountries.get(iso2) ?? { iso2, carriers: {} };
+        duplicate.carriers[carrier] = [...new Set(entries.map((entry) => entry.zone))];
+        duplicateZoneCountries.set(iso2, duplicate);
       }
     }
     if (service.id === 'ups_vn') {
@@ -249,16 +332,15 @@ export function normalizeShippingSeed(source: any) {
       if (!list.includes(country)) list.push(country);
       countriesByZone.set(zone, list);
     }
-    const chinaZonePairs: Record<string, string[]> = {
-      ups_vn: ['3', '10'],
-      fedex_vn: ['K', 'W'],
-      dhl_vn: ['Vùng 2', 'Vùng 5'],
-      dhl_sin: ['Zone 11'],
-    };
-    for (const zone of chinaZonePairs[service.id] ?? []) {
-      const list = countriesByZone.get(zone) ?? [];
-      if (!list.includes('CN')) list.push('CN');
-      countriesByZone.set(zone, list);
+    for (const [iso2, definition] of Object.entries(SHIPPING_ZONE_DEFINITIONS)) {
+      if (!definition.ambiguous) continue;
+      for (const region of definition.regions) {
+        const zone = region.zones[carrier];
+        if (!zone) continue;
+        const list = countriesByZone.get(zone) ?? [];
+        if (!list.includes(iso2)) list.push(iso2);
+        countriesByZone.set(zone, list);
+      }
     }
     const headers = new Set<string>([
       ...Object.keys(service.rates?.[0]?.vnd_per_shipment ?? {}),
@@ -322,7 +404,7 @@ export function normalizeShippingSeed(source: any) {
       }
     }
   }
-  return { rates, decreasingCells };
+  return { rates, decreasingCells, duplicateZoneCountries: [...duplicateZoneCountries.values()].sort((a, b) => a.iso2.localeCompare(b.iso2)) };
 }
 
 export const DEFAULT_SHIPPING = normalizeShippingSeed(SHIPPING_SEED);

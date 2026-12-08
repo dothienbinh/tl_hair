@@ -14,7 +14,7 @@ Các controller hiện mount trực tiếp dưới `/api`; ví dụ `GET /api/pr
 
 ### `GET /api/pricing/catalog`
 
-Trả nhóm giá, danh mục hợp lệ theo nhóm, hạng, mốc inch/cm, phụ phí và phạm vi min/max/default của phụ phí màu. Weft nhóm A dùng giá Bulk bảng 1 và tự cộng WEFT 70/kg; catalog không đưa ra lựa chọn kiểu hàng khác hoặc option WEFT cho dòng này. Texture/màu vẫn khả dụng. Luxury là grade cho Bulk và Weft nhóm A (định giá từ bảng 1), không phải option/phụ phí; Weft bảng 3 nhóm B không nhận Luxury. Legacy `luxury` surcharge rows are deactivated at startup and omitted from the catalog. Bulk nhóm B dùng bảng USD/kg; closure/frontal dùng chung.
+Trả nhóm giá, danh mục hợp lệ theo nhóm, hạng, mốc inch/cm, phụ phí và phạm vi min/max/default của phụ phí màu. `countries[]` có `iso2`, tên nước và `regions: [{key,label}]`; frontend và bot dùng danh sách vùng này cho trường `region` tùy chọn. Các vùng hiện có: ES (`canary-islands`, `ceuta-melilla`), PT (`azores-madeira`), IT (`livigno-lake-lugano`), NO (`helgeland`), CN (`south`, `other`), MP (`saipan-tinian-rota`). Weft nhóm A dùng giá Bulk bảng 1 và tự cộng WEFT 70/kg; catalog không đưa ra lựa chọn kiểu hàng khác hoặc option WEFT cho dòng này. Texture/màu vẫn khả dụng. Luxury là grade cho Bulk và Weft nhóm A (định giá từ bảng 1), không phải option/phụ phí; Weft bảng 3 nhóm B không nhận Luxury. Legacy `luxury` surcharge rows are deactivated at startup and omitted from the catalog. Bulk nhóm B dùng bảng USD/kg; closure/frontal dùng chung.
 
 ### `GET /api/pricing/reference`
 
@@ -22,7 +22,7 @@ Trả danh sách 3 ảnh gốc ở `/pricing-reference/` để frontend hiển t
 
 ### `POST /api/quotes/calculate`
 
-Tính thuần, không ghi DB.
+Tính thuần, không ghi DB; trả HTTP 200.
 
 Request mẫu:
 
@@ -44,7 +44,7 @@ Request mẫu:
 
 `unit` là `g`, `kg` hoặc `pcs`. Có thể gửi `priceGroup: "A"|"B"` kèm `reason` để đổi nhóm giá. Chỉ Admin được đổi: request của Sales hoặc API key không có role `admin` trả 403 với `Chỉ Admin được đổi nhóm giá`, kể cả khi setting legacy `allowSalesChangePriceGroup` đang là `true`. Nếu `priceGroup` bằng nhóm tự động theo nước thì được xem như không có override và không cần lý do. Override thực sự của Admin yêu cầu `reason` sau khi trim dài ít nhất 5 ký tự; nếu ngắn hơn trả 400 với `Lý do đổi nhóm giá phải có ít nhất 5 ký tự`. Kết quả tính có `priceGroupOverride` (nhóm gốc, nhóm mới, lý do và actor); khi lưu, phần này nằm trong snapshot và audit `quote.price_group_override`. Gửi `voucherCode` để áp mã; hoặc `noVoucher: true` và `noVoucherReason` để bỏ voucher. Các trường tùy chọn khác: `chargeableWeightKg`, `boxCm: {length,width,height}`, `carrier`; khi lưu báo giá có thêm `leadId`. Mỗi item nhận `table`, `product`, `grade?`, `lengthInch`, `quantity`, `unit`, `options[]?` và `surchargeAmountsCents?`. Luxury chỉ hợp lệ ở `grade`; gửi `options: ["luxury"]` trả HTTP 400 với `Luxury là hạng (grade), hãy chọn grade = Luxury`. Phụ phí màu theo khoảng mặc định lấy mức thấp tới ngưỡng 20 inch, mức cao trên ngưỡng. Mỗi dòng có thể gửi `surchargeAmountsCents`, ví dụ `{ "bulk-color-2-18": 6300 }`; giá trị ngoài khoảng trả 400.
 
-Với `country: "CN"`, có thể gửi `region: "south"|"other"`. Gửi `region` với nước khác hoặc giá trị khác trả 400. Mapping vùng Nam / Trung Quốc khác lần lượt là UPS `10` / `3`, FedEx `K` / `W`, DHL VN `Vùng 2` / `Vùng 5`; DHL SIN dùng `Zone 11` cho cả hai. Khi không gửi `region`, API chọn zone có cước cao hơn cho từng hãng độc lập và thêm cảnh báo `Chưa chọn vùng Trung Quốc: dùng giá vùng cao hơn cho từng hãng`. Response có `chinaRegion` (`south`, `other` hoặc `null`) và `shipping[].chinaRegion` (`south`, `other` hoặc `higher-priced`), cùng zone đã dùng ở `shipping[].zone`. Báo giá đã lưu giữ request và kết quả vùng trong snapshot.
+`region` là tùy chọn và dùng chung cho mọi quốc gia có vùng trong catalog. ES `canary-islands` chọn zone đảo; các vùng PT/IT/NO/MP chọn zone riêng khi bảng cước có zone tương ứng. CN giữ tương thích với key `south` / `other`: UPS `10` / `3`, FedEx `K` / `W`, DHL VN `Vùng 2` / `Vùng 5`; DHL SIN dùng `Zone 11` cho cả hai. Do CN không có dòng chính rõ ràng, khi không gửi vùng API chọn giá cao hơn theo từng hãng và thêm cảnh báo `Chưa chọn vùng Trung Quốc: dùng giá vùng cao hơn cho từng hãng`. Vùng không được khai báo cho nước đó trả 400 tiếng Việt. Mã quốc gia không có trong catalog trả 400 `Mã quốc gia không hợp lệ`; alias thường gặp được gợi ý (ví dụ UK → GB, EL → GR).
 
 Response gồm `country`, `priceGroup`, `priceGroupOverride` (object `{from,to,reason,changedBy,changedByRole}` hoặc `null`), `lines[]`, tổng tiền hàng, voucher, các phương án ship, hãng được chọn, tổng và cảnh báo. Mỗi `lines[]` có `table`, `pricedFromTable`, `product`, `grade`, `lengthInch`, `quantity`, `unit`, `quantityBase`, `basePrice`/`basePriceCents`, `unitPrice`/`unitPriceCents`, `surcharges[]` (key, tên, số tiền, khoảng min/max, mặc định và đơn vị), `lineTotal`/`lineTotalCents`, `explanation` (một dòng giải thích từ máy chủ) và `warning`. Weft nhóm A dùng `table: 3`, `product: "weft"`; không gửi option construction vì WEFT được cộng tự động. Request construction option với Weft nhóm A trả HTTP 400 tiếng Việt.
 
@@ -109,9 +109,10 @@ Các danh sách dùng `{ "rows": [...] }` hoặc mảng trực tiếp; PUT upser
 - `GET/PUT /api/pricing/prices` — hàng giá keyed theo table/product/grade/length; `amountCents` là USD cents nguyên.
 - `GET/PUT /api/pricing/surcharges` — phụ phí keyed theo option, có `selectOneGroup`; range dùng `minAmountCents` / `maxAmountCents`.
 - `GET/PUT /api/pricing/market-groups` — danh sách ISO-2; mặc định A là Bắc Mỹ, EU-27, GB, CH, NO; mặc định còn lại là B.
-- `GET/PUT /api/pricing/shipping-rates` — GET trả các dòng đã chuẩn hóa; PUT nhận root JSON cùng dạng với `be/src/pricing/seed/shipping.json` (trường `services`, `rates`, `zone_countries`, `per_kg_tiers`). Import thay toàn bộ bảng cước, áp lại quy tắc giá không giảm khi nặng hơn, trả `decreasingCells`.
-- `GET /api/pricing/shipping-anomalies` — các ô đầu vào giảm so với bậc nhẹ liền trước, cùng giá đầu vào và giá floor đang sử dụng.
-- `GET/PUT /api/pricing/vouchers` — mã, loại (`percent` với `valueBasisPoints`, hoặc fixed với `amountCents`), countries/groups, minimum, ngày hiệu lực, active.
+- `GET/PUT /api/pricing/shipping-rates` — GET trả các dòng đã chuẩn hóa; PUT nhận root JSON cùng dạng với `be/src/pricing/seed/shipping.json` (trường `services`, `rates`, `zone_countries`, `per_kg_tiers`). Import thay toàn bộ bảng cước, áp quy tắc giá không giảm khi nặng hơn và chuẩn hóa ISO trùng về zone nước chính. Response có `decreasingCells` và `duplicateZoneCountries`.
+- `GET /api/pricing/shipping-anomalies` — trả `{decreasingCells, duplicateZoneCountries}`; gồm ô giá đầu vào giảm và mọi ISO bị trùng dòng zone.
+- `GET/PUT /api/pricing/vouchers` — voucher chỉ nhận các trường `code`, `name`, `type`, `valueBasisPoints`, `amountCents`, `scope`, `countries`, `groups`, `minOrderCents`, `startsAt`, `endsAt`, `active`. `type` là `percent` (dùng `valueBasisPoints`) hoặc `fixed` (dùng `amountCents`); `scope` mô tả phạm vi; `countries` và `groups` là các danh sách tùy chọn. Trường lạ trả 400 và liệt kê tên trường.
+- `DELETE /api/pricing/vouchers/:code` — xóa voucher theo mã; yêu cầu Admin và `pricing:write`, ghi history/audit; mã không tồn tại trả 404 tiếng Việt.
 - `GET/PUT /api/pricing/settings` — key/value. Bao gồm tỷ giá (`updatedAt` tự cập nhật), bao bì, cân closure/frontal, divisor, bước làm tròn, biên an toàn, hạn báo giá, Luxury, ngưỡng phụ phí màu và bảng Bulk nhóm B. Key cũ `allowSalesChangePriceGroup` bị bỏ qua và không còn xuất hiện trong UI/API settings; bản ghi sẵn có không cần migration và không ảnh hưởng quyền.
 
 ## Seed và giả định

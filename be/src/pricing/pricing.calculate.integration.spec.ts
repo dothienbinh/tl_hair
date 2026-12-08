@@ -1,6 +1,6 @@
 import { QuotesController } from './pricing.controller';
 import { PricingService } from './pricing.service';
-import { DEFAULT_MARKET_GROUPS, DEFAULT_PRICES, DEFAULT_SETTINGS, DEFAULT_SHIPPING, DEFAULT_SURCHARGES } from './pricing.seed';
+import { DEFAULT_MARKET_GROUPS, DEFAULT_PRICES, DEFAULT_SETTINGS, DEFAULT_SHIPPING, DEFAULT_SURCHARGES, normalizeDuplicateZoneCountries, SHIPPING_ZONE_DEFINITIONS } from './pricing.seed';
 import type { Actor } from '../auth/roles';
 
 const model = (data: any[]) => ({
@@ -119,7 +119,81 @@ describe('quote calculate API integration', () => {
     expect(unknown.warnings).toContain('Chưa chọn vùng Trung Quốc: dùng giá vùng cao hơn cho từng hãng');
     expect(unknown.shipping.every((x: any) => x.chinaRegion === 'higher-priced')).toBe(true);
     await expect(api.calculate({ ...request, region: 'north' }, actor)).rejects.toThrow('Vùng Trung Quốc không hợp lệ');
-    await expect(api.calculate({ ...request, country: 'US', region: 'south' }, actor)).rejects.toThrow('Chỉ chọn vùng khi quốc gia là Trung Quốc');
+    await expect(api.calculate({ ...request, country: 'US', region: 'south' }, actor)).rejects.toThrow('Quốc gia này không có vùng nhận để chọn');
+  });
+
+  it('defaults duplicate zone countries to the main country and uses configured regions', async () => {
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), model([]), model(DEFAULT_SETTINGS), model([]),
+      model([]), model([]), {} as any, {} as any, {} as any,
+    );
+    const actor: Actor = { kind: 'user', id: 'sales-1', role: 'sales_lead', scopes: [], label: 'Sales' };
+    const item = [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }];
+    const spain = await pricing.calculate({ country: 'ES', chargeableWeightKg: 3, items: item }, actor);
+    expect(Object.fromEntries(spain.shipping.map((x: any) => [x.carrier, [x.zone, x.vnd]]))).toMatchObject({
+      'UPS VN': ['6', 1936571], 'DHL VN': ['Vùng 8', 3338373], 'DHL SIN': ['EU 1', 1924940],
+    });
+    const canary = await pricing.calculate({ country: 'ES', region: 'canary-islands', chargeableWeightKg: 3, items: item }, actor);
+    expect(Object.fromEntries(canary.shipping.map((x: any) => [x.carrier, x.zone]))).toMatchObject({ 'UPS VN': '18', 'DHL VN': 'Vùng 10', 'DHL SIN': 'Zone 7' });
+    for (const country of ['IT', 'NO', 'PT']) {
+      const result = await pricing.calculate({ country, chargeableWeightKg: 3, items: item }, actor);
+      expect(result.shipping.find((x: any) => x.carrier === 'UPS VN')?.zone).toBe(SHIPPING_ZONE_DEFINITIONS[country].mainZones['UPS VN']);
+    }
+    const catalog = await pricing.catalog();
+    expect(catalog.countries.find((x: any) => x.iso2 === 'ES').regions).toContainEqual({ key: 'canary-islands', label: 'Quần đảo Canary' });
+    expect(DEFAULT_SHIPPING.duplicateZoneCountries.map((x: any) => x.iso2)).toEqual(expect.arrayContaining(['ES', 'IT', 'NO', 'PT', 'CN']));
+    const repaired = normalizeDuplicateZoneCountries(DEFAULT_SHIPPING.rates);
+    expect(repaired.rates.some((x: any) => x.carrier === 'DHL SIN' && x.zone === 'Zone 7' && x.countries.includes('ES'))).toBe(false);
+    expect(repaired.rates.some((x: any) => x.carrier === 'DHL SIN' && x.zone === 'EU 1' && x.countries.includes('ES'))).toBe(true);
+    expect(repaired.rates.filter((x: any) => x.carrier === 'UPS VN' && x.countries.includes('CN')).map((x: any) => x.zone)).toEqual(expect.arrayContaining(['3', '10']));
+  });
+
+  it('rejects unknown countries with known aliases and chooses higher CN rates carrier by carrier', async () => {
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), model([]), model(DEFAULT_SETTINGS), model([]),
+      model([]), model([]), {} as any, {} as any, {} as any,
+    );
+    const request = { country: 'CN', chargeableWeightKg: 10, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const result = await pricing.calculate(request);
+    for (const carrier of ['UPS VN', 'FedEx VN', 'DHL VN']) {
+      const candidates = DEFAULT_SHIPPING.rates.filter((rate: any) => rate.carrier === carrier && rate.countries.includes('CN') && rate.weightKg === 10);
+      const selected = result.shipping.find((rate: any) => rate.carrier === carrier);
+      expect(selected?.vnd).toBe(Math.max(...candidates.map((rate: any) => rate.vnd)));
+    }
+    await expect(pricing.calculate({ ...request, country: 'ZZ' })).rejects.toThrow('Mã quốc gia không hợp lệ');
+    await expect(pricing.calculate({ ...request, country: 'UK' })).rejects.toThrow('GB');
+    const south = await pricing.calculate({ ...request, region: 'south' });
+    const other = await pricing.calculate({ ...request, region: 'other' });
+    expect(Object.fromEntries(south.shipping.map((x: any) => [x.carrier, x.zone]))).toMatchObject({ 'UPS VN': '10', 'FedEx VN': 'K', 'DHL VN': 'Vùng 2' });
+    expect(Object.fromEntries(other.shipping.map((x: any) => [x.carrier, x.zone]))).toMatchObject({ 'UPS VN': '3', 'FedEx VN': 'W', 'DHL VN': 'Vùng 5' });
+  });
+
+  it('rejects unknown voucher fields, deletes with audit history and declares calculate as HTTP 200', async () => {
+    const deleted = { data: { code: 'OLD', name: 'Old', type: 'fixed', amountCents: 10 } };
+    const vouchers: any = {
+      findOneAndDelete: () => ({ lean: () => ({ exec: async () => deleted }) }),
+    };
+    const history: any = { create: jest.fn(async () => undefined) };
+    const audit: any = { record: jest.fn(async () => undefined) };
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), vouchers, model(DEFAULT_SETTINGS), history,
+      model([]), model([]), {} as any, audit, {} as any,
+    );
+    const actor: Actor = { kind: 'user', id: 'admin-1', role: 'admin', scopes: [], label: 'Admin' };
+    await expect(pricing.replaceCollection('vouchers', [{ code: 'BAD', type: 'fixed', amountCents: 10, minimumCents: 1 }], actor)).rejects.toThrow('minimumCents');
+    expect(await pricing.deleteVoucher('OLD', actor)).toEqual({ deleted: true, code: 'OLD' });
+    expect(history.create).toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'pricing.vouchers.delete' }));
+    const missing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), { findOneAndDelete: () => ({ lean: () => ({ exec: async () => null }) }) } as any,
+      model(DEFAULT_SETTINGS), history, model([]), model([]), {} as any, audit, {} as any,
+    );
+    await expect(missing.deleteVoucher('MISSING', actor)).rejects.toThrow('Không tìm thấy voucher');
+    expect(Reflect.getMetadata('__httpCode__', QuotesController.prototype.calculate)).toBe(200);
   });
 
   it('keeps startup non-fatal when an existing pricing collection rejects its declared index', async () => {
@@ -128,6 +202,8 @@ describe('quote calculate API integration', () => {
       createIndexes: async () => { throw new Error('existing index differs'); },
       countDocuments: () => ({ exec: async () => 1 }),
       updateMany: () => ({ exec: async () => ({ modifiedCount: 0 }) }),
+      updateOne: () => ({ exec: async () => ({ modifiedCount: 0 }) }),
+      find: () => ({ lean: () => ({ exec: async () => [] }) }),
     }) as any;
     const pricing = new PricingService(
       existing('pricing_prices'), existing('pricing_surcharges'), existing('pricing_market_groups'),

@@ -28,6 +28,8 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_SHIPPING,
   DEFAULT_SURCHARGES,
+  normalizeDuplicateZoneCountries,
+  SHIPPING_ZONE_DEFINITIONS,
   normalizeShippingSeed,
 } from './pricing.seed';
 import { LeadsService } from '../leads/leads.service';
@@ -46,6 +48,15 @@ type ItemInput = {
   surchargeAmountsCents?: Record<string, number>;
 };
 const money = (cents: number) => Number((cents / 100).toFixed(2));
+function countryCodeError(code: string, candidates: Iterable<string>) {
+  const supported = new Set(candidates);
+  if (supported.has(code)) return null;
+  const aliases: Record<string, string> = { UK: 'GB', EL: 'GR' };
+  const alias = aliases[code];
+  const suggestion = alias && supported.has(alias) ? alias : undefined;
+  const suffix = suggestion ? `, có phải bạn muốn dùng ${suggestion} không?` : '';
+  return `Mã quốc gia không hợp lệ${suffix}`;
+}
 const roundHalfUp = (n: number, d: number) => {
   if (!Number.isSafeInteger(n) || !Number.isSafeInteger(d) || d <= 0)
     throw new BadRequestException('Giá trị tiền vượt giới hạn tính toán');
@@ -350,6 +361,8 @@ export class PricingService implements OnModuleInit {
       try { await this.seedIfEmpty(model, values); }
       catch (error) { console.error(`Pricing seed failed for ${model.collection.collectionName}`, error); }
     }
+    try { await this.normalizeStoredShippingZones(); }
+    catch (error) { console.error('Pricing shipping zone normalization failed', error); }
     try {
       const retired = await this.surcharges.updateMany(
         { 'data.key': 'luxury' },
@@ -361,6 +374,29 @@ export class PricingService implements OnModuleInit {
   private async seedIfEmpty(model: Model<any>, values: any[]) {
     if ((await model.countDocuments().exec()) === 0)
       await model.insertMany(values.map((data) => ({ data })));
+  }
+  private async normalizeStoredShippingZones() {
+    const before = await this.records(this.shipping);
+    const normalized = normalizeDuplicateZoneCountries(before);
+    const changed = normalized.rates.filter((row: any, index: number) =>
+      JSON.stringify(row.countries) !== JSON.stringify(before[index]?.countries),
+    );
+    if (changed.length) {
+      for (const row of changed) await this.shipping.updateOne(
+        { 'data.carrier': row.carrier, 'data.zone': row.zone, 'data.weightKg': row.weightKg },
+        { $set: { 'data.countries': row.countries } },
+      ).exec();
+      await this.history.create({ data: {
+        collection: 'shippingRates', key: 'startup-zone-normalization', actorId: 'system', actorLabel: 'System', at: new Date(),
+        oldValue: { changedRows: changed.length }, newValue: { changedRows: changed.length, duplicateZoneCountries: normalized.duplicateZoneCountries },
+      } });
+      await this.audit.record({ action: 'pricing.shippingRates.normalizeZones', actor: { kind: 'user', id: 'system', role: 'admin', scopes: [], label: 'System' }, targetType: 'shippingRates', targetId: 'startup-zone-normalization', metadata: { changedRows: changed.length, duplicateZoneCountries: normalized.duplicateZoneCountries } });
+    }
+    await this.settings.updateOne(
+      { 'data.key': 'shippingDuplicateZoneCountries' },
+      { $setOnInsert: { data: { key: 'shippingDuplicateZoneCountries', value: DEFAULT_SHIPPING.duplicateZoneCountries ?? normalized.duplicateZoneCountries } } },
+      { upsert: true },
+    ).exec();
   }
   private async records(model: Model<any>) {
     return (await model.find().lean().exec()).map((x: any) => x.data);
@@ -467,6 +503,10 @@ export class PricingService implements OnModuleInit {
       ...group,
       products: groupProducts(group.key),
     }));
+    const regionsByCountry = new Map<string, Array<{ key: string; label: string }>>();
+    for (const [iso2, definition] of Object.entries(SHIPPING_ZONE_DEFINITIONS)) {
+      regionsByCountry.set(iso2, definition.regions.map(({ key, label }) => ({ key, label })));
+    }
     return {
       groups: groupsCatalog,
       products: productRows,
@@ -478,7 +518,7 @@ export class PricingService implements OnModuleInit {
         const source = SHIPPING_SEED.services.flatMap((service: any) =>
           service.zone_countries.flatMap((zone: any) => zone.countries),
         ).find((item: any) => item.iso2 === iso2);
-        return { iso2, name: source?.name_in_source ?? iso2 };
+        return { iso2, name: SHIPPING_ZONE_DEFINITIONS[iso2]?.name ?? source?.name_in_source ?? iso2, regions: regionsByCountry.get(iso2) ?? [] };
       }),
       references: [
         {
@@ -575,13 +615,21 @@ export class PricingService implements OnModuleInit {
     const setting = Object.fromEntries(
       settings.map((s: any) => [s.key, s.value]),
     );
-    const country = body.country.toUpperCase();
+    const country = body.country.trim().toUpperCase();
     if (!/^[A-Z]{2}$/.test(country))
       throw new BadRequestException('Quốc gia cần dùng mã ISO-2');
-    if (body.region !== undefined && !['south', 'other'].includes(body.region))
-      throw new BadRequestException('Vùng Trung Quốc không hợp lệ');
-    if (body.region !== undefined && country !== 'CN')
-      throw new BadRequestException('Chỉ chọn vùng khi quốc gia là Trung Quốc');
+    const supportedCountries = new Set<string>([
+      ...groups.flatMap((row: any) => row.countries ?? []),
+      ...rates.flatMap((row: any) => row.countries ?? []),
+    ]);
+    const countryError = countryCodeError(country, supportedCountries);
+    if (countryError) throw new BadRequestException(countryError);
+    const zoneDefinition = SHIPPING_ZONE_DEFINITIONS[country];
+    const regionDefinition = body.region === undefined ? undefined : zoneDefinition?.regions.find((region) => region.key === body.region);
+    if (body.region !== undefined && !zoneDefinition?.regions.length)
+      throw new BadRequestException('Quốc gia này không có vùng nhận để chọn');
+    if (body.region !== undefined && !regionDefinition)
+      throw new BadRequestException(country === 'CN' ? 'Vùng Trung Quốc không hợp lệ' : `Vùng nhận không hợp lệ cho mã quốc gia ${country}`);
     const autoGroup = groupForCountry(country, groups);
     const group = body.priceGroup ?? autoGroup;
     if (!['A', 'B'].includes(group))
@@ -684,29 +732,32 @@ export class PricingService implements OnModuleInit {
               Math.ceil(weight) <= r.maxWeightKg
             : r.weightKg === weight),
       );
-    const chinaZones: Record<string, { south: string; other: string }> = {
-      'UPS VN': { south: '10', other: '3' },
-      'FedEx VN': { south: 'K', other: 'W' },
-      'DHL VN': { south: 'Vùng 2', other: 'Vùng 5' },
-      'DHL SIN': { south: 'Zone 11', other: 'Zone 11' },
-    };
     const regionSelections = new Map<string, { zone: string; region: string }>();
-    if (country === 'CN') {
-      for (const carrier of [...new Set(eligibleRates.map((r: any) => r.carrier))]) {
-        const mapping = chinaZones[carrier];
-        const candidates = eligibleRates.filter((r: any) => r.carrier === carrier);
-        const requestedZone = body.region && mapping ? mapping[body.region as 'south' | 'other'] : undefined;
+    if (zoneDefinition && (regionDefinition || zoneDefinition.ambiguous)) {
+      const allCountryRates = rates.filter((rate: any) => rate.countries?.includes(country));
+      const carriers = [...new Set((zoneDefinition.ambiguous ? allCountryRates : eligibleRates).map((rate: any) => rate.carrier))];
+      for (const carrier of carriers) {
+        const defaultCandidates = eligibleRates.filter((rate: any) => rate.carrier === carrier);
+        const candidates = zoneDefinition.ambiguous
+          ? allCountryRates.filter((rate: any) => rate.carrier === carrier)
+          : defaultCandidates;
+        const requestedZone = regionDefinition?.zones[carrier];
         const chosen = requestedZone
-          ? candidates.find((r: any) => r.zone === requestedZone)
-          : [...candidates].sort((a: any, b: any) =>
-              calculateShipping(b, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd -
-              calculateShipping(a, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd,
-            )[0];
-        if (chosen) regionSelections.set(carrier, { zone: chosen.zone, region: body.region ?? 'higher-priced' });
+          ? rates.find((rate: any) => rate.carrier === carrier && rate.zone === requestedZone && (rate.perKg ? Math.ceil(weight) >= rate.weightKg && Math.ceil(weight) <= rate.maxWeightKg : rate.weightKg === weight))
+          : zoneDefinition.ambiguous
+            ? [...candidates].sort((a: any, b: any) => calculateShipping(b, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd - calculateShipping(a, weight, Number(setting.exchangeRateVndUsd ?? 25000), Number(setting.safetyMarginPercent ?? 0)).vnd)[0]
+            : defaultCandidates[0];
+        if (chosen) regionSelections.set(carrier, { zone: chosen.zone, region: regionDefinition?.key ?? 'higher-priced' });
       }
     }
-    const carrierQuotes = eligibleRates
-      .filter((r: any) => country !== 'CN' || regionSelections.get(r.carrier)?.zone === r.zone)
+    const selectedRegionRates = [...regionSelections.entries()].flatMap(([carrier, selection]) => {
+      const row = rates.find((rate: any) => rate.carrier === carrier && rate.zone === selection.zone && (rate.perKg ? Math.ceil(weight) >= rate.weightKg && Math.ceil(weight) <= rate.maxWeightKg : rate.weightKg === weight));
+      return row ? [row] : [];
+    });
+    const carrierQuoteRates = regionSelections.size
+      ? [...eligibleRates.filter((rate: any) => !regionSelections.has(rate.carrier)), ...selectedRegionRates]
+      : eligibleRates;
+    const carrierQuotes = carrierQuoteRates
       .map((r: any) => {
         const converted = calculateShipping(
           r,
@@ -735,7 +786,10 @@ export class PricingService implements OnModuleInit {
         return {
           carrier: r.carrier,
           zone: r.zone,
-          ...(country === 'CN' ? { chinaRegion: regionSelections.get(r.carrier)?.region ?? body.region ?? 'higher-priced' } : {}),
+          ...(regionSelections.has(r.carrier) ? {
+            region: regionSelections.get(r.carrier)?.region,
+            ...(country === 'CN' ? { chinaRegion: regionSelections.get(r.carrier)?.region } : {}),
+          } : {}),
           weightKg: weight,
           fuelIncluded: r.fuelIncluded ?? null,
           warning: warningText,
@@ -756,7 +810,7 @@ export class PricingService implements OnModuleInit {
         'Hãng vận chuyển này không có giá cho kiện hàng',
       );
     warnings.push(...lines.map((x: any) => x.warning).filter(Boolean));
-    if (country === 'CN' && body.region === undefined)
+    if (zoneDefinition?.ambiguous && body.region === undefined)
       warnings.push('Chưa chọn vùng Trung Quốc: dùng giá vùng cao hơn cho từng hãng');
     warnings.push('Cước ước tính, chưa gồm thuế/phí nhập khẩu nước đến');
     if (shippingQuotes.some((item: any) => item.warning))
@@ -767,6 +821,7 @@ export class PricingService implements OnModuleInit {
       warnings.push(`Đã đổi nhóm giá sang ${group}: ${overrideReason}`);
     return {
       country,
+      region: body.region ?? null,
       chinaRegion: country === 'CN' ? (body.region ?? null) : null,
       priceGroup: group,
       priceGroupOverride: isPriceGroupOverride
@@ -1020,20 +1075,21 @@ export class PricingService implements OnModuleInit {
     return { rows: rows.map((row: any) => ({ ...(row.data ?? {}), _id: row._id, createdAt: row.createdAt })), page, limit, total, pages: Math.ceil(total / limit) };
   }
   async shippingAnomalies() {
-    return this.shipping
+    const [cellRows, warningRow] = await Promise.all([this.shipping
       .find({ 'data.isDecreasingCell': true })
       .sort({ 'data.carrier': 1, 'data.zone': 1, 'data.weightKg': 1 })
       .lean()
-      .exec()
-      .then((rows: any[]) =>
-        rows.map((row) => ({
+      .exec(), this.settings.findOne({ 'data.key': 'shippingDuplicateZoneCountries' }).lean().exec()]);
+    return {
+      decreasingCells: cellRows.map((row: any) => ({
           carrier: row.data.carrier,
           zone: row.data.zone,
           weightKg: row.data.weightKg,
           sourceVnd: row.data.sourceVnd,
           usedVnd: row.data.vnd,
-        })),
-      );
+      })),
+      duplicateZoneCountries: warningRow?.data?.value ?? [],
+    };
   }
   private model(name: string): Model<any> {
     const models: Record<string, Model<any>> = {
@@ -1051,9 +1107,10 @@ export class PricingService implements OnModuleInit {
     const model = this.model(name);
     const rows = Array.isArray(input) ? input : input?.rows;
     if (name === 'shippingRates') {
-      let imported: { rates: any[]; decreasingCells: any[] };
+      let imported: { rates: any[]; decreasingCells: any[]; duplicateZoneCountries: any[] };
       if (Array.isArray(input) || Array.isArray(input?.rows)) {
-        const rates = rows.map((row: any) => ({ ...row }));
+        const deduped = normalizeDuplicateZoneCountries(rows.map((row: any) => ({ ...row })));
+        const rates = deduped.rates;
         const decreasingCells: any[] = [];
         const groups = new Map<string, any[]>();
         for (const row of rates.filter((item: any) => !item.perKg)) {
@@ -1072,11 +1129,12 @@ export class PricingService implements OnModuleInit {
             row.isDecreasingCell = sourceVnd < floor;
           }
         }
-        imported = { rates, decreasingCells };
+        imported = { rates, decreasingCells, duplicateZoneCountries: deduped.duplicateZoneCountries };
       } else {
         const normalized = normalizeShippingSeed(input);
         imported = {
           rates: normalized.rates,
+          duplicateZoneCountries: normalized.duplicateZoneCountries,
           decreasingCells: normalized.decreasingCells.map((row: any) => ({
             carrier: row.service,
             zone: row.zone,
@@ -1095,6 +1153,16 @@ export class PricingService implements OnModuleInit {
           !Number.isSafeInteger(Number(row.vnd)) || Number(row.vnd) < 0 ||
           !Array.isArray(row.countries))
           throw new BadRequestException('Mỗi dòng cước cần hãng, zone, cân, giá VND và danh sách nước hợp lệ');
+        const knownCountries = new Set<string>([
+          ...DEFAULT_MARKET_GROUPS.flatMap((group: any) => group.countries ?? []),
+          ...DEFAULT_SHIPPING.rates.flatMap((rate: any) => rate.countries ?? []),
+        ]);
+        for (const country of row.countries) {
+          if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country))
+            throw new BadRequestException('Danh sách nước cước cần mã ISO-2');
+          const error = countryCodeError(country, knownCountries);
+          if (error) throw new BadRequestException(error);
+        }
         const key = `${row.carrier}|${row.zone}|${row.weightKg}`;
         if (keys.has(key)) throw new BadRequestException('Có dòng cước bị trùng hãng, zone và cân');
         keys.add(key);
@@ -1143,11 +1211,18 @@ export class PricingService implements OnModuleInit {
         metadata: {
           rows: normalizedRates.length,
           decreasingCells: imported.decreasingCells,
+          duplicateZoneCountries: imported.duplicateZoneCountries,
         },
       });
+      await this.settings.updateOne(
+        { 'data.key': 'shippingDuplicateZoneCountries' },
+        { $set: { data: { key: 'shippingDuplicateZoneCountries', value: imported.duplicateZoneCountries } } },
+        { upsert: true },
+      ).exec();
       return {
         rows: normalizedRates.length,
         decreasingCells: imported.decreasingCells,
+        duplicateZoneCountries: imported.duplicateZoneCountries,
       };
     }
     if (!Array.isArray(rows))
@@ -1191,6 +1266,16 @@ export class PricingService implements OnModuleInit {
           ))
       )
         throw new BadRequestException('Nhóm thị trường cần danh sách mã ISO-2');
+      if (name === 'marketGroups') {
+        const knownCountries = new Set<string>([
+          ...DEFAULT_MARKET_GROUPS.flatMap((group: any) => group.countries ?? []),
+          ...DEFAULT_SHIPPING.rates.flatMap((rate: any) => rate.countries ?? []),
+        ]);
+        for (const country of data.countries) {
+          const error = countryCodeError(country, knownCountries);
+          if (error) throw new BadRequestException(error);
+        }
+      }
       if (
         name === 'settings' &&
         data.key !== 'uploadedReferences' &&
@@ -1233,6 +1318,13 @@ export class PricingService implements OnModuleInit {
         throw new BadRequestException('Thông số cần lớn hơn 0');
       if (
         name === 'vouchers' &&
+        Object.keys(data).some((field) => !['code', 'name', 'type', 'valueBasisPoints', 'amountCents', 'scope', 'countries', 'groups', 'minOrderCents', 'startsAt', 'endsAt', 'active'].includes(field))
+      ) {
+        const unknown = Object.keys(data).filter((field) => !['code', 'name', 'type', 'valueBasisPoints', 'amountCents', 'scope', 'countries', 'groups', 'minOrderCents', 'startsAt', 'endsAt', 'active'].includes(field));
+        throw new BadRequestException(`Trường voucher không hợp lệ: ${unknown.join(', ')}`);
+      }
+      if (
+        name === 'vouchers' &&
         (!data.code ||
           !['percent', 'fixed'].includes(data.type) ||
           (data.type === 'percent' &&
@@ -1242,6 +1334,18 @@ export class PricingService implements OnModuleInit {
             (!Number.isSafeInteger(data.amountCents) || data.amountCents < 0)))
       )
         throw new BadRequestException('Thông tin voucher không hợp lệ');
+      if (name === 'vouchers' && data.countries != null) {
+        if (!Array.isArray(data.countries)) throw new BadRequestException('Danh sách quốc gia voucher không hợp lệ');
+        const knownCountries = new Set<string>([
+          ...DEFAULT_MARKET_GROUPS.flatMap((group: any) => group.countries ?? []),
+          ...DEFAULT_SHIPPING.rates.flatMap((rate: any) => rate.countries ?? []),
+        ]);
+        for (const country of data.countries) {
+          if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) throw new BadRequestException('Danh sách quốc gia voucher cần mã ISO-2');
+          const error = countryCodeError(country, knownCountries);
+          if (error) throw new BadRequestException(error);
+        }
+      }
       if (name === 'settings' && data.key === 'exchangeRateVndUsd')
         data.updatedAt = new Date();
       const selector: any =
@@ -1298,5 +1402,15 @@ export class PricingService implements OnModuleInit {
       });
     }
     return this.readCollection(name);
+  }
+
+  async deleteVoucher(code: string, actor: Actor) {
+    const normalizedCode = String(code ?? '').trim();
+    const prior = await this.vouchers.findOneAndDelete({ 'data.code': normalizedCode }).lean().exec();
+    if (!prior) throw new NotFoundException('Không tìm thấy voucher');
+    const oldValue = (prior as any).data;
+    await this.history.create({ data: { collection: 'vouchers', key: JSON.stringify({ code: normalizedCode }), actorId: actor.id, actorLabel: actor.label, at: new Date(), oldValue, newValue: null } });
+    await this.audit.record({ action: 'pricing.vouchers.delete', actor, targetType: 'vouchers', targetId: normalizedCode, metadata: { oldValue } });
+    return { deleted: true, code: normalizedCode };
   }
 }
