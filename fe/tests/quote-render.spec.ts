@@ -4,8 +4,9 @@ import path from 'node:path';
 
 const envFile = process.env.QUOTE_E2E_ENV_FILE;
 const credentials = envFile && fs.existsSync(envFile) ? readCredentials(envFile) : null;
+const accountName = path.basename(envFile || '').includes('pda') ? 'admin' : 'sales';
 const baseURL = process.env.QUOTE_E2E_BASE_URL || 'http://localhost:3011';
-const screenshots = path.resolve(process.cwd(), 'test-results/quote-render-v10');
+const screenshots = path.resolve(process.cwd(), 'test-results/quote-render-v11');
 
 function readCredentials(file: string) {
   const values: Record<string, string> = {};
@@ -55,7 +56,7 @@ test('quote routes render without client errors on desktop and mobile', async ({
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     for (const route of ['/bao-gia', '/bao-gia/da-luu']) {
       await openQuote(page, route, viewport);
-      await page.screenshot({ path: path.join(screenshots, `${viewport.width}-${route === '/bao-gia' ? 'quote' : 'saved'}.png`), fullPage: true });
+      await page.screenshot({ path: path.join(screenshots, `${accountName}-${viewport.width}-${route === '/bao-gia' ? 'quote' : 'saved'}.png`), fullPage: true });
       expect(errors, `${route} at ${viewport.width}px`).toEqual([]);
     }
   }
@@ -99,9 +100,9 @@ test('live quote prices, product payloads, and market option round trips stay co
     if (response.ok()) void response.json().then((body) => calculations.push({ payload: response.request().postDataJSON(), response: body }));
   });
   await login(page);
-  const account = path.basename(envFile || 'unknown').includes('pda') ? 'Admin' : 'Sales';
+  const account = accountName === 'admin' ? 'Admin' : 'Sales';
   const report = path.join(screenshots, 'RESULT.md');
-  const observed: Array<{ scenario: string; market: string; price: string; breakdown: string; summary: string; notices: string }> = [];
+  const observed: Array<{ scenario: string; market: string; price: string; header: string; breakdown: string; summary: string; notices: string }> = [];
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${baseURL}/bao-gia`);
   const country = page.getByRole('combobox', { name: /Quốc gia nhận/ });
@@ -112,10 +113,11 @@ test('live quote prices, product payloads, and market option round trips stay co
   const lastCalculation = (predicate: (entry: {payload:any;response:any}) => boolean) => [...calculations].reverse().find(predicate);
   const captureScenario = async (scenario: string, market: string) => {
     const breakdown = (await line.locator('.quote-calculation').innerText()).replace(/\s+/g, ' ').trim();
+    const header = (await line.locator('.quote-item-head strong').innerText()).replace(/\s+/g, ' ').trim();
     const summary = (await page.locator('.summary-lines > div').first().innerText()).replace(/\s+/g, ' ').trim();
     const price = (await line.locator('.quote-calculation b').last().innerText()).trim();
     const notices = (await line.locator('.quote-warning').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim()).join('; ') || 'None';
-    observed.push({ scenario, market, price, breakdown, summary, notices });
+    observed.push({ scenario, market, price, header, breakdown, summary, notices });
     await page.screenshot({ path: path.join(screenshots, `${account.toLowerCase()}-${scenario}.png`), fullPage: true });
   };
   const chooseCountry = async (query: string, label: RegExp) => {
@@ -142,6 +144,24 @@ test('live quote prices, product payloads, and market option round trips stay co
     && x.payload.items?.[0]?.options?.includes('bulk-tape')
     && x.payload.items?.[0]?.options?.includes('bulk-curly'));
   expect(bulkTapeCurly?.payload.items?.[0]?.options).toEqual(expect.arrayContaining(['bulk-tape', 'bulk-curly']));
+
+  for (const target of [
+    { value: '2|closure_4x4', product: 'Closure 4x4', scenario: 'bulk-to-closure-4x4' },
+    { value: '2|frontal_13x4', product: 'Frontal 13x4', scenario: 'bulk-to-frontal-13x4' },
+  ]) {
+    await product.selectOption(target.value);
+    await expect.poll(() => calculations.at(-1)?.payload.items?.[0]?.product).toBe(target.value.split('|')[1]);
+    await waitPrice('=');
+    await expect(line.locator('.quote-item-head strong')).toHaveText(`1 · ${target.product}`);
+    await expect.poll(() => line.locator('.quote-item-head strong').innerText()).not.toMatch(/(^ ·)|( · $)|( ·  · )/);
+    await expect(line.locator('.quote-warning').filter({ hasText: 'Đã đặt lại' })).toHaveCount(0);
+    await expect(line.locator('.quote-calculation')).toBeVisible();
+    await captureScenario(target.scenario, 'US · A');
+  }
+  await product.selectOption('1|bulk');
+  await expect.poll(() => calculations.at(-1)?.payload.items?.[0]?.product).toBe('bulk');
+  await expect(line.getByLabel('Hạng').first()).toHaveValue('Double Drawn');
+  await expect(line.locator('.quote-warning').filter({ hasText: 'Đã đặt lại' })).toHaveCount(0);
 
   const bulkColor = line.getByLabel('Màu sắc');
   const usBulkColorKeys = await bulkColor.locator('option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter((value) => value.startsWith('bulk-color-')));
@@ -180,6 +200,24 @@ test('live quote prices, product payloads, and market option round trips stay co
   expect(usWeft).toBeTruthy();
   expect(usWeft?.payload.items?.[0]).toMatchObject({ table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg' });
   await captureScenario('us-weft-648', 'US · A');
+
+  for (const target of [
+    { value: '2|closure_4x4', product: 'Closure 4x4', scenario: 'weft-to-closure-4x4' },
+    { value: '2|frontal_13x4', product: 'Frontal 13x4', scenario: 'weft-to-frontal-13x4' },
+  ]) {
+    await product.selectOption(target.value);
+    await expect.poll(() => calculations.at(-1)?.payload.items?.[0]?.product).toBe(target.value.split('|')[1]);
+    await waitPrice('=');
+    await expect(line.locator('.quote-item-head strong')).toHaveText(`1 · ${target.product}`);
+    await expect(line.locator('.quote-warning').filter({ hasText: 'Đã đặt lại' })).toHaveCount(0);
+    await expect(line.locator('.quote-calculation')).toBeVisible();
+    await captureScenario(target.scenario, 'US · A');
+  }
+  await product.selectOption('3|weft');
+  await expect.poll(() => calculations.at(-1)?.payload.items?.[0]?.product).toBe('weft');
+  await expect(line.getByLabel('Hạng').first()).toHaveValue('Double Drawn');
+  await expect(line.locator('.quote-warning').filter({ hasText: 'Đã đặt lại' })).toHaveCount(0);
+  await waitPrice('=');
 
   const color = line.getByLabel('Màu sắc');
   const usLightOption = color.locator('option[value="bulk-color-light"]');
@@ -255,6 +293,7 @@ test('live quote prices, product payloads, and market option round trips stay co
     && x.response.lines?.[0]?.quantity === 0.3 && x.response.lines?.[0]?.unit === 'kg'
     && x.payload.items?.[0]?.options?.includes('bulk-color-light'));
   expect(productSwitch).toBeTruthy();
+  expect(productSwitch?.response.lines?.[0]?.lineTotal).toBe(203.4);
   await captureScenario('weft-to-bulk-keeps-300g-20-dd-color', 'US · A');
   expect(badCalculations).toEqual([]);
   await expect(page.locator('.quote-summary .quote-error')).toHaveCount(0);
@@ -262,18 +301,12 @@ test('live quote prices, product payloads, and market option round trips stay co
 
   fs.mkdirSync(screenshots, { recursive: true });
   const money = (value: number | undefined) => `$${(value || 0).toFixed(2)}`;
-  const prices = [
-    bulkDefault?.response.lines?.[0]?.lineTotal,
-    bulkTapeCurly?.response.lines?.[0]?.lineTotal,
-    usWeft?.response.lines?.[0]?.lineTotal,
-    ngInitial?.response.lines?.[0]?.lineTotal,
-  ];
   fs.appendFileSync(report, [
     `\n## ${account}`,
     '',
-    '| Scenario | Market | Exact price | Breakdown text | Summary text | Notices |',
-    '|---|---|---:|---|---|---|',
-    ...observed.map((row) => `| ${row.scenario} | ${row.market} | ${row.price} | ${row.breakdown} | ${row.summary} | ${row.notices} |`),
+    '| Scenario | Market | Exact price | Header text | Breakdown text | Summary text | Notices |',
+    '|---|---|---:|---|---|---|---|',
+    ...observed.map((row) => `| ${row.scenario} | ${row.market} | ${row.price} | ${row.header} | ${row.breakdown} | ${row.summary} | ${row.notices} |`),
     ...roundTripUs.map((price, index) => `| Weft Double Drawn 20" 300 g #613 · round trip ${index + 1} | US | ${money(price)} |`),
     '',
     `Round-trip Nigerian result after four US↔Nigeria cycles: $${(ngFinal?.response.lines?.[0]?.lineTotal || 0).toFixed(2)} with option \`${ngFinal?.payload.items?.[0]?.options?.join(', ') || ''}\`.`,

@@ -160,10 +160,10 @@ export function resolveQuoteProductChange(item, products, table, productName, pr
     }
   }
   const reset = [];
-  if (Number(item.lengthInch) !== Number(lengthInch)) reset.push('chiều dài');
-  if (item.grade && grade !== item.grade) reset.push('hạng');
-  if (mappedOptions.some(({ source, target }) => source && !target && /color|màu/i.test(`${source.selectOneGroup || ''} ${source.key}`))) reset.push('màu');
-  if (mappedOptions.some(({ source, target }) => source && !target && !/color|màu/i.test(`${source.selectOneGroup || ''} ${source.key}`))) reset.push('phụ phí');
+  if ((product.lengths || []).length && Number(item.lengthInch) !== Number(lengthInch)) reset.push('chiều dài');
+  if (grades.length && item.grade && grade !== item.grade) reset.push('hạng');
+  const hasColorDimension = targetOptions.some((option) => /color|màu/i.test(`${option.selectOneGroup || ''} ${option.key}`));
+  if (hasColorDimension && mappedOptions.some(({ source, target }) => source && !target && /color|màu/i.test(`${source.selectOneGroup || ''} ${source.key}`))) reset.push('màu');
   const productChangeNotice = reset.length
     ? `Đã đặt lại ${reset.join('/')} vì sản phẩm mới không có giá trị tương đương`
     : '';
@@ -213,6 +213,9 @@ export function quoteLineLabel(line, catalog = [], priceGroup) {
   const pricedQuantity = quoteLineQuantity({ ...item, quantity: item.quantity ?? line.quantity, unit: item.unit || line.unit }, priceGroup || line.priceGroup || 'B');
   const quantity = `${pricedQuantity.quantity} ${pricedQuantity.unit}`.trim();
   return `${name}${grade}${inch}${options.length ? ` – ${options.join(' – ')}` : ''} · ${quantity}`;
+}
+export function quoteItemHeaderLabel(index, productName, gradeLabel) {
+  return [index, productName, gradeLabel].filter((part) => part != null && String(part).trim() !== '').join(' · ');
 }
 function unitLabel(unit) { return ({ pcs: 'cái', piece: 'cái', pieces: 'cái' })[unit] || unit; }
 function localProductName(value) {

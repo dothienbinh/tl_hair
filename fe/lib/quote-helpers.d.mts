@@ -16,6 +16,7 @@ export function quoteTabHref(tab: 'calculate' | 'saved', search?: string): strin
 export function formatZoneLabel(carrier: string, zone: string | number | null | undefined): string;
 export function isValidQuoteDraft(draft: any): boolean;
 export function quoteLineLabel(line: any, catalog?: any[], priceGroup?: string): string;
+export function quoteItemHeaderLabel(index: number, productName: string, gradeLabel?: string): string;
 export function canQuote(role?: string): boolean;
 export function canReadQuotes(role?: string): boolean;
 export function canManagePricing(role?: string): boolean;
