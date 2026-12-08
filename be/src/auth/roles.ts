@@ -19,6 +19,7 @@ export const SCOPES = [
   'imports:create',
   'imports:read',
   'quotes:write',
+  'pricing:write',
   'orders:write',
   'leads:do_not_contact',
   'reports:read',

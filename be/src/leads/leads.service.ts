@@ -1026,6 +1026,7 @@ export class LeadsService implements OnModuleInit {
       lines,
       total: commercialTotal(lines),
       note: input.note?.trim() || undefined,
+      shipping: input.shipping,
       actorType: actor.kind,
       actorId: actor.id,
       actorLabel: this.actorLabel(actor),

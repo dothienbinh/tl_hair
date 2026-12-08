@@ -14,6 +14,7 @@ import { ReelsModule } from './reels/reels.module';
 import { ReportsModule } from './reports/reports.module';
 import { TrendModule } from './trend/trend.module';
 import { SystemRecordModule } from './system-record/system-record.module';
+import { PricingModule } from './pricing/pricing.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { SystemRecordModule } from './system-record/system-record.module';
     MusicModule,
     TrendModule,
     SystemRecordModule,
+    PricingModule,
     ReelsModule,
   ],
 })

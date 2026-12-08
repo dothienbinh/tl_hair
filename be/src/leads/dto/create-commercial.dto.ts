@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsNumber, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsNumber, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
 
 export class CommercialLineDto {
   @IsString({ message: 'Tên sản phẩm phải là văn bản' })
@@ -28,4 +28,8 @@ export class CreateCommercialDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @IsOptional()
+  @IsObject()
+  shipping?: { carrier?: string; amountVnd?: number; amountUsd?: number };
 }
