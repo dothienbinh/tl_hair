@@ -19,6 +19,16 @@ test("formats report calendar dates without timezone shifting", () => {
   assert.equal(presentationExports.formatDateOnly("2026-11-07"), "07/11/2026");
 });
 
+test("renders customer notes after all detail sections", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  const gridEnd = source.indexOf("        </div>\n        <section className=\"screen-card lead-note-card\">");
+  const note = source.indexOf("<section className=\"screen-card lead-note-card\">");
+  assert.notEqual(gridEnd, -1);
+  assert.equal(note, gridEnd + "        </div>\n        ".length);
+  assert.ok(source.lastIndexOf("<h2>Thay đổi trạng thái</h2>") < note);
+  assert.ok(source.lastIndexOf("<h2>Khách trùng</h2>") < note);
+});
+
 test("maps duplicate modes from legacy and canonical URL params", () => {
   const source = fs.readFileSync(path.join(__dirname, "../lib/duplicate-mode.ts"), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;

@@ -971,16 +971,6 @@ export function SystemLeadDetail() {
             <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId || firstContactLocked} title={!canSendOutbound ? outboundDisabledReason : firstContactLocked ? kpiCounterText(limits?.used ?? 0, limits?.limit ?? 20) : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void markDirectMessage()}>Đánh dấu đã DM</button>
           </div>
         </section>
-        <section className="screen-card lead-note-card">
-          <form onSubmit={(event) => void saveLeadNote(event)}>
-            <label htmlFor="lead-note"><h2>Ghi chú</h2></label>
-            <textarea id="lead-note" value={noteDraft} maxLength={5000} rows={5} disabled={readonly || noteSaving} onChange={(event) => { setNoteDraft(event.target.value); setNoteSaveState(""); }} />
-            <div className="lead-note-actions">
-              <span className="muted" aria-live="polite">{noteDraft.length}/5000 ký tự{noteSaveState === "saved" ? " · Đã lưu" : ""}{noteSaveState === "error" ? " · Không lưu được ghi chú. Vui lòng thử lại." : ""}</span>
-              {!readonly && <button className="primary-button" type="submit" disabled={noteSaving || noteDraft.trim() === (lead.note ?? "")}>{noteSaving ? "Đang lưu…" : "Lưu"}</button>}
-            </div>
-          </form>
-        </section>
         <div className="screen-grid cols-2">
           <section className="screen-card">
             <div className="contact-section-heading">
@@ -1200,6 +1190,16 @@ export function SystemLeadDetail() {
             </section>
           ) : null}
         </div>
+        <section className="screen-card lead-note-card">
+          <form onSubmit={(event) => void saveLeadNote(event)}>
+            <label htmlFor="lead-note"><h2>Ghi chú</h2></label>
+            <textarea id="lead-note" value={noteDraft} maxLength={5000} rows={5} disabled={readonly || noteSaving} onChange={(event) => { setNoteDraft(event.target.value); setNoteSaveState(""); }} />
+            <div className="lead-note-actions">
+              <span className="muted" aria-live="polite">{noteDraft.length}/5000 ký tự{noteSaveState === "saved" ? " · Đã lưu" : ""}{noteSaveState === "error" ? " · Không lưu được ghi chú. Vui lòng thử lại." : ""}</span>
+              {!readonly && <button className="primary-button" type="submit" disabled={noteSaving || noteDraft.trim() === (lead.note ?? "")}>{noteSaving ? "Đang lưu…" : "Lưu"}</button>}
+            </div>
+          </form>
+        </section>
       </div>
       {lostDialogOpen && <LostReasonDialog noOutbound={!messages.some((message) => ['outbound', 'sent'].includes(message.direction))} onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
     </AppShell>

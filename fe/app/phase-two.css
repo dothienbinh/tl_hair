@@ -148,7 +148,7 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .history-row-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .reply-state-pill{display:inline-flex;align-items:center;min-height:22px;padding:2px 9px;border-radius:999px;background:#EEF0F4;color:#5B6475;font-size:12px;font-weight:600;line-height:1.2}
 .lead-last-updated{margin:8px 0 0;color:#5B6475;font-size:13px}
-.lead-note-card{min-width:0;margin-bottom:24px}
+.lead-note-card{min-width:0;margin-top:24px}
 .lead-note-card form{display:grid;gap:10px}
 .lead-note-card h2{margin:0;font-size:16px}
 .lead-note-card textarea{display:block;width:100%;min-width:0;resize:vertical;padding:11px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font:14px/1.55 Arial,sans-serif}
