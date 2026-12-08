@@ -956,6 +956,7 @@ export function SystemLeadDetail() {
                 </span>
               )}
               <Score lead={lead} />
+              {canSell && <Link className="outline-button" href={`/bao-gia?lead=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link>}
             </div>
             {lead.lastUpdatedBy && <p className="lead-last-updated">Cập nhật lần cuối bởi {lead.lastUpdatedBy.actorLabel || conversationActorLabel(lead.lastUpdatedBy.actorType)} · {dateText(lead.lastUpdatedBy.at)}</p>}
           </div>
@@ -2294,7 +2295,7 @@ function ApiKeyForm({
   const [name, setName] = useState("");
   const [role, setRole] = useState("lead_finder");
   const [scopes, setScopes] = useState<string[]>(["crawl:write", "leads:read", "leads:enrich", "notes:read"]);
-  const available = role === "sales_lead" ? ["outreach:write", "notes:read", "media:write", "leads:enrich"] : role === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"];
+  const available = role === "sales_lead" ? ["outreach:write", "notes:read", "media:write", "leads:enrich", "quotes:write", "orders:write"] : role === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read", "quotes:write", "pricing:write"];
   return (
     <form
       className="key-form"
@@ -2311,7 +2312,7 @@ function ApiKeyForm({
         onChange={(e) => setName(e.target.value)}
         required
       />
-      <select value={role} onChange={(event) => { const nextRole = event.target.value; setRole(nextRole); setScopes(nextRole === "sales_lead" ? ["outreach:write", "notes:read", "media:write"] : nextRole === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"]); }} aria-label="Vai trò API key"><option value="lead_finder">Bot tìm khách</option><option value="sales_lead">Bot kinh doanh</option><option value="reporter">Bot thống kê</option></select>
+      <select value={role} onChange={(event) => { const nextRole = event.target.value; setRole(nextRole); setScopes(nextRole === "sales_lead" ? ["quotes:write", "orders:write"] : nextRole === "reporter" ? ["stats:read"] : nextRole === "admin" ? ["quotes:write", "pricing:write", "orders:write"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"]); }} aria-label="Vai trò API key"><option value="lead_finder">Bot tìm khách</option><option value="sales_lead">Bot kinh doanh</option><option value="admin">Bot quản trị</option><option value="reporter">Bot thống kê</option></select>
       <div className="scope-list">
         {available.map((scope) => (
           <label key={scope}>

@@ -32,6 +32,8 @@ import {
 } from './pricing.seed';
 import { LeadsService } from '../leads/leads.service';
 import { SHIPPING_SEED } from './verified-seed';
+import { resolve } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
 
 type ItemInput = {
   table: number;
@@ -257,6 +259,8 @@ export function computeGoodsLine(
     quantity: input.quantity,
     unit: input.unit,
     quantityBase: quantity,
+    basePrice: money(baseCents),
+    basePriceCents: baseCents,
     unitPrice: money(unitCents),
     unitPriceCents: unitCents,
     surcharges: applied.map((s) => ({ ...s, amount: money(s.amountCents) })),
@@ -313,11 +317,12 @@ export class PricingService implements OnModuleInit {
   }
 
   async catalog() {
-    const [prices, surcharges, groups, settings] = await Promise.all([
+    const [prices, surcharges, groups, settings, rates] = await Promise.all([
       this.records(this.prices),
       this.records(this.surcharges),
       this.records(this.groups),
       this.records(this.settings),
+      this.records(this.shipping),
     ]);
     const setting = Object.fromEntries(
       settings.map((row: any) => [row.key, row.value]),
@@ -423,6 +428,16 @@ export class PricingService implements OnModuleInit {
       groups: groupsCatalog,
       products: productRows,
       options: optionRows,
+      countries: [...new Set<string>([
+        ...groups.flatMap((row: any) => row.countries ?? []),
+        ...rates.flatMap((row: any) => row.countries ?? []),
+      ])].sort().map((iso2) => {
+        const source = SHIPPING_SEED.services.flatMap((service: any) =>
+          service.zone_countries.flatMap((zone: any) => zone.countries),
+        ).find((item: any) => item.iso2 === iso2);
+        return { iso2, name: source?.name_in_source ?? iso2 };
+      }),
+      allowSalesChangePriceGroup: setting.allowSalesChangePriceGroup !== false,
       references: [
         {
           title: 'Bảng giá Bulk USD/kg',
@@ -440,10 +455,43 @@ export class PricingService implements OnModuleInit {
     };
   }
   async reference() {
-    return (await this.catalog()).references;
+    const bundled = (await this.catalog()).references;
+    const row: any = await this.settings.findOne({ 'data.key': 'uploadedReferences' }).lean().exec();
+    const uploaded: any[] = row?.data?.value ?? [];
+    const byTitle = new Map(uploaded.map((image) => [image.title, image]));
+    const merged = bundled.map((image) => byTitle.get(image.title) ?? image);
+    for (const image of uploaded) if (!bundled.some((entry) => entry.title === image.title)) merged.push(image);
+    return merged;
+  }
+  async saveReference(image: { filename: string; mimeType: string; size: number; title: string }, actor: Actor) {
+    const uploadedPath = resolve(process.cwd(), process.env.UPLOAD_DIR ?? 'uploads', 'pricing-reference', image.filename);
+    const signature = await readFile(uploadedPath).then((data) => data.subarray(0, 12)).catch(() => null);
+    const validImage = signature && (
+      image.mimeType === 'image/jpeg' && signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff ||
+      image.mimeType === 'image/png' && signature.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+      image.mimeType === 'image/webp' && signature.toString('ascii', 0, 4) === 'RIFF' && signature.toString('ascii', 8, 12) === 'WEBP'
+    );
+    if (!validImage) throw new BadRequestException('Tệp tải lên không phải ảnh hợp lệ.');
+    const current: any = await this.settings.findOne({ 'data.key': 'uploadedReferences' }).lean().exec();
+    const rows: any[] = current?.data?.value ?? [];
+    const entry = { title: image.title, url: `/api/pricing/reference-files/${image.filename}`, filename: image.filename, mimeType: image.mimeType, size: image.size, updatedAt: new Date().toISOString() };
+    const index = rows.findIndex((row) => row.title === image.title);
+    if (index >= 0) rows[index] = entry; else rows.push(entry);
+    await this.settings.updateOne({ 'data.key': 'uploadedReferences' }, { $set: { data: { key: 'uploadedReferences', value: rows } } }, { upsert: true }).exec();
+    await this.audit.record({ action: 'pricing.reference.update', actor, targetType: 'pricing-reference', targetId: image.title, metadata: { filename: image.filename, size: image.size } });
+    return entry;
+  }
+  async referenceFilePath(filename: string) {
+    if (!/^[a-f0-9-]+\.(?:jpg|jpeg|png|webp)$/i.test(filename)) throw new NotFoundException('Không tìm thấy ảnh tham khảo');
+    const record: any = await this.settings.findOne({ 'data.key': 'uploadedReferences' }).lean().exec();
+    if (!(record?.data?.value ?? []).some((image: any) => image.filename === filename)) throw new NotFoundException('Không tìm thấy ảnh tham khảo');
+    const filePath = resolve(process.cwd(), process.env.UPLOAD_DIR ?? 'uploads', 'pricing-reference', filename);
+    const exists = await stat(filePath).catch(() => null);
+    if (!exists?.isFile()) throw new NotFoundException('Không tìm thấy ảnh tham khảo');
+    return filePath;
   }
 
-  async calculate(body: any) {
+  async calculate(body: any, actor?: Actor) {
     if (
       !body ||
       typeof body.country !== 'string' ||
@@ -492,19 +540,31 @@ export class PricingService implements OnModuleInit {
       throw new BadRequestException('Nhóm giá không hợp lệ');
     if (body.priceGroup && !body.reason && body.priceGroup !== autoGroup)
       throw new BadRequestException('Cần nhập lý do khi đổi nhóm giá');
+    if (
+      body.priceGroup &&
+      body.priceGroup !== autoGroup &&
+      actor?.role !== 'admin' &&
+      setting.allowSalesChangePriceGroup === false
+    )
+      throw new ForbiddenException('Bạn không có quyền đổi nhóm giá');
     if (body.noVoucher && !body.noVoucherReason && !body.reason)
       throw new BadRequestException('Cần nhập lý do khi bỏ voucher');
-    const lines = quoteItems.map((item) =>
-      computeGoodsLine(
-        item,
-        prices,
-        surcharges,
-        Number(setting.luxuryPercent ?? 15),
-        Number(setting.colorRangeThresholdInch ?? 20),
-        group,
-        Number(setting.bulkGroupBPriceTable ?? 1),
-      ),
-    );
+    const lines = quoteItems.map((item, index) => {
+      try {
+        return computeGoodsLine(
+          item,
+          prices,
+          surcharges,
+          Number(setting.luxuryPercent ?? 15),
+          Number(setting.colorRangeThresholdInch ?? 20),
+          group,
+          Number(setting.bulkGroupBPriceTable ?? 1),
+        );
+      } catch (error: any) {
+        const message = typeof error?.message === 'string' ? error.message : 'Thông tin dòng hàng không hợp lệ';
+        throw new BadRequestException(`Dòng ${index + 1}: ${message}`);
+      }
+    });
     const subtotalCents = lines.reduce(
       (sum: number, line: any) => sum + line.lineTotalCents,
       0,
@@ -657,6 +717,12 @@ export class PricingService implements OnModuleInit {
         subtotalCents - discountCents + Number(chosenShipping?.usd ?? 0) * 100,
       ),
       chargeableWeightKg: weight,
+      weightDetails: {
+        goodsWeightKg,
+        packagingKg: packaging,
+        volumetricWeightKg: volumetric,
+        manuallySet: body.chargeableWeightKg != null,
+      },
       exchangeRateVndUsd: Number(setting.exchangeRateVndUsd ?? 25000),
       warnings,
       snapshot: { prices, surcharges, groups, settings, rates, vouchers },
@@ -665,10 +731,12 @@ export class PricingService implements OnModuleInit {
 
   async saveQuote(body: any, actor: Actor) {
     const quoteInput = { ...body };
+    const leadSnapshot: any = quoteInput.leadId
+      ? await this.leads.findById(quoteInput.leadId).lean().exec()
+      : null;
     if (!quoteInput.country && quoteInput.leadId) {
-      const lead = await this.leads.findById(quoteInput.leadId).lean().exec();
-      if (!lead) throw new NotFoundException('Không tìm thấy khách hàng');
-      quoteInput.country = (lead as any).countryCode || (lead as any).country;
+      if (!leadSnapshot) throw new NotFoundException('Không tìm thấy khách hàng');
+      quoteInput.country = leadSnapshot.countryCode || leadSnapshot.country;
       if (quoteInput.country && !/^[A-Za-z]{2}$/.test(quoteInput.country)) {
         const normalizedName = String(quoteInput.country).trim().toLowerCase();
         const country = SHIPPING_SEED.services
@@ -682,13 +750,12 @@ export class PricingService implements OnModuleInit {
       }
     }
     if (body.leadId && actor.kind === 'bot') {
-      const lead = await this.leads.findById(body.leadId).lean().exec();
-      if (!lead || lead.ownerId !== actor.id)
+      if (!leadSnapshot || leadSnapshot.ownerId !== actor.id)
         throw new ForbiddenException(
           'Khóa API chỉ được gắn báo giá với khách hàng của mình',
         );
     }
-    const result = await this.calculate(quoteInput);
+    const result = await this.calculate(quoteInput, actor);
     const now = new Date();
     const vietnamDate = new Date(now.getTime() + 7 * 60 * 60 * 1000);
     const stamp = `${vietnamDate.getUTCFullYear()}${String(vietnamDate.getUTCMonth() + 1).padStart(2, '0')}${String(vietnamDate.getUTCDate()).padStart(2, '0')}`;
@@ -718,11 +785,22 @@ export class PricingService implements OnModuleInit {
     const quote = await this.quotes.create({
       quoteNumber: `BG-${stamp}-${String(counter.value).padStart(4, '0')}`,
       createdBy: actor.id,
+      createdByLabel: actor.label,
       leadId: body.leadId,
       validUntil: new Date(
         now.getTime() + Number(settings.quoteValidityDays ?? 7) * 86400000,
       ),
-      snapshot: { request: quoteInput, result, capturedAt: now.toISOString() },
+      snapshot: {
+        request: quoteInput,
+        result,
+        lead: leadSnapshot ? {
+          businessName: leadSnapshot.businessName,
+          city: leadSnapshot.city,
+          country: leadSnapshot.country,
+          type: leadSnapshot.type ?? leadSnapshot.customerType,
+        } : null,
+        capturedAt: now.toISOString(),
+      },
     });
     await this.audit.record({
       action: 'quote.create',
@@ -860,8 +938,55 @@ export class PricingService implements OnModuleInit {
     const model = this.model(name);
     const rows = Array.isArray(input) ? input : input?.rows;
     if (name === 'shippingRates') {
-      const normalized = normalizeShippingSeed(input);
-      if (!normalized.rates.length)
+      let imported: { rates: any[]; decreasingCells: any[] };
+      if (Array.isArray(input) || Array.isArray(input?.rows)) {
+        const rates = rows.map((row: any) => ({ ...row }));
+        const decreasingCells: any[] = [];
+        const groups = new Map<string, any[]>();
+        for (const row of rates.filter((item: any) => !item.perKg)) {
+          const key = `${row.carrier}|${row.zone}`;
+          groups.set(key, [...(groups.get(key) ?? []), row]);
+        }
+        for (const values of groups.values()) {
+          values.sort((a, b) => Number(a.weightKg) - Number(b.weightKg));
+          let floor = 0;
+          for (const row of values) {
+            const sourceVnd = Number(row.vnd);
+            if (sourceVnd < floor) decreasingCells.push({ carrier: row.carrier, zone: row.zone, weightKg: row.weightKg, sourceVnd, usedVnd: floor });
+            floor = Math.max(floor, sourceVnd);
+            row.sourceVnd = sourceVnd;
+            row.vnd = floor;
+            row.isDecreasingCell = sourceVnd < floor;
+          }
+        }
+        imported = { rates, decreasingCells };
+      } else {
+        const normalized = normalizeShippingSeed(input);
+        imported = {
+          rates: normalized.rates,
+          decreasingCells: normalized.decreasingCells.map((row: any) => ({
+            carrier: row.service,
+            zone: row.zone,
+            weightKg: row.weightKg,
+            sourceVnd: row.originalVnd,
+            usedVnd: row.floorVnd,
+          })),
+        };
+      }
+      const normalizedRates = imported.rates;
+      const keys = new Set<string>();
+      for (const row of normalizedRates) {
+        if (!row || typeof row.carrier !== 'string' || !row.carrier ||
+          typeof row.zone !== 'string' || !row.zone ||
+          !Number.isFinite(Number(row.weightKg)) || Number(row.weightKg) <= 0 ||
+          !Number.isSafeInteger(Number(row.vnd)) || Number(row.vnd) < 0 ||
+          !Array.isArray(row.countries))
+          throw new BadRequestException('Mỗi dòng cước cần hãng, zone, cân, giá VND và danh sách nước hợp lệ');
+        const key = `${row.carrier}|${row.zone}|${row.weightKg}`;
+        if (keys.has(key)) throw new BadRequestException('Có dòng cước bị trùng hãng, zone và cân');
+        keys.add(key);
+      }
+      if (!normalizedRates.length)
         throw new BadRequestException(
           'Không tìm thấy bảng cước hợp lệ trong dữ liệu nhập',
         );
@@ -869,7 +994,7 @@ export class PricingService implements OnModuleInit {
       const oldByKey = new Map(
         before.map((r: any) => [`${r.carrier}|${r.zone}|${r.weightKg}`, r]),
       );
-      const changed = normalized.rates.filter(
+      const changed = normalizedRates.filter(
         (r: any) =>
           JSON.stringify(
             oldByKey.get(`${r.carrier}|${r.zone}|${r.weightKg}`) ?? null,
@@ -877,7 +1002,7 @@ export class PricingService implements OnModuleInit {
       );
       await model.deleteMany({}).exec();
       await model.insertMany(
-        normalized.rates.map((data: any) => ({ data })),
+        normalizedRates.map((data: any) => ({ data })),
         { ordered: false },
       );
       if (changed.length)
@@ -903,13 +1028,13 @@ export class PricingService implements OnModuleInit {
         targetType: name,
         targetId: 'bulk-import',
         metadata: {
-          rows: normalized.rates.length,
-          decreasingCells: normalized.decreasingCells,
+          rows: normalizedRates.length,
+          decreasingCells: imported.decreasingCells,
         },
       });
       return {
-        rows: normalized.rates.length,
-        decreasingCells: normalized.decreasingCells,
+        rows: normalizedRates.length,
+        decreasingCells: imported.decreasingCells,
       };
     }
     if (!Array.isArray(rows))
@@ -955,6 +1080,7 @@ export class PricingService implements OnModuleInit {
         throw new BadRequestException('Nhóm thị trường cần danh sách mã ISO-2');
       if (
         name === 'settings' &&
+        data.key !== 'uploadedReferences' &&
         (!data.key || !Number.isFinite(Number(data.value)))
       )
         throw new BadRequestException(

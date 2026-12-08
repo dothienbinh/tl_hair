@@ -6,6 +6,7 @@ import './tokens.css';
 import './components.css';
 import './design-extra.css';
 import './phase-two.css';
+import './pricing.css';
 
 export const metadata: Metadata = {
   title: 'TL Hair',

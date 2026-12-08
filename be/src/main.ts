@@ -34,6 +34,7 @@ async function bootstrap() {
 
   const port = config.get<number>('PORT', 3000);
   const uploadRoot = resolve(process.cwd(), config.get<string>('UPLOAD_DIR', 'uploads'));
+  app.use('/uploads/pricing-reference', (_request, response) => response.status(404).end());
   app.use('/uploads', serveStatic(uploadRoot, { index: false, fallthrough: false }));
   await app.listen(port);
   console.log(`TL Hair Outreach API running on http://localhost:${port}`);

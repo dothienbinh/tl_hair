@@ -18,7 +18,7 @@ Trả nhóm giá, danh mục hợp lệ theo nhóm, hạng, mốc inch/cm, phụ
 
 ### `GET /api/pricing/reference`
 
-Trả danh sách 3 ảnh gốc ở `/pricing-reference/` để frontend hiển thị.
+Trả danh sách 3 ảnh gốc ở `/pricing-reference/` để frontend hiển thị. Quản trị viên có thể thay thế hoặc thêm ảnh bằng `POST /api/pricing/reference` (multipart `file`, `title`, tối đa 15 MB; JPG, PNG, WebP). Tệp tải lên được đọc qua `GET /api/pricing/reference-files/{filename}`, yêu cầu đăng nhập có quyền báo giá hoặc giá; đường dẫn uploads công khai bị chặn cho thư mục tham khảo.
 
 ### `POST /api/quotes/calculate`
 
@@ -92,6 +92,7 @@ Các danh sách dùng `{ "rows": [...] }` hoặc mảng trực tiếp; PUT upser
 - `GET /api/pricing/shipping-anomalies` — các ô đầu vào giảm so với bậc nhẹ liền trước, cùng giá đầu vào và giá floor đang sử dụng.
 - `GET/PUT /api/pricing/vouchers` — mã, loại (`percent` với `valueBasisPoints`, hoặc fixed với `amountCents`), countries/groups, minimum, ngày hiệu lực, active.
 - `GET/PUT /api/pricing/settings` — key/value. Bao gồm tỷ giá (`updatedAt` tự cập nhật), bao bì, cân closure/frontal, divisor, bước làm tròn, biên an toàn, hạn báo giá, Luxury, ngưỡng phụ phí màu và bảng Bulk nhóm B.
+- `allowSalesChangePriceGroup` — cho phép Sales đổi nhóm giá trên báo giá (mặc định `true`); Admin luôn được phép. Calculate và save kiểm tra cài đặt này và yêu cầu lý do khi đổi nhóm.
 
 ## Seed và giả định
 

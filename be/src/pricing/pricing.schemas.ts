@@ -98,6 +98,7 @@ PriceChangeSchema.index(
 export class Quote {
   @Prop({ required: true }) quoteNumber: string;
   @Prop({ required: true, index: true }) createdBy: string;
+  @Prop() createdByLabel?: string;
   @Prop() leadId?: string;
   @Prop({ required: true }) validUntil: Date;
   @Prop({ type: MongooseSchema.Types.Mixed, required: true }) snapshot: Record<

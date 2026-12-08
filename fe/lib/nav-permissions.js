@@ -7,10 +7,12 @@
 const NAV_ROLE_PERMISSIONS = {
   "/": ["admin", "sales_lead", "lead_finder", "viewer"],
   "/leads": ["admin", "sales_lead", "lead_finder", "viewer"],
+  "/bao-gia": ["admin", "sales_lead", "viewer"],
   "/crawl-history": ["admin", "sales_lead", "lead_finder", "viewer"],
   "/assets": ["admin", "sales_lead", "viewer"],
   "/reports": ["admin", "reporter"],
   "/settings": ["admin"],
+  "/cai-dat-gia": ["admin"],
 };
 
 function canAccessNav(role, href) {

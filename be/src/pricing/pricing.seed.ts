@@ -199,6 +199,7 @@ export const DEFAULT_SETTINGS = [
   { key: 'luxuryPercent', value: 15 },
   { key: 'colorRangeThresholdInch', value: 20 },
   { key: 'bulkGroupBPriceTable', value: 1 },
+  { key: 'allowSalesChangePriceGroup', value: true },
 ];
 
 const serviceLabels: Record<string, string> = {

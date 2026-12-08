@@ -17,7 +17,7 @@ const ROLES = [
 ];
 
 const ROLE_SCOPES: Record<string, string[]> = {
-  admin: ['leads:create', 'leads:check', 'leads:read', 'leads:update_status', 'leads:enrich', 'messages:log', 'media:read', 'media:upload', 'media:mark_posted', 'media:delete', 'users:manage', 'keys:manage', 'export:leads', 'imports:create', 'imports:read', 'quotes:write', 'orders:write', 'leads:do_not_contact', 'reports:read'],
+  admin: ['leads:create', 'leads:check', 'leads:read', 'leads:update_status', 'leads:enrich', 'messages:log', 'media:read', 'media:upload', 'media:mark_posted', 'media:delete', 'users:manage', 'keys:manage', 'export:leads', 'imports:create', 'imports:read', 'quotes:write', 'pricing:write', 'orders:write', 'leads:do_not_contact', 'reports:read'],
   sales_lead: ['leads:read', 'leads:update_status', 'messages:log', 'media:read', 'media:upload', 'media:mark_posted', 'media:delete', 'export:leads', 'quotes:write', 'orders:write', 'leads:do_not_contact'],
   lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create'],
   viewer: ['leads:read', 'media:read'],

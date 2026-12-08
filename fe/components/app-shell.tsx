@@ -9,6 +9,8 @@ import {
   Users,
   History,
   BarChart3 as ChartIcon,
+  Calculator,
+  Tag,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -34,6 +36,7 @@ const nav = [
     icon: Users,
     label: "Khách hàng",
   },
+  { href: "/bao-gia", icon: Calculator, label: "Báo giá" },
   {
     href: "/crawl-history",
     icon: History,
@@ -50,6 +53,7 @@ const nav = [
     label: "Báo cáo",
   },
   { href: "/settings", icon: Settings, label: "Cài đặt" },
+  { href: "/cai-dat-gia", icon: Tag, label: "Cài đặt giá" },
 ];
 
 const roleLabels: Record<string, string> = {
@@ -246,7 +250,10 @@ function ShellFrame({
         >
           {pageHeader.heading ?? (
             <>
-              <h1 className="page-title">{pageHeader.title}</h1>
+              <div className="page-header__title-group">
+                {pageHeader.eyebrow && <span className="page-header__eyebrow">{pageHeader.eyebrow}</span>}
+                <h1 className="page-title">{pageHeader.title}</h1>
+              </div>
               {pathname === "/" && (
                 <span className="page-subtitle">{todayLabel}</span>
               )}

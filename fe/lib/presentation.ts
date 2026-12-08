@@ -58,6 +58,7 @@ export const scopeLabels: Record<string, string> = {
   'imports:create': 'Tạo lần nhập',
   'imports:read': 'Xem lần nhập',
   'quotes:write': 'Ghi báo giá',
+  'pricing:write': 'Quản lý bảng giá',
   'orders:write': 'Ghi đơn',
   'leads:do_not_contact': 'Không liên hệ',
   'reports:read': 'Xem báo cáo',
