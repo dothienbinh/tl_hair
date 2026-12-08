@@ -9,6 +9,7 @@ import { channelLinks, type ChannelLink } from '../lib/channels';
 import { displayAddress, displayNote, formatClock, formatDay, leadSubtitle, sourceLabel, statusChoices, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { LostReasonDialog } from './lost-reason-dialog';
+import { notifyToast } from '../lib/toast-feedback';
 
 export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: () => void; onUpdated: (lead: Lead) => void }) {
   const session = useSession();
@@ -49,6 +50,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
     if (next === 'lost' && lead.status !== 'lost') { setLostDialogOpen(true); return; }
     try {
       const updated = await updateLeadStatus(lead._id, { status: next });
+      notifyToast('Đã cập nhật trạng thái.');
       setLead(updated);
       onUpdated(updated);
       setError('');
@@ -61,6 +63,7 @@ export function LeadDrawer({ id, onClose, onUpdated }: { id: string; onClose: ()
     if (!lead) return;
     try {
       const updated = await updateLeadStatus(lead._id, { status: 'lost', lostReason: reason, lostReasonNote: note });
+      notifyToast('Đã cập nhật trạng thái.');
       setLead(updated);
       onUpdated(updated);
       setError('');

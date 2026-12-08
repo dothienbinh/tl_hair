@@ -7,6 +7,7 @@ import { getImport, getImportRaw, reprocessImport, type ImportResultRow, type Im
 import { formatDay, sourceLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
 import { Pagination, useListPagination } from './ui';
+import { notifyToast } from '../lib/toast-feedback';
 
 const outcomeLabel: Record<string, string> = {
   added: 'Thêm',
@@ -38,6 +39,7 @@ export function ImportDetail({ id }: { id: string }) {
       link.download = `nhap-${id}.json`;
       link.click();
       URL.revokeObjectURL(url);
+      notifyToast('Đã tải dữ liệu gốc.');
     } catch {
       setNotice('Không tải được tệp gốc.');
     }

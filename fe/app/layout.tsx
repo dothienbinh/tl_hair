@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AuthGate } from '../components/auth-gate';
+import { ToastProvider } from '../components/toast-provider';
 import './globals.css';
 import './tokens.css';
 import './components.css';
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="vi">
-      <body><AuthGate>{children}</AuthGate></body>
+      <body><ToastProvider><AuthGate>{children}</AuthGate></ToastProvider></body>
     </html>
   );
 }

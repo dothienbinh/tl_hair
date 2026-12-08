@@ -32,7 +32,7 @@ export function Toast({ message, variant, onClose, duration = 5000 }: { message:
   if (!message || !visible) return null;
   const color = variant ?? inferToastVariant(message);
   const icon = color === 'red' ? '!' : color === 'green' ? '✓' : 'ⓘ';
-  return <div className={`toast-notice toast-${color}`} role={color === 'red' ? 'alert' : 'status'} aria-live={color === 'red' ? 'assertive' : 'polite'}>
+  return <div className={`toast-notice toast-${color}`} role={color === 'red' ? 'alert' : 'status'} aria-live="polite">
     <span className="toast-icon" aria-hidden="true">{icon}</span>
     <span>{message}</span>
     <button aria-label="Đóng thông báo" onClick={() => { setVisible(false); onClose?.(); }}>×</button>

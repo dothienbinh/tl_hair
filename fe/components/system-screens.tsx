@@ -69,6 +69,7 @@ import { useSession } from "./auth-gate";
 import { LostReasonDialog } from "./lost-reason-dialog";
 import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
 import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
+import { notifyToast, runGlobalMutation } from "../lib/toast-feedback";
 import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll } from "../lib/scroll-restore";
 import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
 import { canAccessNav } from "../lib/nav-permissions";
@@ -513,6 +514,7 @@ export function SystemLeads() {
   async function claim(lead: Lead) {
     try {
       await claimLead(lead._id);
+      notifyToast("Đã nhận khách.");
       invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCache(`lead:${lead._id}`);
       await load();
       setError("");
@@ -792,6 +794,7 @@ export function SystemLeadDetail() {
     if (next === "lost" && lead.status !== "lost") { setLostDialogOpen(true); return; }
     try {
       await updateLeadStatus(id, { status: next });
+      notifyToast("Đã cập nhật trạng thái.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setError("");
       await load();
@@ -804,6 +807,7 @@ export function SystemLeadDetail() {
     setContactSaving(true);
     try {
       const updated = await updateLeadContactDetails(id, contactDraft);
+      notifyToast("Đã lưu thông tin liên hệ.");
       setLead(updated);
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach");
       setContactEditorOpen(false);
@@ -823,6 +827,7 @@ export function SystemLeadDetail() {
     setNoteSaveState("");
     try {
       const updated = await updateLeadNote(id, note);
+      notifyToast("Đã lưu ghi chú.");
       setLead(updated);
       setNoteDraft(updated.note ?? "");
       invalidateCache(`lead:${id}`);
@@ -835,6 +840,7 @@ export function SystemLeadDetail() {
   }
   async function saveLost(reason: string, note?: string) {
     await updateLeadStatus(id, { status: "lost", lostReason: reason, lostReasonNote: note });
+    notifyToast("Đã cập nhật trạng thái.");
     invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
     setLostDialogOpen(false);
     setError("");
@@ -843,6 +849,7 @@ export function SystemLeadDetail() {
   async function toggleDnc() {
     try {
       await setDoNotContact(id, !lead!.doNotContact, dncReason);
+      notifyToast(lead!.doNotContact ? "Đã bỏ cờ Không liên hệ." : "Đã cập nhật cờ Không liên hệ.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setDncReason("");
       await load();
@@ -853,6 +860,7 @@ export function SystemLeadDetail() {
   async function claim() {
     try {
       await claimLead(id);
+      notifyToast("Đã nhận khách.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       await load();
     } catch {
@@ -867,6 +875,7 @@ export function SystemLeadDetail() {
         channel: entryChannel,
         text: entryText.trim(),
       });
+      notifyToast("Đã ghi nhận trao đổi.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setEntryText("");
       setError("");
@@ -893,6 +902,7 @@ export function SystemLeadDetail() {
     }
     try {
       await logLeadMessage(id, { direction: "outbound", channel: template.channel, text: template.body, templateId: template._id });
+      notifyToast("Đã đánh dấu đã DM.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setError("");
       await load();
@@ -905,6 +915,7 @@ export function SystemLeadDetail() {
     if (!orderProduct.trim() || !Number.isFinite(total) || total < 0) return;
     try {
       await addCommercial(id, "order", { currency: orderCurrency, lines: [{ product: orderProduct.trim(), quantity: 1, unitPrice: total }] });
+      notifyToast("Đã ghi nhận đơn.");
       setOrderProduct("");
       setOrderTotal("");
       await load();
@@ -927,7 +938,7 @@ export function SystemLeadDetail() {
     <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
       <div className="page-body detail-page">
         {error && <p className="notice">{error}</p>}
-        {(lead.hiddenAsDuplicate || lead.suspectedDuplicate) && <section className="screen-card duplicate-label"><strong>{lead.suspectedDuplicate ? 'Nghi trùng' : 'Bản trùng'}</strong><p>{lead.suspectedDuplicate ? `Tiêu chí: ${(lead.suspectedDuplicateCriteria ?? ['name', 'city']).join(', ')}` : `Khách chính: ${lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}`}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn trùng.'))}>Bỏ nhãn trùng</button>}</section>}
+        {(lead.hiddenAsDuplicate || lead.suspectedDuplicate) && <section className="screen-card duplicate-label"><strong>{lead.suspectedDuplicate ? 'Nghi trùng' : 'Bản trùng'}</strong><p>{lead.suspectedDuplicate ? `Tiêu chí: ${(lead.suspectedDuplicateCriteria ?? ['name', 'city']).join(', ')}` : `Khách chính: ${lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}`}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); notifyToast("Đã bỏ nhãn trùng."); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn trùng.'))}>Bỏ nhãn trùng</button>}</section>}
         <section className="screen-card detail-header">
           <div>
             <p className="page-eyebrow">HỒ SƠ KHÁCH HÀNG</p>
@@ -1047,7 +1058,7 @@ export function SystemLeadDetail() {
             {admin && lead.holdBy && (
               <button
                 className="outline-button"
-                onClick={() => void releaseLeadHold(id).then(load)}
+                onClick={() => void releaseLeadHold(id).then(() => { notifyToast("Đã bỏ giữ khách."); return load(); }).catch(() => setError("Không thể bỏ giữ khách."))}
               >
                 Thả giữ khách
               </button>
@@ -1280,6 +1291,7 @@ export function SystemOutreach() {
         text: t.body,
         templateId: t._id,
       });
+      notifyToast("Đã đánh dấu đã DM.");
       invalidateCache("outreach"); invalidateCache("leads"); invalidateCache("overview"); invalidateCachePrefix("reports:"); invalidateCache(`lead:${lead._id}`);
       await load();
       setError("");
@@ -1327,6 +1339,7 @@ export function SystemOutreach() {
               : async (l) => {
                   try {
                     await claimLead(l._id);
+                    notifyToast("Đã nhận khách.");
                     await load();
                   } catch {
                     setError("Không thể nhận khách này.");
@@ -1515,6 +1528,7 @@ export function SystemCrawlHistory() {
       a.download = `crawl-${run._id}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      notifyToast("Đã tải dữ liệu gốc.");
     } catch {
       setError("Không tải được dữ liệu gốc.");
     }
@@ -1665,6 +1679,7 @@ export function SystemAssets() {
   async function mark(asset: StoredAsset) {
     try {
       await markAssetPosted(asset, true, { channel: "instagram" });
+      notifyToast("Đã cập nhật trạng thái media.");
       await load();
     } catch {
       setError("Không thể ghi nhận đăng media này.");
@@ -1673,6 +1688,7 @@ export function SystemAssets() {
   async function allowRepost(asset: StoredAsset, value: boolean) {
     try {
       await setAllowRepost(asset, value);
+      notifyToast("Đã cập nhật quyền đăng lại.");
       setRepost((v) => ({ ...v, [asset.filename]: value }));
     } catch {
       setError("Không thể cập nhật quyền đăng lại cho media này.");
@@ -1696,7 +1712,7 @@ export function SystemAssets() {
                   const file = e.target.files?.[0];
                   if (file)
                     void uploadAsset(file, tab === "social" ? "social" : "gui_khach")
-                      .then(load)
+                      .then(() => { notifyToast("Đã tải lên media."); return load(); })
                       .catch(() => setError("Không tải lên được media."));
                   e.currentTarget.value = "";
                 }}
@@ -1973,6 +1989,7 @@ export function SystemSettings() {
   const save = async (key: string, value: Record<string, unknown>) => {
     try {
       await updateSystemSetting(key, value);
+      notifyToast("Đã lưu cài đặt.");
       setSettings((v) => ({ ...v, [key]: value }));
     } catch {
       setError("Không lưu được cài đặt.");
@@ -2040,6 +2057,7 @@ export function SystemSettings() {
                       void regenerateApiKey(key.id)
                         .then((r) => {
                           setSecret(r.apiKey);
+                          notifyToast("Đã tạo lại khóa.");
                           void load();
                         })
                         .catch(() => setError("Không tạo lại được key."))
@@ -2050,7 +2068,7 @@ export function SystemSettings() {
                   <button
                     className="outline-button danger-button"
                     disabled={Boolean(key.revokedAt)}
-                    onClick={() => void revokeApiKey(key.id).then(load)}
+                    onClick={() => void revokeApiKey(key.id).then(() => { notifyToast("Đã thu hồi khóa."); return load(); }).catch(() => setError("Không thu hồi được khóa."))}
                   >
                     Thu hồi
                   </button>
@@ -2127,7 +2145,7 @@ export function SystemSettings() {
             <h2>Ghi chú hệ thống dùng chung</h2>
             <NoteForm
               onSave={async (body) => {
-                await createSystemNote(body);
+                await runGlobalMutation(() => createSystemNote(body), { success: "Đã lưu ghi chú hệ thống." });
                 await load();
               }}
             />
@@ -2207,12 +2225,12 @@ function UsersSettings({
         className="toolbar"
         onSubmit={(e) => {
           e.preventDefault();
-          void createUser({ name, email, password, role }).then(() => {
+          void runGlobalMutation(() => createUser({ name, email, password, role }), { success: "Đã tạo người dùng." }).then(() => {
             setName("");
             setEmail("");
             setPassword("");
             refresh();
-          });
+          }).catch(() => undefined);
         }}
       >
         <input
@@ -2251,10 +2269,10 @@ function UsersSettings({
             </small>
           </div>
           <div className="action-row">
-          <select aria-label={`Vai trò của ${u.name}`} value={u.role} onChange={(e) => void updateUser(u._id, { role: e.target.value }).then(refresh)}>
+          <select aria-label={`Vai trò của ${u.name}`} value={u.role} onChange={(e) => void runGlobalMutation(() => updateUser(u._id, { role: e.target.value }), { success: "Đã cập nhật vai trò." }).then(refresh).catch(() => undefined)}>
             <option value="admin">Quản trị</option><option value="sales_lead">Kinh doanh</option><option value="viewer">Chỉ xem</option>
           </select>
-          <button className="outline-button" type="button" onClick={() => void updateUser(u._id, { active: !u.active }).then(refresh)}>{u.active ? "Tắt tài khoản" : "Bật tài khoản"}</button>
+          <button className="outline-button" type="button" onClick={() => void runGlobalMutation(() => updateUser(u._id, { active: !u.active }), { success: "Đã cập nhật người dùng." }).then(refresh).catch(() => undefined)}>{u.active ? "Tắt tài khoản" : "Bật tài khoản"}</button>
           <span
             className={
               u.active ? "status-pill status-won" : "status-pill status-lost"
@@ -2282,9 +2300,9 @@ function ApiKeyForm({
       className="key-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void createApiKey({ name, role, scopes }).then(
+        void runGlobalMutation(() => createApiKey({ name, role, scopes }), {}).then(
           onCreated,
-        );
+        ).catch(() => undefined);
       }}
     >
       <input
@@ -2402,11 +2420,11 @@ function TemplateSettings({
         className="template-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void createMessageTemplate({ name, channel, body }).then(() => {
+          void runGlobalMutation(() => createMessageTemplate({ name, channel, body }), { success: "Đã tạo mẫu tin." }).then(() => {
             setName("");
             setBody("");
             refresh();
-          });
+          }).catch(() => undefined);
         }}
       >
         <input
@@ -2445,9 +2463,9 @@ function TemplateSettings({
           <button
             className="outline-button"
             onClick={() =>
-              void updateMessageTemplate(t._id, { active: !t.active }).then(
+              void runGlobalMutation(() => updateMessageTemplate(t._id, { active: !t.active }), { success: "Đã cập nhật mẫu tin." }).then(
                 refresh,
-              )
+              ).catch(() => undefined)
             }
           >
             {t.active ? "Tắt mẫu" : "Bật mẫu"}
@@ -2511,7 +2529,7 @@ function NoteForm({ onSave }: { onSave: (body: string) => Promise<void> }) {
       className="note-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void onSave(body).then(() => setBody(""));
+        void onSave(body).then(() => setBody("")).catch(() => undefined);
       }}
     >
       <textarea

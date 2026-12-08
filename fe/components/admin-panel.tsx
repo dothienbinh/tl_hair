@@ -104,6 +104,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
     setMenuId(null);
     try {
       await updateUser(user._id, { active: !user.active });
+      setNotice(user.active ? 'Đã khóa người dùng.' : 'Đã mở khóa người dùng.');
       await load();
     } catch {
       setNotice('Không cập nhật được người dùng.');
@@ -183,7 +184,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
                   <td><code>{key.prefix}</code></td>
                   <td>{roleLabel(key.role)}</td>
                   <td className="cell-wrap"><span className="scope-badges">{key.scopes.map((scope) => <span className="badge badge--scope" key={scope}>{scopeLabel(scope)}</span>)}</span></td>
-                  <td>{!key.revokedAt && <button className="btn btn--secondary btn--sm" type="button" onClick={() => void revokeApiKey(key.id).then(load).catch(() => setNotice('Không thu hồi được khóa.'))}>Thu hồi</button>}</td>
+                  <td>{!key.revokedAt && <button className="btn btn--secondary btn--sm" type="button" onClick={() => void revokeApiKey(key.id).then(() => { setNotice('Đã thu hồi khóa.'); return load(); }).catch(() => setNotice('Không thu hồi được khóa.'))}>Thu hồi</button>}</td>
                 </tr>
               ))}
             </tbody>

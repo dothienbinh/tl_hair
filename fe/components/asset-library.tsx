@@ -7,6 +7,7 @@ import { formatDay } from '../lib/presentation';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { Pagination, useListPagination } from './ui';
+import { notifyToast } from '../lib/toast-feedback';
 
 type PostedFilter = 'all' | 'unposted' | 'posted';
 
@@ -99,6 +100,7 @@ export function AssetLibrary() {
     setMenuKey(null);
     try {
       await markAssetPosted(asset, !asset.posted, asset.posted ? undefined : { channel: 'instagram' });
+      notifyToast(asset.posted ? 'Đã bỏ đánh dấu đã đăng.' : 'Đã đánh dấu đã đăng.');
       await load();
     } catch {
       setNotice('Không cập nhật được.');
@@ -124,6 +126,7 @@ export function AssetLibrary() {
     link.target = '_blank';
     link.rel = 'noreferrer';
     link.click();
+    notifyToast('Đã tải xuống media.');
   }
 
   async function removeAsset() {

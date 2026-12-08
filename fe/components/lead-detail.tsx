@@ -48,6 +48,7 @@ import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { contactLinks } from './lead-drawer';
 import { LostReasonDialog } from './lost-reason-dialog';
+import { notifyToast } from '../lib/toast-feedback';
 
 type Tab = 'activity' | 'commercial' | 'info';
 type NoteKind = 'outbound' | 'inbound' | 'note';
@@ -126,6 +127,7 @@ export function LeadDetail({ id }: { id: string }) {
     if (status === 'lost' && lead.status !== 'lost') { setLostDialogOpen(true); return; }
     try {
       setLead(await updateLeadStatus(lead._id, { status }));
+      notifyToast('Đã cập nhật trạng thái.');
       setNotice('');
       loadActivity();
     } catch (cause) {
@@ -137,6 +139,7 @@ export function LeadDetail({ id }: { id: string }) {
     if (!lead) return;
     try {
       setLead(await updateLeadStatus(lead._id, { status: 'lost', lostReason: reason, lostReasonNote: note }));
+      notifyToast('Đã cập nhật trạng thái.');
       setNotice('');
       setLostDialogOpen(false);
       loadActivity();
@@ -161,6 +164,7 @@ export function LeadDetail({ id }: { id: string }) {
       setText('');
       setComposerOpen(false);
       setNotice('');
+      notifyToast(kind === 'note' ? 'Đã lưu ghi chú.' : 'Đã ghi nhận trao đổi.');
       loadActivity();
     } catch (cause) {
       setNotice(cause instanceof ApiError && cause.status === 403 ? cause.message.includes('Không liên hệ') ? 'Khách có cờ Không liên hệ.' : cause.message.includes('locked') ? 'Khách đang được giữ bởi người khác.' : 'Nhận khách trước khi nhắn.' : cause instanceof ApiError && cause.status === 429 ? 'Đã đạt giới hạn liên hệ lần đầu hôm nay.' : 'Không lưu được trao đổi.');
@@ -202,6 +206,7 @@ export function LeadDetail({ id }: { id: string }) {
           unitPrice: Number(form.get('unitPrice') || 0),
         }],
       });
+      notifyToast(quoteOpen === 'quote' ? 'Đã lưu báo giá.' : 'Đã lưu đơn.');
       setQuoteOpen(null);
       loadActivity();
     } catch {
@@ -433,6 +438,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
     if (next) { setDncDialogOpen(true); return; }
     try {
       onLead(await setDoNotContact(lead._id, false));
+      notifyToast('Đã bỏ cờ Không liên hệ.');
     } catch {
       onError('Không cập nhật được.');
     }
@@ -442,6 +448,7 @@ function InfoPanel({ lead, isAdmin, canSell, onLead, onError }: { lead: Lead; is
     if (!dncReason) return;
     try {
       onLead(await setDoNotContact(lead._id, true, dncReason));
+      notifyToast('Đã cập nhật cờ Không liên hệ.');
       setDncDialogOpen(false);
       setDncReason('');
     } catch {
