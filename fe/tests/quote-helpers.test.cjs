@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, filterCountrySuggestions, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
@@ -25,6 +25,27 @@ test('country input follows selected country unless a search is active', () => {
   assert.equal(quoteCountryInputValue('NG', countries, null), 'Nigeria · NG');
   assert.equal(quoteCountryInputValue('NG', countries, 'Nig'), 'Nig');
   assert.equal(quoteCountryInputValue('NG', countries, ''), '');
+});
+
+test('country suggestions filter without committing and rank name prefixes before contains', () => {
+  const countries = [
+    { code: 'TN', nameVi: 'Tunisia', nameEn: 'Tunisia' },
+    { code: 'NI', nameVi: 'Nicaragua', nameEn: 'Nicaragua' },
+    { code: 'NG', nameVi: 'Nigeria', nameEn: 'Nigeria' },
+  ];
+  const suggestions = filterCountrySuggestions('Ni', countries);
+  assert.deepEqual(suggestions.map((country) => country.code), ['NI', 'NG', 'TN']);
+  assert.equal(quoteCountryInputValue('US', [{ code: 'US', label: 'Hoa Kỳ · US' }], 'Ni'), 'Ni');
+});
+
+test('country suggestions ignore Vietnamese diacritics and only match codes at two characters', () => {
+  const countries = [
+    { code: 'US', nameVi: 'Hoa Kỳ', nameEn: 'United States' },
+    { code: 'MY', nameVi: 'Mỹ', nameEn: 'Malaysia' },
+  ];
+  assert.deepEqual(filterCountrySuggestions('my', countries).map((country) => country.code), ['MY']);
+  assert.deepEqual(filterCountrySuggestions('us', countries).map((country) => country.code), ['US']);
+  assert.deepEqual(filterCountrySuggestions('u', [{ code: 'US', nameVi: 'Hoa Kỳ' }]), []);
 });
 
 test('quote tab URLs preserve unrelated query values', () => {

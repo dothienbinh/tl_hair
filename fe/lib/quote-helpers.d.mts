@@ -3,6 +3,7 @@ export function formatVnd(amount: number): string;
 export function formatWeight(amount: number): string;
 export function initialQuoteDestination(): { country: string; group: string };
 export function quoteCountryInputValue(country: string, countries: Array<{ code: string; label: string }> | undefined, query: string | null): string;
+export function filterCountrySuggestions<T extends { code: string; label?: string; nameVi?: string; nameEn?: string; englishName?: string; name?: string }>(query: string, countries?: T[]): T[];
 export function quoteTabHref(tab: 'calculate' | 'saved', search?: string): string;
 export function formatZoneLabel(carrier: string, zone: string | number | null | undefined): string;
 export function isValidQuoteDraft(draft: any): boolean;

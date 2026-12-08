@@ -10,6 +10,23 @@ export function quoteCountryInputValue(country, countries, query) {
   if (query !== null && query !== undefined) return query;
   return countries?.find((row) => row.code === country)?.label || country || '';
 }
+const normalizeCountrySearch = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, (letter) => letter === 'Đ' ? 'D' : 'd').toLocaleLowerCase();
+export function filterCountrySuggestions(query, countries = []) {
+  const needle = normalizeCountrySearch(query).trim();
+  if (!needle) return [...countries];
+  return countries.map((country, index) => {
+    const names = [country.nameVi, country.nameEn, String(country.label ?? '').replace(/\s·\s[A-Z]{2}$/, ''), country.englishName, country.name]
+      .filter(Boolean)
+      .map(normalizeCountrySearch);
+    const isPrefix = names.some((name) => name.startsWith(needle));
+    const isContains = names.some((name) => name.includes(needle));
+    const codeMatch = needle.length === 2 && normalizeCountrySearch(country.code) === needle;
+    const rank = isPrefix ? 0 : isContains ? 1 : codeMatch ? 2 : Infinity;
+    return { country, index, rank };
+  }).filter((entry) => Number.isFinite(entry.rank))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ country }) => country);
+}
 export function quoteTabHref(tab, search = '') {
   const params = new URLSearchParams(search);
   params.delete('view');
