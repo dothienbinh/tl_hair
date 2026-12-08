@@ -9,9 +9,14 @@ const model = (data: any[]) => ({
 
 describe('quote calculate API integration', () => {
   it('calculates seeded acceptance data through the controller and the same service used by web', async () => {
+    const vouchers = [
+      { code: 'AUTO', name: 'Auto', active: true, type: 'percent', valueBasisPoints: 1000, countries: ['US'], groups: [], minOrderCents: 0 },
+      { code: 'OLD', name: 'Old', active: true, type: 'percent', valueBasisPoints: 5000, countries: ['US'], groups: [], endsAt: new Date('2000-01-01') },
+      { code: 'OTHER', name: 'Other market', active: true, type: 'percent', valueBasisPoints: 5000, countries: ['AU'], groups: [] },
+    ];
     const pricing = new PricingService(
       model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
-      model(DEFAULT_SHIPPING.rates), model([]), model(DEFAULT_SETTINGS), model([]),
+      model(DEFAULT_SHIPPING.rates), model(vouchers), model(DEFAULT_SETTINGS), model([]),
       model([]), model([]), {} as any, {} as any, {} as any,
     );
     const api = new QuotesController(pricing);
@@ -21,6 +26,7 @@ describe('quote calculate API integration', () => {
     const webResult = await pricing.calculate(bulk, actor);
     expect(apiResult).toEqual(webResult);
     expect(apiResult.lines[0].lineTotal).toBe(648);
+    expect(apiResult.lines[0].explanation).toContain('$70.00 (WEFT)');
     expect(apiResult.shipping.some((rate: any) => rate.carrier === 'UPS VN')).toBe(true);
 
     const shipping = await api.calculate({ ...bulk, chargeableWeightKg: 15 }, actor);
@@ -32,6 +38,24 @@ describe('quote calculate API integration', () => {
       items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }],
     }, actor);
     expect(acceptance.subtotal).toBe(578);
+
+    const catalog = await pricing.catalog();
+    const groupAWeft = catalog.groups.find((x: any) => x.key === 'A').products.find((x: any) => x.product === 'weft');
+    expect(groupAWeft.grades).toContain('Luxury');
+    expect(groupAWeft.options.some((x: any) => x.selectOneGroup === 'construction' || x.key === 'bulk-weft')).toBe(false);
+    expect(groupAWeft.options.some((x: any) => x.key === 'bulk-wavy')).toBe(true);
+    expect(groupAWeft.options.some((x: any) => x.key.startsWith('bulk-color-'))).toBe(true);
+
+    for (const voucherCode of ['UNKNOWN', 'OLD', 'OTHER']) {
+      const invalidVoucher = await api.calculate({ ...bulk, voucherCode }, actor);
+      expect(invalidVoucher.voucher.code).toBe('AUTO');
+      expect(invalidVoucher.warnings).toContain('Mã voucher không hợp lệ hoặc không áp dụng cho đơn này');
+      expect(invalidVoucher.shipping.every((x: any) => x.estimated === true)).toBe(true);
+    }
+    await expect(api.calculate({
+      country: 'US',
+      items: [{ table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: ['bulk-tape'] }],
+    }, actor)).rejects.toThrow('Weft nhóm A đã bao gồm phụ phí WEFT');
   });
 
   it('keeps startup non-fatal when an existing pricing collection rejects its declared index', async () => {

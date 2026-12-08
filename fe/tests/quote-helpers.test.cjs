@@ -22,9 +22,9 @@ test('payload builder includes optional override, voucher, shipping and lead fie
   });
 });
 
-test('copy text uses calculated server result and shipping selection', () => {
-  const copy = buildQuoteCopyText({ country: 'US', priceGroup: 'A', lines: [{ description: 'Bulk Double Drawn 20 inch', lineTotal: 708, quantity: 1, unit: 'kg' }], subtotal: 708, goodsAfterDiscount: 708, shippingUsd: 180, selectedCarrier: 'UPS', total: 888 });
-  assert.match(copy, /Bulk Double Drawn 20 inch — \$708\.00/);
+test('copy text uses calculated server explanation and shipping selection', () => {
+  const copy = buildQuoteCopyText({ country: 'US', priceGroup: 'A', lines: [{ description: 'Bulk Double Drawn 20 inch', explanation: '$578.00 + $130.00 (Wavy) = $708.00/kg × 1 kg = $708.00', lineTotal: 708, quantity: 1, unit: 'kg' }], subtotal: 708, goodsAfterDiscount: 708, shippingUsd: 180, selectedCarrier: 'UPS', total: 888 });
+  assert.match(copy, /Bulk Double Drawn 20 inch — \$578\.00 \+ \$130\.00 \(Wavy\)/);
   assert.match(copy, /Estimated total: \$888\.00/);
   assert.match(copy, /Estimated shipping \(UPS\)/);
 });

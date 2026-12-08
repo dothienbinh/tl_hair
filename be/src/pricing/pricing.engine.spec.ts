@@ -124,8 +124,18 @@ describe('pricing quote engine acceptance', () => {
     );
     expect(us.lineTotal).toBe(648);
     expect(us.pricedFromTable).toBe(1);
+    expect(us.explanation).toContain('$70.00 (WEFT)');
     expect(nigeria.lineTotal).toBe(450);
     expect(nigeria.pricedFromTable).toBe(3);
+  });
+
+  it('rejects explicit construction add-ons for group A Weft', () => {
+    for (const option of ['bulk-weft', 'bulk-tape', 'bulk-clip-in']) {
+      expect(() => line({
+        table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20,
+        quantity: 1, unit: 'kg', options: [option],
+      }, 'A')).toThrow('Weft nhóm A đã bao gồm phụ phí WEFT');
+    }
   });
 
   it('rejects lengths missing from a market table without interpolation', () => {
@@ -301,6 +311,8 @@ describe('pricing quote engine acceptance', () => {
   });
 
   it('prices US shipping as expected and hides carriers above their maximum', () => {
+    expect(calculateShipping(rating('DHL VN', 'US', 15), 15, 25000).estimated).toBe(true);
+    expect(calculateShipping(rating('FedEx VN', 'US', 21), 21, 25000).estimated).toBe(true);
     expect(rating('DHL VN', 'US', 15).vnd).toBe(8253050);
     expect(rating('UPS VN', 'US', 15).vnd).toBe(8482502);
     expect(rating('DHL VN', 'US', 15).vnd).toBeLessThan(

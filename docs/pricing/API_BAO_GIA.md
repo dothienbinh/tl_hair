@@ -5,7 +5,7 @@ Các controller hiện mount trực tiếp dưới `/api`; ví dụ `GET /api/pr
 ## Quyền
 
 - Người dùng `admin` có toàn quyền; `sales_lead` được tính, lưu và đọc báo giá của chính mình; `viewer` chỉ đọc báo giá đã lưu.
-- API key sales cần `quotes:write` để tính/lưu/đọc báo giá của mình. Khi gắn lead, key chỉ dùng được lead có `ownerId` bằng ID của key.
+- API key sales cần `quotes:write` để tính/lưu báo giá; cần `quotes:read` hoặc `quotes:write` để đọc danh mục và báo giá đã lưu. Khi gắn lead, key chỉ dùng được lead có `ownerId` bằng ID của key.
 - API key admin cần `pricing:write` để đọc/ghi bảng giá, phụ phí, nhóm thị trường, cước, voucher và thông số. Scope này được thêm vào whitelist tạo key; `pricing:write` không được cấp cho role key sales.
 - Tạo đơn từ báo giá cần `quotes:write` và `orders:write`; backend gọi `LeadsService.addCommercial` để dùng lại kiểm tra chủ lead và logic lưu đơn.
 - Quy tắc bắt buộc đổi mật khẩu, giới hạn đăng nhập và kiểm tra quyền hiện có vẫn do auth guard xử lý.
@@ -14,11 +14,11 @@ Các controller hiện mount trực tiếp dưới `/api`; ví dụ `GET /api/pr
 
 ### `GET /api/pricing/catalog`
 
-Trả nhóm giá, danh mục hợp lệ theo nhóm, hạng, mốc inch/cm, phụ phí và phạm vi min/max/default của phụ phí màu. Weft nhóm A dùng giá Bulk + option `bulk-weft`; Bulk nhóm B dùng bảng USD/kg; closure/frontal dùng chung.
+Trả nhóm giá, danh mục hợp lệ theo nhóm, hạng, mốc inch/cm, phụ phí và phạm vi min/max/default của phụ phí màu. Weft nhóm A dùng giá Bulk bảng 1 và tự cộng WEFT 70/kg; catalog không đưa ra lựa chọn kiểu hàng khác hoặc option WEFT cho dòng này. Texture/màu vẫn khả dụng. Luxury được đưa vào grade cho Weft nhóm A vì dòng này tính theo bảng 1, cùng quy tắc Luxury như Bulk; Weft bảng 3 nhóm B không nhận Luxury. Bulk nhóm B dùng bảng USD/kg; closure/frontal dùng chung.
 
 ### `GET /api/pricing/reference`
 
-Trả danh sách 3 ảnh gốc ở `/pricing-reference/` để frontend hiển thị. Quản trị viên có thể thay thế hoặc thêm ảnh bằng `POST /api/pricing/reference` (multipart `file`, `title`, tối đa 15 MB; JPG, PNG, WebP). Tệp tải lên được đọc qua `GET /api/pricing/reference-files/{filename}`, yêu cầu đăng nhập có quyền báo giá hoặc giá; đường dẫn uploads công khai bị chặn cho thư mục tham khảo.
+Trả danh sách 3 ảnh gốc ở `/pricing-reference/` để frontend hiển thị. Quản trị viên có thể thay thế hoặc thêm ảnh bằng `POST /api/pricing/reference` (multipart `file`, `title`, tối đa 15 MB; JPG, PNG, WebP; role admin và `pricing:write`). Tệp tải lên được đọc qua `GET /api/pricing/reference-files/{filename}`, yêu cầu đăng nhập có `quotes:read`, `quotes:write` hoặc `pricing:write`; đường dẫn uploads công khai bị chặn cho thư mục tham khảo.
 
 ### `POST /api/quotes/calculate`
 
@@ -42,14 +42,28 @@ Request mẫu:
 }
 ```
 
-`unit` là `g`, `kg` hoặc `pcs`. Có thể gửi `priceGroup: "A"|"B"` kèm `reason` khi đổi nhóm; gửi `voucherCode` để áp mã; hoặc `noVoucher: true` và `noVoucherReason` để bỏ voucher. Phụ phí màu theo khoảng mặc định lấy mức thấp tới ngưỡng 20 inch, mức cao trên ngưỡng. Mỗi dòng có thể gửi `surchargeAmountsCents`, ví dụ `{ "bulk-color-2-18": 6300 }`; giá trị ngoài khoảng trả 400.
+`unit` là `g`, `kg` hoặc `pcs`. Có thể gửi `priceGroup: "A"|"B"` kèm `reason` khi đổi nhóm; gửi `voucherCode` để áp mã; hoặc `noVoucher: true` và `noVoucherReason` để bỏ voucher. Các trường tùy chọn khác: `chargeableWeightKg`, `boxCm: {length,width,height}`, `carrier`; khi lưu báo giá có thêm `leadId`. Mỗi item nhận `table`, `product`, `grade?`, `lengthInch`, `quantity`, `unit`, `options[]?` và `surchargeAmountsCents?`. Phụ phí màu theo khoảng mặc định lấy mức thấp tới ngưỡng 20 inch, mức cao trên ngưỡng. Mỗi dòng có thể gửi `surchargeAmountsCents`, ví dụ `{ "bulk-color-2-18": 6300 }`; giá trị ngoài khoảng trả 400.
 
-Response rút gọn:
+Response gồm `country`, `priceGroup`, `lines[]`, tổng tiền hàng, voucher, các phương án ship, hãng được chọn, tổng và cảnh báo. Mỗi `lines[]` có `table`, `pricedFromTable`, `product`, `grade`, `lengthInch`, `quantity`, `unit`, `quantityBase`, `basePrice`/`basePriceCents`, `unitPrice`/`unitPriceCents`, `surcharges[]` (key, tên, số tiền, khoảng min/max, mặc định và đơn vị), `lineTotal`/`lineTotalCents`, `explanation` (một dòng giải thích từ máy chủ) và `warning`. Weft nhóm A dùng `table: 3`, `product: "weft"`; không gửi option construction vì WEFT được cộng tự động. Request construction option với Weft nhóm A trả HTTP 400 tiếng Việt.
+
+Các trường cấp response còn lại: `subtotal`/`subtotalCents`, `goodsAfterDiscount`/`goodsAfterDiscountCents`, `voucher` (`code`, `name`, `discount`, hoặc null), `discount`, `selectedCarrier`, `shippingUsd`, `total`, `chargeableWeightKg`, `weightDetails` (`goodsWeightKg`, `packagingKg`, `volumetricWeightKg`, `manuallySet`), `exchangeRateVndUsd`, `warnings[]` và `snapshot` cấu hình giá đã dùng. Mỗi `shipping[]` gồm `carrier`, `zone`, `weightKg`, `vnd`, `usd`, `estimated: true`, `fuelIncluded`, `warning`, `cheapest`; mọi cước đều là ước tính. `warnings[]` chứa cảnh báo dòng/cước và voucher. Nếu `voucherCode` không hợp lệ, hết hạn hoặc không đúng phạm vi/đơn tối thiểu, API thêm cảnh báo `Mã voucher không hợp lệ hoặc không áp dụng cho đơn này` rồi tự chọn voucher đủ điều kiện giảm nhiều nhất. Nếu mã hợp lệ, mã đó được dùng.
+
+Response ví dụ:
 
 ```json
 {
   "priceGroup": "A",
-  "subtotal": 708,
+  "lines": [{
+    "table": 3, "pricedFromTable": 1, "product": "weft", "grade": "Double Drawn",
+    "lengthInch": 20, "quantity": 1, "unit": "kg", "quantityBase": 1000,
+    "basePrice": 578, "basePriceCents": 57800, "unitPrice": 648,
+    "unitPriceCents": 64800,
+    "surcharges": [{ "key": "bulk-weft", "name": "WEFT", "amount": 70, "amountCents": 7000, "unit": "USD/kg" }],
+    "lineTotal": 648, "lineTotalCents": 64800,
+    "explanation": "$578.00 + $70.00 (WEFT) = $648.00/kg × 1 kg = $648.00",
+    "warning": null
+  }],
+  "subtotal": 648,
   "discount": 0,
   "shipping": [{
     "carrier": "DHL VN",
@@ -57,6 +71,7 @@ Response rút gọn:
     "weightKg": 15,
     "vnd": 8253050,
     "usd": 331,
+    "estimated": true,
     "cheapest": true,
     "fuelIncluded": null,
     "warning": "phụ phí nhiên liệu chưa rõ"
@@ -73,9 +88,13 @@ USD dùng cents nguyên khi tính dòng hàng và voucher; từng dòng làm tr�
 
 Nhận cùng payload calculate, thêm `leadId?`; trả số báo giá `BG-YYYYMMDD-####`, ngày hết hạn và snapshot đầy đủ tại thời điểm lưu. Nếu country vắng mặt nhưng có lead, backend dùng country của lead. Sales chỉ đọc báo giá của mình; Admin và Viewer đọc được mọi báo giá.
 
-### `GET /api/quotes?leadId=` và `GET /api/quotes/{id}`
+### `GET /api/quotes?leadId=` và `GET /api/quotes/{id}` (`quotes:read` hoặc `quotes:write`)
 
 Trả báo giá đã lưu theo quyền sở hữu ở trên. Snapshot không bị thay đổi khi bảng giá hiện hành được sửa.
+
+### `GET /api/pricing/history?collection=&page=&limit=`
+
+Admin/key `pricing:write` đọc lịch sử chỉnh giá theo collection, trang và giới hạn; kết quả ghi actor, thời gian, giá trị cũ/mới.
 
 ### `POST /api/quotes/{id}/order`
 
@@ -98,7 +117,7 @@ Các danh sách dùng `{ "rows": [...] }` hoặc mảng trực tiếp; PUT upser
 
 - `be/src/pricing/seed/products.json` và `shipping.json` là bản sao của seed đã được đối chiếu; `be/scripts/generate-pricing-seed.py` tạo `verified-seed.ts` để build không phụ thuộc đọc file runtime.
 - Startup chỉ seed từng collection mới nếu collection đó rỗng; không ghi đè chỉnh sửa của Admin. Index chỉ nằm trên các collection mới và có tên riêng.
-- Đã dùng các mặc định mục 9: Bulk nhóm B dùng USD/kg; màu lấy low ở ≤20 inch/high ở >20 inch và Sales được nhập mức trong khoảng; nhóm A là Bắc Mỹ + EU-27 + GB + CH + NO, loại AU/NZ; voucher không cộng dồn và chỉ giảm tiền hàng; Luxury chỉ bảng Bulk; Ponytail tính theo cân; DHL fuel coi như đã gồm nhưng hiển thị chưa rõ.
+- Đã dùng các mặc định mục 9: Bulk nhóm B dùng USD/kg; màu lấy low ở ≤20 inch/high ở >20 inch và Sales được nhập mức trong khoảng; nhóm A là Bắc Mỹ + EU-27 + GB + CH + NO, loại AU/NZ; voucher không cộng dồn và chỉ giảm tiền hàng; Luxury tính trên bảng 1 (bao gồm Weft nhóm A vì được định giá từ bảng 1); Ponytail tính theo cân; DHL fuel coi như đã gồm nhưng hiển thị chưa rõ.
 - Các giá bảng sản phẩm lấy trực tiếp từ `products.json`; dữ liệu đó thắng bảng chép tay nếu khác.
 - `exchangeRateVndUsd` ban đầu là 25.000 vì spec chưa đưa tỷ giá khởi tạo; Admin cần cập nhật tỷ giá thực trước khi dùng báo giá ship. Closure/frontal 0,05/0,08 kg, bao bì 0,3 kg + 5%, divisor 5000, step 0,5 kg, validity 7 ngày, Luxury 15%, biên an toàn 0% là các mặc định trong spec.
 - FedEx 21+ kg lấy max(đơn giá/kg × số kg nguyên làm tròn lên, giá lô 20,5 kg). Shipping JSON có 2.920 ô đã xác minh; dữ liệu khác thường được liệt kê tại [THDE_UNMAPPED.md](./THDE_UNMAPPED.md).

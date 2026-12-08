@@ -102,7 +102,7 @@ export function calculateShipping(
   const usd = Math.ceil(
     (vnd * 100 * (10000 + marginBasisPoints)) / (rateCents * 10000),
   );
-  return { vnd, usd, estimated: !!rate.perKg };
+  return { vnd, usd, estimated: true };
 }
 
 export function gramsFrom(quantity: number, unit: ItemInput['unit']): number {
@@ -138,6 +138,22 @@ export function computeGoodsLine(
         : input.table;
   const product = input.table === 3 && group === 'A' ? 'bulk' : input.product;
   const displayProduct = input.product;
+  if (input.table === 3 && group === 'A') {
+    const constructionOptions = new Set([
+      'bulk-tape',
+      'bulk-weft',
+      'bulk-u',
+      'bulk-i',
+      'bulk-v',
+      'bulk-flat-tip',
+      'bulk-clip-in',
+      'bulk-ponytail',
+    ]);
+    if ((input.options ?? []).some((key) => constructionOptions.has(key)))
+      throw new BadRequestException(
+        'Weft nhóm A đã bao gồm phụ phí WEFT; không áp dụng kiểu hàng khác',
+      );
+  }
   if (
     sourceTable === 2 ? input.unit !== 'pcs' : !['g', 'kg'].includes(input.unit)
   )
@@ -250,6 +266,17 @@ export function computeGoodsLine(
       : roundHalfUp(unitCents * quantity, denominator);
   if (!Number.isSafeInteger(lineCents) || lineCents < 0)
     throw new BadRequestException('Thành tiền vượt giới hạn tính toán');
+  const unit = sourceTable === 1 ? 'kg' : sourceTable === 3 ? '100g' : 'cái';
+  const pricedQuantity = sourceTable === 1
+    ? quantity / 1000
+    : sourceTable === 3
+      ? quantity / 100
+      : quantity;
+  const surchargeExplanation = applied
+    .filter((s) => s.amountCents !== 0)
+    .map((s) => ` + $${money(s.amountCents).toFixed(2)} (${s.name})`)
+    .join('');
+  const explanation = `$${money(baseCents).toFixed(2)}${surchargeExplanation} = $${money(unitCents).toFixed(2)}/${unit} × ${pricedQuantity} ${unit} = $${money(lineCents).toFixed(2)}`;
   return {
     table: input.table,
     pricedFromTable: sourceTable,
@@ -266,6 +293,7 @@ export function computeGoodsLine(
     surcharges: applied.map((s) => ({ ...s, amount: money(s.amountCents) })),
     lineTotal: money(lineCents),
     lineTotalCents: lineCents,
+    explanation,
     warning:
       sourceTable !== 2 && quantity % 100 !== 0
         ? 'Khối lượng không chia hết cho 100 gram'
@@ -424,11 +452,14 @@ export class PricingService implements OnModuleInit {
                 surchargeProduct === 'closure') ||
               (option.product === 'frontal' && surchargeProduct === 'frontal')),
         );
+        const validOptions = row.table === 3 && marketKey === 'A'
+          ? options.filter((option) => option.selectOneGroup !== 'construction' && option.key !== 'bulk-weft')
+          : options;
         return {
           ...row,
           pricedFromTable: configuredTable,
           groups: [marketKey],
-          options,
+          options: validOptions,
         };
       });
     };
@@ -583,14 +614,20 @@ export class PricingService implements OnModuleInit {
     );
     if (!Number.isSafeInteger(subtotalCents))
       throw new BadRequestException('Tổng tiền vượt giới hạn tính toán');
+    const requestedVoucher = body.voucherCode ? String(body.voucherCode) : undefined;
     let eligible = eligibleVouchers(
       vouchers,
       country,
       group,
       subtotalCents,
       new Date(),
-      body.voucherCode ? String(body.voucherCode) : undefined,
+      requestedVoucher,
     );
+    const warnings: string[] = [];
+    if (requestedVoucher && eligible.length === 0) {
+      warnings.push('Mã voucher không hợp lệ hoặc không áp dụng cho đơn này');
+      eligible = eligibleVouchers(vouchers, country, group, subtotalCents);
+    }
     if (body.noVoucher) eligible = [];
     const discounts = eligible.map((v: any) => ({
       voucher: v,
@@ -692,7 +729,7 @@ export class PricingService implements OnModuleInit {
       throw new BadRequestException(
         'Hãng vận chuyển này không có giá cho kiện hàng',
       );
-    const warnings = lines.map((x: any) => x.warning).filter(Boolean);
+    warnings.push(...lines.map((x: any) => x.warning).filter(Boolean));
     warnings.push('Cước ước tính, chưa gồm thuế/phí nhập khẩu nước đến');
     if (shippingQuotes.some((item: any) => item.warning))
       warnings.push('DHL VN/DHL SIN: phụ phí nhiên liệu chưa rõ');
