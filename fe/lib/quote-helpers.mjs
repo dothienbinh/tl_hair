@@ -132,17 +132,48 @@ export function convertQuoteItemUnit(item, targetUnit) {
 export function resolveQuoteProductChange(item, products, table, productName, priceGroup) {
   const product = (products || []).find((row) => row.product === productName && Number(row.table) === Number(table));
   if (!product) return item;
+  const previousProduct = findQuoteProduct(products, item);
   const grades = (product.grades || []).filter((grade) => grade !== 'Luxury');
   const firstLength = product.lengths?.[0]?.inch;
   const defaultUnit = Number(table) === 2 ? 'pcs' : priceGroup ? (priceGroup === 'A' ? 'kg' : 'g') : Number(table) === 3 ? 'g' : 'kg';
   const converted = convertQuoteItemUnit(item, defaultUnit);
+  const grade = grades.includes(item.grade) ? item.grade : grades[0] || '';
+  const lengthInch = (product.lengths || []).some((length) => Number(length.inch) === Number(item.lengthInch))
+    ? item.lengthInch
+    : firstLength ?? 20;
+  const targetOptions = product.options || [];
+  const sourceOptions = previousProduct?.options || [];
+  const mappedOptions = (item.options || []).map((key) => {
+    const source = sourceOptions.find((option) => option.key === key);
+    const direct = targetOptions.find((option) => option.key === key);
+    const target = direct || (source ? equivalentOption(source, targetOptions) : undefined);
+    return target ? { source: source || direct, target } : { source, target: undefined };
+  });
+  const options = [...new Set(mappedOptions.filter(({ target }) => target).map(({ target }) => target.key))];
+  const surchargeAmountsCents = {};
+  for (const { source, target } of mappedOptions) {
+    if (!source || !target || item.surchargeAmountsCents?.[source.key] == null) continue;
+    const amount = item.surchargeAmountsCents[source.key];
+    if (target.minAmountCents == null || target.maxAmountCents == null
+      || (amount >= target.minAmountCents && amount <= target.maxAmountCents)) {
+      surchargeAmountsCents[target.key] = amount;
+    }
+  }
+  const reset = [];
+  if (Number(item.lengthInch) !== Number(lengthInch)) reset.push('chiều dài');
+  if (item.grade && grade !== item.grade) reset.push('hạng');
+  if (mappedOptions.some(({ source, target }) => source && !target && /color|màu/i.test(`${source.selectOneGroup || ''} ${source.key}`))) reset.push('màu');
+  if (mappedOptions.some(({ source, target }) => source && !target && !/color|màu/i.test(`${source.selectOneGroup || ''} ${source.key}`))) reset.push('phụ phí');
+  const productChangeNotice = reset.length
+    ? `Đã đặt lại ${reset.join('/')} vì sản phẩm mới không có giá trị tương đương`
+    : '';
   return {
     ...converted,
-    table: Number(table), product: product.product, grade: grades[0] || '',
-    lengthInch: firstLength ?? 20,
+    table: Number(table), product: product.product, grade,
+    lengthInch,
     unit: defaultUnit,
     quantity: Number(table) === 2 && item.unit !== 'pcs' ? 1 : converted.quantity,
-    options: [], surchargeAmountsCents: {}, optionDropNotice: false,
+    options, surchargeAmountsCents, optionDropNotice: false, productChangeNotice,
   };
 }
 export const isLatestQuoteCalculation = (requestId, latestRequestId) => requestId === latestRequestId;

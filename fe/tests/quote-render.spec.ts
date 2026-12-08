@@ -5,7 +5,7 @@ import path from 'node:path';
 const envFile = process.env.QUOTE_E2E_ENV_FILE;
 const credentials = envFile && fs.existsSync(envFile) ? readCredentials(envFile) : null;
 const baseURL = process.env.QUOTE_E2E_BASE_URL || 'http://localhost:3011';
-const screenshots = path.resolve(process.cwd(), 'test-results/quote-render-v9');
+const screenshots = path.resolve(process.cwd(), 'test-results/quote-render-v10');
 
 function readCredentials(file: string) {
   const values: Record<string, string> = {};
@@ -101,7 +101,7 @@ test('live quote prices, product payloads, and market option round trips stay co
   await login(page);
   const account = path.basename(envFile || 'unknown').includes('pda') ? 'Admin' : 'Sales';
   const report = path.join(screenshots, 'RESULT.md');
-  const observed: Array<{ scenario: string; market: string; price: string; breakdown: string; summary: string }> = [];
+  const observed: Array<{ scenario: string; market: string; price: string; breakdown: string; summary: string; notices: string }> = [];
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${baseURL}/bao-gia`);
   const country = page.getByRole('combobox', { name: /Quốc gia nhận/ });
@@ -114,7 +114,8 @@ test('live quote prices, product payloads, and market option round trips stay co
     const breakdown = (await line.locator('.quote-calculation').innerText()).replace(/\s+/g, ' ').trim();
     const summary = (await page.locator('.summary-lines > div').first().innerText()).replace(/\s+/g, ' ').trim();
     const price = (await line.locator('.quote-calculation b').last().innerText()).trim();
-    observed.push({ scenario, market, price, breakdown, summary });
+    const notices = (await line.locator('.quote-warning').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim()).join('; ') || 'None';
+    observed.push({ scenario, market, price, breakdown, summary, notices });
     await page.screenshot({ path: path.join(screenshots, `${account.toLowerCase()}-${scenario}.png`), fullPage: true });
   };
   const chooseCountry = async (query: string, label: RegExp) => {
@@ -163,6 +164,9 @@ test('live quote prices, product payloads, and market option round trips stay co
     console.log(`Catalog color round trips: ${results.join('; ')}`);
   }
 
+  await line.getByLabel('Kiểu tóc').selectOption('');
+  await line.getByLabel('Kiểu nối').selectOption('');
+  await line.getByLabel('Màu sắc').selectOption('');
   await product.selectOption('3|weft');
   await line.getByLabel('Hạng').first().selectOption('Double Drawn');
   await line.getByLabel('Chiều dài').selectOption('20');
@@ -229,16 +233,29 @@ test('live quote prices, product payloads, and market option round trips stay co
   const ngFinal = lastCalculation((x) => x.response.country === 'NG' && x.response.lines?.[0]?.product === 'weft');
   expect(ngFinal?.response.lines?.[0]?.lineTotal).toBe(165);
   expect(ngFinal?.payload.items?.[0]?.options).toContain('weft-color-light');
+  await expect(line.locator('.quote-calculation')).toContainText('= $165.00');
   await chooseCountry('US', /Hoa Kỳ · US/);
   await waitPrice('=');
   await line.getByLabel('Đơn vị').selectOption('g');
   await expect(line.getByLabel('Số lượng')).toHaveValue('300');
+  await expect(line.getByLabel('Hạng').first()).toHaveValue('Double Drawn');
+  await expect(line.getByLabel('Chiều dài')).toHaveValue('20');
+  await expect(line.getByLabel('Màu sắc')).toHaveValue('bulk-color-light');
   await product.selectOption('1|bulk');
   await expect(line.getByLabel('Đơn vị')).toHaveValue('kg');
   await expect(line.getByLabel('Số lượng')).toHaveValue('0.3');
+  await expect(line.getByLabel('Hạng').first()).toHaveValue('Double Drawn');
+  await expect(line.getByLabel('Chiều dài')).toHaveValue('20');
+  await expect(line.getByLabel('Màu sắc')).toHaveValue('bulk-color-light');
+  await expect(line.locator('.quote-warning').filter({ hasText: 'Đã đặt lại' })).toHaveCount(0);
   await waitPrice('=');
   await expect(line.locator('.quote-calculation')).toContainText('/kg × 0.3 kg');
-  await captureScenario('product-switch-300g-to-0-3kg', 'US · A');
+  const productSwitch = lastCalculation((x) => x.response.country === 'US' && x.response.lines?.[0]?.product === 'bulk'
+    && x.response.lines?.[0]?.grade === 'Double Drawn' && x.response.lines?.[0]?.lengthInch === 20
+    && x.response.lines?.[0]?.quantity === 0.3 && x.response.lines?.[0]?.unit === 'kg'
+    && x.payload.items?.[0]?.options?.includes('bulk-color-light'));
+  expect(productSwitch).toBeTruthy();
+  await captureScenario('weft-to-bulk-keeps-300g-20-dd-color', 'US · A');
   expect(badCalculations).toEqual([]);
   await expect(page.locator('.quote-summary .quote-error')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -254,9 +271,9 @@ test('live quote prices, product payloads, and market option round trips stay co
   fs.appendFileSync(report, [
     `\n## ${account}`,
     '',
-    '| Scenario | Market | Exact price | Breakdown text | Summary text |',
-    '|---|---|---:|---|---|',
-    ...observed.map((row) => `| ${row.scenario} | ${row.market} | ${row.price} | ${row.breakdown} | ${row.summary} |`),
+    '| Scenario | Market | Exact price | Breakdown text | Summary text | Notices |',
+    '|---|---|---:|---|---|---|',
+    ...observed.map((row) => `| ${row.scenario} | ${row.market} | ${row.price} | ${row.breakdown} | ${row.summary} | ${row.notices} |`),
     ...roundTripUs.map((price, index) => `| Weft Double Drawn 20" 300 g #613 · round trip ${index + 1} | US | ${money(price)} |`),
     '',
     `Round-trip Nigerian result after four US↔Nigeria cycles: $${(ngFinal?.response.lines?.[0]?.lineTotal || 0).toFixed(2)} with option \`${ngFinal?.payload.items?.[0]?.options?.join(', ') || ''}\`.`,
@@ -266,5 +283,6 @@ test('live quote prices, product payloads, and market option round trips stay co
   expect(bulkTapeCurly?.response.lines?.[0]?.lineTotal).toBe(708);
   expect(usWeft?.response.lines?.[0]?.lineTotal).toBe(648);
   expect(ngInitial?.response.lines?.[0]?.lineTotal).toBe(165);
+  expect(lastCalculation((x) => x.response.country === 'US' && x.response.lines?.[0]?.product === 'weft' && x.response.lines?.[0]?.lineTotal === 224.4)).toBeTruthy();
   expect(roundTripUs).toEqual([224.4, 224.4, 224.4, 224.4]);
 });

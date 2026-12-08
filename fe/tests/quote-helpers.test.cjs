@@ -119,18 +119,38 @@ test('country change maps equivalent options and drops only options with no equi
   assert.equal(dropped[0].optionDropNotice, true);
 });
 
-test('product changes resolve every line field from the current group and reset incompatible options', () => {
-  const current = [{ table: 1, product: 'bulk', grades: ['Double Drawn', 'Luxury'], lengths: [{ inch: 8 }, { inch: 20 }] }, { table: 3, product: 'weft', grades: ['Single Drawn', 'Double Drawn'], lengths: [{ inch: 6 }, { inch: 20 }] }];
-  const item = { id: 'line', table: 1, product: 'bulk', grade: 'Luxury', lengthInch: 30, quantity: 300, unit: 'g', options: ['bulk-weft', 'bulk-color-light'], surchargeAmountsCents: { 'bulk-color-light': 12000 }, optionDropNotice: true };
-  assert.deepEqual(resolveQuoteProductChange(item, current, 3, 'weft'), { ...item, table: 3, product: 'weft', grade: 'Single Drawn', lengthInch: 6, unit: 'g', options: [], surchargeAmountsCents: {}, optionDropNotice: false });
-  const closure = resolveQuoteProductChange(item, [{ table: 2, product: 'closure_5x5', grades: [], lengths: [{ inch: 18 }] }], 2, 'closure_5x5');
-  assert.deepEqual(closure, { ...item, table: 2, product: 'closure_5x5', grade: '', lengthInch: 18, quantity: 1, unit: 'pcs', options: [], surchargeAmountsCents: {}, optionDropNotice: false });
-  const bulk = resolveQuoteProductChange({ ...item, quantity: 300, unit: 'g' }, current, 1, 'bulk', 'A');
-  assert.equal(bulk.quantity, 0.3);
-  assert.equal(bulk.unit, 'kg');
-  const groupBBulk = resolveQuoteProductChange({ ...item, quantity: 0.3, unit: 'kg' }, current, 1, 'bulk', 'B');
-  assert.equal(groupBBulk.quantity, 300);
-  assert.equal(groupBBulk.unit, 'g');
+test('product changes keep equivalent grade, length, options, and mass while naming reset fields', () => {
+  const products = [
+    { table: 1, product: 'bulk', grades: ['Single Drawn', 'Double Drawn', 'Luxury'], lengths: [{ inch: 8 }, { inch: 20 }], options: [{ key: 'bulk-color-light', name: 'Light color #24, #613, #60', selectOneGroup: 'color', minAmountCents: 10000, maxAmountCents: 13000 }] },
+    { table: 3, product: 'weft', grades: ['Single Drawn', 'Double Drawn'], lengths: [{ inch: 6 }, { inch: 20 }], options: [{ key: 'weft-color-light', name: 'Make color #24, #613, #60', selectOneGroup: 'color', amountCents: 7000 }] },
+    { table: 2, product: 'closure_5x5', grades: [], lengths: [{ inch: 18 }], options: [{ key: 'closure-light-color', name: 'Light color', selectOneGroup: 'color' }] },
+    { table: 2, product: 'frontal_13x4', grades: [], lengths: [{ inch: 20 }], options: [{ key: 'frontal-light-color', name: 'Light color', selectOneGroup: 'color' }] },
+  ];
+  const weft = { id: 'line', table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['weft-color-light'], surchargeAmountsCents: {}, optionDropNotice: false };
+  const bulk = resolveQuoteProductChange(weft, products, 1, 'bulk', 'A');
+  assert.deepEqual({ grade: bulk.grade, lengthInch: bulk.lengthInch, quantity: bulk.quantity, unit: bulk.unit, options: bulk.options, notice: bulk.productChangeNotice }, {
+    grade: 'Double Drawn', lengthInch: 20, quantity: 0.3, unit: 'kg', options: ['bulk-color-light'], notice: '',
+  });
+
+  const reverse = resolveQuoteProductChange({ ...bulk, surchargeAmountsCents: { 'bulk-color-light': 12000 } }, products, 3, 'weft', 'A');
+  assert.deepEqual({ grade: reverse.grade, lengthInch: reverse.lengthInch, quantity: reverse.quantity, unit: reverse.unit, options: reverse.options }, {
+    grade: 'Double Drawn', lengthInch: 20, quantity: 0.3, unit: 'kg', options: ['weft-color-light'],
+  });
+
+  const reset = resolveQuoteProductChange({ ...weft, grade: 'Luxury', lengthInch: 30, options: ['weft-color-light'] }, products, 2, 'closure_5x5');
+  assert.deepEqual({ grade: reset.grade, lengthInch: reset.lengthInch, quantity: reset.quantity, unit: reset.unit, options: reset.options, notice: reset.productChangeNotice }, {
+    grade: '', lengthInch: 18, quantity: 1, unit: 'pcs', options: ['closure-light-color'],
+    notice: 'Đã đặt lại chiều dài/hạng vì sản phẩm mới không có giá trị tương đương',
+  });
+  const toMass = resolveQuoteProductChange({ ...reset, table: 2, product: 'closure_5x5', quantity: 3, unit: 'pcs', options: ['closure-light-color'] }, products, 3, 'weft', 'B');
+  assert.deepEqual({ grade: toMass.grade, lengthInch: toMass.lengthInch, quantity: toMass.quantity, unit: toMass.unit, options: toMass.options, notice: toMass.productChangeNotice }, {
+    grade: 'Single Drawn', lengthInch: 6, quantity: 1000, unit: 'g', options: ['weft-color-light'],
+    notice: 'Đã đặt lại chiều dài vì sản phẩm mới không có giá trị tương đương',
+  });
+
+  const lostColor = resolveQuoteProductChange({ ...weft, grade: 'Luxury', lengthInch: 30 }, [products[1], { table: 1, product: 'bulk', grades: ['Double Drawn'], lengths: [{ inch: 20 }], options: [] }], 1, 'bulk', 'A');
+  assert.equal(lostColor.productChangeNotice, 'Đã đặt lại chiều dài/hạng/màu vì sản phẩm mới không có giá trị tương đương');
+  assert.deepEqual(lostColor.options, []);
 });
 
 test('sanitizing an already valid quote preserves the items array reference', () => {
