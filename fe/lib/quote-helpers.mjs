@@ -38,6 +38,27 @@ export function nextCountrySuggestionIndex(current, count, direction) {
   if (index < 0 || index >= count) return direction === 'down' ? 0 : count - 1;
   return (index + (direction === 'down' ? 1 : -1) + count) % count;
 }
+export function computeDropdownPosition(inputRect, viewport, sidebarRight = null) {
+  const viewportWidth = Math.max(0, Number(viewport?.width) || 0);
+  const safeRight = Math.max(0, viewportWidth - 8);
+  const leftBound = Math.min(safeRight, Math.max(8, Number(sidebarRight) || 8));
+  const availableWidth = Math.max(0, safeRight - leftBound);
+  const width = Math.min(availableWidth, Math.max(Number(inputRect?.width) || 0, Math.min(240, availableWidth)));
+  const left = Math.min(Math.max(Number(inputRect?.left) || 0, leftBound), Math.max(leftBound, safeRight - width));
+  return { left, top: (Number(inputRect?.bottom) || 0) + 4, width };
+}
+export function sanitizeQuoteItems(items, products) {
+  if (!Array.isArray(products) || !products.length) return items;
+  return (items || []).map((item) => {
+    const product = products.find((row) => row.product === item.product && Number(row.table) === Number(item.table));
+    const validKeys = new Set((product?.options || []).map((option) => option.key));
+    const options = (item.options || []).filter((key) => validKeys.has(key));
+    const surchargeAmountsCents = Object.fromEntries(Object.entries(item.surchargeAmountsCents || {}).filter(([key]) => validKeys.has(key) && options.includes(key)));
+    if (options.length === (item.options || []).length && Object.keys(surchargeAmountsCents).length === Object.keys(item.surchargeAmountsCents || {}).length) return item;
+    return { ...item, options, surchargeAmountsCents };
+  });
+}
+export const isLatestQuoteCalculation = (requestId, latestRequestId) => requestId === latestRequestId;
 export function quoteTabHref(tab, search = '') {
   const params = new URLSearchParams(search);
   params.delete('view');

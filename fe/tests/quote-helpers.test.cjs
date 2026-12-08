@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, filterCountrySuggestions, nextCountrySuggestionIndex, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, filterCountrySuggestions, nextCountrySuggestionIndex, computeDropdownPosition, sanitizeQuoteItems, isLatestQuoteCalculation, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
@@ -57,6 +57,30 @@ test('country suggestion keyboard index wraps and starts at the first row', () =
   assert.equal(nextCountrySuggestionIndex(0, 3, 'up'), 2);
   assert.equal(nextCountrySuggestionIndex(2, 3, 'down'), 0);
   assert.equal(nextCountrySuggestionIndex(0, 0, 'down'), -1);
+});
+
+test('country dropdown stays within the mobile sidebar and viewport bounds', () => {
+  const position = computeDropdownPosition({ left: 24, bottom: 220, width: 220 }, { width: 390 }, 68);
+  assert.deepEqual(position, { left: 68, top: 224, width: 240 });
+  assert.ok(position.left >= 68);
+  assert.ok(position.left + position.width <= 382);
+});
+
+test('country dropdown stays anchored to the input on desktop', () => {
+  assert.deepEqual(computeDropdownPosition({ left: 800, bottom: 140, width: 320 }, { width: 1440 }, null), { left: 800, top: 144, width: 320 });
+});
+
+test('country change removes surcharge options and amounts missing from the new group catalog', () => {
+  const items = [{ id: 'weft', table: 3, product: 'weft', options: ['weft-color-fashion', 'weft-wavy'], surchargeAmountsCents: { 'weft-color-fashion': 2500, 'weft-wavy': 1000 } }];
+  const groupA = [{ table: 3, product: 'weft', options: [{ key: 'weft-color-fashion' }, { key: 'weft-wavy' }] }];
+  const groupB = [{ table: 3, product: 'weft', options: [{ key: 'weft-wavy' }] }];
+  assert.deepEqual(sanitizeQuoteItems(items, groupA), items);
+  assert.deepEqual(sanitizeQuoteItems(items, groupB), [{ ...items[0], options: ['weft-wavy'], surchargeAmountsCents: { 'weft-wavy': 1000 } }]);
+});
+
+test('superseded quote calculations cannot publish their response or error', () => {
+  assert.equal(isLatestQuoteCalculation(4, 5), false);
+  assert.equal(isLatestQuoteCalculation(5, 5), true);
 });
 
 test('quote tab URLs preserve unrelated query values', () => {
