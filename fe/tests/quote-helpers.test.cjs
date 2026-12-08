@@ -1,17 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
+  assert.equal(formatUsd(126800, 'cents'), '$1,268.00');
+  assert.equal(formatUsd('1268.00'), '$1,268.00');
   assert.equal(formatVnd(4559641), '4.559.641 ₫');
   assert.equal(formatWeight(8), '8,0 kg');
 });
 
 test('quote line label uses Vietnamese catalog name and preserves entered quantity unit', () => {
-  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['bulk-tape', 'bulk-curly'] } }, [{ products: [{ table: 1, product: 'bulk', productLabel: 'Bulk' }] }]), 'Bulk – Double Drawn – 20" – Tape – Curly · 300 g');
+  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 300, unit: 'g', options: ['bulk-tape', 'bulk-curly'] } }, [{ products: [{ table: 1, product: 'bulk', productLabel: 'Bulk' }] }]), 'Tóc Bulk – Tóc đôi – 20" – Tóc nối Tape – Xoăn · 300 g');
   assert.equal(quoteLineLabel({ item: { table: 2, product: 'closure_5x5', lengthInch: 18, quantity: 3, unit: 'pcs' } }), 'Closure 5x5 – 18" · 3 cái');
-  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', lengthInch: 20, quantity: 0.5, unit: 'kg' } }), 'Bulk – 20" · 0.5 kg');
+  assert.equal(quoteLineLabel({ item: { table: 1, product: 'bulk', lengthInch: 20, quantity: 0.5, unit: 'kg' } }), 'Tóc Bulk – 20" · 0.5 kg');
 });
 
 test('initial quote destination commits the visible United States and its market group', () => {
@@ -38,6 +40,12 @@ test('payload builder includes optional override, voucher, shipping and lead fie
   assert.deepEqual(buildQuotePayload({ country: 'US', items: [], priceGroup: 'B', reason: 'Khách yêu cầu', voucherCode: 'MAY', chargeableWeightKg: '4.5', boxCm: { length: 20 }, carrier: 'UPS', leadId: 'l1' }), {
     country: 'US', items: [], priceGroup: 'B', reason: 'Khách yêu cầu', voucherCode: 'MAY', chargeableWeightKg: 4.5, boxCm: { length: 20 }, carrier: 'UPS', leadId: 'l1',
   });
+});
+
+test('price group override reason requires at least five trimmed characters', () => {
+  assert.equal(isValidPriceGroupReason('  abc  '), false);
+  assert.equal(isValidPriceGroupReason('  abcde  '), true);
+  assert.equal(isValidPriceGroupReason(''), false);
 });
 
 test('payload builder preserves the selected China region', () => {

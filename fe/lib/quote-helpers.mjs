@@ -1,4 +1,8 @@
-export const formatUsd = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(typeof amount === 'string' ? Number(amount) : Number(amount || 0));
+export const formatUsd = (amount, unit = 'dollars') => {
+  const numeric = Number(amount || 0);
+  const dollars = unit === 'cents' ? numeric / 100 : numeric;
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number.isFinite(dollars) ? dollars : 0);
+};
 export const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(amount || 0))} ₫`;
 export const formatWeight = (kg) => `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(kg || 0))} kg`;
 export function initialQuoteDestination() { return { country: 'US', group: 'A' }; }
@@ -10,22 +14,33 @@ export function quoteLineLabel(line, catalog = []) {
   const product = catalog.flatMap((g) => g.products || []).find((p) => p.product === item.product && Number(p.table) === Number(item.table));
   const rawProduct = String(item.product || '');
   const fallbackProduct = item.table === 1 ? 'Bulk' : item.table === 2 ? rawProduct.replace(/^closure_/, 'Closure ').replace(/^frontal_/, 'Frontal ').replaceAll('_', ' ×') : 'Weft';
-  const name = product?.productLabel || line.productLabel || line.description || fallbackProduct;
-  const grade = item.grade && item.table !== 2 ? ` – ${item.grade}` : '';
+  const name = localProductName(product?.productLabelVi || product?.productLabel || line.productLabel || line.description || fallbackProduct);
+  const grade = item.grade && item.table !== 2 ? ` – ${({ 'Double Drawn':'Tóc đôi', 'Super Double':'Tóc siêu kép', 'Single Drawn':'Tóc đơn', Luxury:'Luxury' })[item.grade] || item.grade}` : '';
   const inch = item.lengthInch ? ` – ${item.lengthInch}\"` : '';
-  const options = (item.options || []).map((code) => line.optionLabels?.[code] || codeLabel(code)).filter(Boolean);
+  const options = (item.options || []).map((code) => codeLabel(code, line.optionLabels?.[code])).filter(Boolean);
   const quantityValue = Number(item.quantity ?? line.quantity);
   const quantity = `${Number.isInteger(quantityValue) ? quantityValue : String(quantityValue)} ${unitLabel(item.unit || line.unit || (item.table === 2 ? 'pcs' : ''))}`.trim();
   return `${name}${grade}${inch}${options.length ? ` – ${options.join(' – ')}` : ''} · ${quantity}`;
 }
 function unitLabel(unit) { return ({ pcs: 'cái', piece: 'cái', pieces: 'cái' })[unit] || unit; }
-function codeLabel(code) {
-  const labels = { 'bulk-tape': 'Tape', 'bulk-curly': 'Curly', 'bulk-wavy': 'Wavy', 'closure-curly': 'Curly', 'closure-wavy': 'Wavy', 'bulk-weft': 'Weft' };
-  return labels[code] || String(code || '').replaceAll('_', ' ').replaceAll('-', ' ').replace(/\b\w/g, (x) => x.toUpperCase());
+function localProductName(value) {
+  const text = String(value || '');
+  if (/^bulk$/i.test(text) || /^bulk hair$/i.test(text)) return 'Tóc Bulk';
+  if (/^weft$/i.test(text) || /^weft hair$/i.test(text)) return 'Tóc Weft';
+  return text.replace(/^closure\s+/i, 'Closure ').replace(/^frontal\s+/i, 'Frontal ').replaceAll('_', ' ×');
+}
+function codeLabel(code, catalogLabel) {
+  const labels = { 'bulk-tape': 'Tóc nối Tape', 'bulk-curly': 'Xoăn', 'bulk-wavy': 'Gợn sóng', 'bulk-weft': 'Tóc may thành mành', 'bulk-u': 'Tóc nối chữ U', 'bulk-i': 'Tóc nối chữ I', 'bulk-v': 'Tóc nối chữ V', 'bulk-flat-tip': 'Tóc nối đầu dẹt', 'bulk-clip-in': 'Tóc kẹp', 'bulk-ponytail': 'Tóc đuôi ngựa', 'bulk-color-2-18': 'Màu #2–#18', 'bulk-color-light': 'Màu sáng #24, #613, #60, #1001…', 'weft-wavy': 'Gợn sóng', 'weft-curly': 'Xoăn', 'weft-bone-straight': 'Thẳng', 'weft-color-2-18': 'Màu #2–#18', 'weft-color-light': 'Màu sáng #24, #613, #60', 'weft-color-fashion': 'Màu nhuộm thời trang', 'closure-texture-wave': 'Gợn sóng', 'closure-texture-curly': 'Xoăn', 'closure-texture-bone-straight': 'Thẳng', 'closure-dark-color': 'Màu tối', 'closure-light-color': 'Màu sáng', 'frontal-texture-wave': 'Gợn sóng', 'frontal-texture-curly': 'Xoăn', 'frontal-texture-bone-straight': 'Thẳng', 'frontal-dark-color': 'Màu tối', 'frontal-light-color': 'Màu sáng' };
+  if (labels[code]) return labels[code];
+  const translated = { Curly:'Xoăn', Wavy:'Gợn sóng', Tape:'Tóc nối Tape', WEFT:'Tóc may thành mành', 'Clip-in':'Tóc kẹp', Ponytail:'Tóc đuôi ngựa', 'Dark color':'Màu tối', 'Light color':'Màu sáng', 'Bone straight':'Thẳng', 'Wave, Curly, Bone Straight':'Kiểu tóc Closure / Frontal', 'Make color #2 to #18':'Màu #2–#18', 'Make color #24, #613, #60, #1001…':'Màu sáng', 'Making wavy':'Gợn sóng', 'Making Curly':'Xoăn', 'Make bone straight':'Thẳng', 'Dyed to color Red, Blue, Pink, Green, Ash, Ombre…':'Màu nhuộm thời trang' };
+  if (translated[catalogLabel]) return translated[catalogLabel];
+  if (typeof catalogLabel === 'string' && /[À-ỹđĐ]/i.test(catalogLabel)) return catalogLabel;
+  return typeof code === 'string' && code.startsWith('#') ? code : 'Tùy chọn';
 }
 export const canQuote = (role) => role === 'admin' || role === 'sales_lead';
 export const canReadQuotes = (role) => ['admin', 'sales_lead', 'viewer'].includes(role);
 export const canManagePricing = (role) => role === 'admin';
+export const isValidPriceGroupReason = (reason) => typeof reason === 'string' && reason.trim().length >= 5;
 
 export function buildQuotePayload({ country, region, items, priceGroup, reason, voucherCode, noVoucher, noVoucherReason, chargeableWeightKg, boxCm, carrier, leadId }) {
   const payload = { country, items };
