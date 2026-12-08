@@ -15,13 +15,13 @@ export class PricingController {
   constructor(private readonly pricing: PricingService) {}
   @Get('catalog')
   @Roles('admin', 'sales_lead', 'viewer')
-  @ScopesAny('quotes:write', 'pricing:write')
+  @ScopesAny('quotes:read', 'quotes:write', 'pricing:write')
   catalog() {
     return this.pricing.catalog();
   }
   @Get('reference')
   @Roles('admin', 'sales_lead', 'viewer')
-  @ScopesAny('quotes:write', 'pricing:write')
+  @ScopesAny('quotes:read', 'quotes:write', 'pricing:write')
   reference() {
     return this.pricing.reference();
   }
@@ -54,7 +54,7 @@ export class PricingController {
   }
   @Get('reference-files/:filename')
   @Roles('admin', 'sales_lead', 'viewer')
-  @ScopesAny('quotes:write', 'pricing:write')
+  @ScopesAny('quotes:read', 'quotes:write', 'pricing:write')
   async referenceFile(@Param('filename') filename: string, @Res() response: Response) {
     const file = await this.pricing.referenceFilePath(filename);
     response.setHeader('Cache-Control', 'private, max-age=300');
@@ -102,6 +102,12 @@ export class PricingController {
   shippingAnomalies() {
     return this.pricing.shippingAnomalies();
   }
+  @Get('history')
+  @Roles('admin')
+  @Scopes('pricing:write')
+  history(@Query('collection') collection?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.pricing.historyPage(collection, page, limit);
+  }
   @Get('vouchers') @Roles('admin') @Scopes('pricing:write') vouchers() {
     return this.pricing.readCollection('vouchers');
   }
@@ -139,13 +145,13 @@ export class QuotesController {
   }
   @Get()
   @Roles('admin', 'sales_lead', 'viewer')
-  @Scopes('quotes:write')
+  @ScopesAny('quotes:read', 'quotes:write')
   list(@CurrentActor() actor: Actor, @Query('leadId') leadId?: string) {
     return this.pricing.listQuotes(actor, leadId);
   }
   @Get(':id')
   @Roles('admin', 'sales_lead', 'viewer')
-  @Scopes('quotes:write')
+  @ScopesAny('quotes:read', 'quotes:write')
   get(@Param('id') id: string, @CurrentActor() actor: Actor) {
     return this.pricing.getQuote(id, actor);
   }

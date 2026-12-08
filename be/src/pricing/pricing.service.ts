@@ -291,7 +291,7 @@ export class PricingService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    await createStartupIndexes([
+    const models = [
       this.prices,
       this.surcharges,
       this.groups,
@@ -301,12 +301,24 @@ export class PricingService implements OnModuleInit {
       this.history,
       this.quotes,
       this.quoteCounters,
-    ]);
-    await this.seedIfEmpty(this.prices, DEFAULT_PRICES);
-    await this.seedIfEmpty(this.surcharges, DEFAULT_SURCHARGES);
-    await this.seedIfEmpty(this.groups, DEFAULT_MARKET_GROUPS);
-    await this.seedIfEmpty(this.settings, DEFAULT_SETTINGS);
-    await this.seedIfEmpty(this.shipping, DEFAULT_SHIPPING.rates);
+    ];
+    // Pricing collections are dedicated and new. Existing deployments may already
+    // have a differently named index on one of them; report that condition without
+    // preventing the rest of the application from starting.
+    for (const model of models) {
+      try { await createStartupIndexes([model]); }
+      catch (error) { console.error(`Pricing index setup failed for ${model.collection.collectionName}`, error); }
+    }
+    for (const [model, values] of [
+      [this.prices, DEFAULT_PRICES],
+      [this.surcharges, DEFAULT_SURCHARGES],
+      [this.groups, DEFAULT_MARKET_GROUPS],
+      [this.settings, DEFAULT_SETTINGS],
+      [this.shipping, DEFAULT_SHIPPING.rates],
+    ] as Array<[Model<any>, any[]]>) {
+      try { await this.seedIfEmpty(model, values); }
+      catch (error) { console.error(`Pricing seed failed for ${model.collection.collectionName}`, error); }
+    }
   }
   private async seedIfEmpty(model: Model<any>, values: any[]) {
     if ((await model.countDocuments().exec()) === 0)
@@ -905,6 +917,18 @@ export class PricingService implements OnModuleInit {
   async readCollection(name: string) {
     const model = this.model(name);
     return this.records(model);
+  }
+  async historyPage(collection?: string, pageInput?: string, limitInput?: string) {
+    const allowed = new Set(['prices', 'surcharges', 'marketGroups', 'shippingRates', 'vouchers', 'settings']);
+    if (collection && !allowed.has(collection)) throw new BadRequestException('Danh mục lịch sử không hợp lệ');
+    const page = Math.max(1, Math.floor(Number(pageInput) || 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(limitInput) || 25)));
+    const filter = collection ? { 'data.collection': collection } : {};
+    const [rows, total] = await Promise.all([
+      this.history.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean().exec(),
+      this.history.countDocuments(filter).exec(),
+    ]);
+    return { rows: rows.map((row: any) => ({ ...(row.data ?? {}), _id: row._id, createdAt: row.createdAt })), page, limit, total, pages: Math.ceil(total / limit) };
   }
   async shippingAnomalies() {
     return this.shipping

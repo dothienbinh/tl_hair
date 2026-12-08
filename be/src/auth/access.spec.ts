@@ -48,6 +48,15 @@ describe('access decisions', () => {
     expect(scopesAllowedForRole('reporter', ['reports:read', 'leads:read'])).toEqual(['leads:read']);
   });
 
+  it('grants viewer quote read access without granting quote writes', () => {
+    expect(scopesAllowedForRole('viewer', ['quotes:read'])).toEqual([]);
+    expect(scopesAllowedForRole('viewer', ['quotes:write'])).toEqual(['quotes:write']);
+    expect(scopesAllowedForRole('sales_lead', ['quotes:read'])).toEqual([]);
+    const viewerBot: Actor = { kind: 'bot', id: 'viewer-key', role: 'viewer', scopes: ['quotes:read'], label: 'Viewer key' };
+    expect(decideAccess(viewerBot, { roles: ['admin', 'sales_lead', 'viewer'], scopesAny: ['quotes:read', 'quotes:write'] })).toEqual({ ok: true });
+    expect(decideAccess(viewerBot, { roles: ['admin', 'sales_lead'], scopes: ['quotes:write'] })).toMatchObject({ ok: false, status: 403 });
+  });
+
   it('lets a reporting bot read aggregates and keeps it off lead routes', () => {
     const reporter: Actor = { kind: 'bot', id: 'k3', role: 'reporter', scopes: ['reports:read'], label: 'reports' };
     expect(decideAccess(reporter, { roles: ['admin', 'reporter'], scopes: ['reports:read'] })).toEqual({ ok: true });

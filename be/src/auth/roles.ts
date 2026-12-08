@@ -19,6 +19,7 @@ export const SCOPES = [
   'imports:create',
   'imports:read',
   'quotes:write',
+  'quotes:read',
   'pricing:write',
   'orders:write',
   'leads:do_not_contact',
@@ -44,13 +45,14 @@ export const ROLE_SCOPES: Record<Role, readonly Scope[]> = {
     'media:delete',
     'export:leads',
     'quotes:write',
+    'quotes:read',
     'orders:write',
     'leads:do_not_contact',
     'outreach:write',
     'notes:read',
   ],
   lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create', 'crawl:write', 'notes:read'],
-  viewer: ['leads:read', 'media:read'],
+  viewer: ['leads:read', 'media:read', 'quotes:read'],
   reporter: ['reports:read', 'stats:read'],
 };
 
