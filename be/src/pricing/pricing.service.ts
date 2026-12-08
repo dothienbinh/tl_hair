@@ -734,12 +734,39 @@ export class PricingService implements OnModuleInit {
       );
     const regionSelections = new Map<string, { zone: string; region: string }>();
     if (zoneDefinition && (regionDefinition || zoneDefinition.ambiguous)) {
-      const allCountryRates = rates.filter((rate: any) => rate.countries?.includes(country));
-      const carriers = [...new Set((zoneDefinition.ambiguous ? allCountryRates : eligibleRates).map((rate: any) => rate.carrier))];
+      const regionZonesByCarrier = new Map<string, Set<string>>();
+      if (zoneDefinition.ambiguous) {
+        for (const region of zoneDefinition.regions) {
+          for (const [carrier, zone] of Object.entries(region.zones)) {
+            const zones = regionZonesByCarrier.get(carrier) ?? new Set<string>();
+            zones.add(zone);
+            regionZonesByCarrier.set(carrier, zones);
+          }
+        }
+      }
+      const carriers = [
+        ...new Set(
+          zoneDefinition.ambiguous
+            ? [...regionZonesByCarrier.keys()]
+            : eligibleRates.map((rate: any) => rate.carrier),
+        ),
+      ];
       for (const carrier of carriers) {
         const defaultCandidates = eligibleRates.filter((rate: any) => rate.carrier === carrier);
         const candidates = zoneDefinition.ambiguous
-          ? allCountryRates.filter((rate: any) => rate.carrier === carrier)
+          ? [...(regionZonesByCarrier.get(carrier) ?? [])]
+              .map((zone) =>
+                rates.find(
+                  (rate: any) =>
+                    rate.carrier === carrier &&
+                    rate.zone === zone &&
+                    (rate.perKg
+                      ? Math.ceil(weight) >= rate.weightKg &&
+                        Math.ceil(weight) <= rate.maxWeightKg
+                      : rate.weightKg === weight),
+                ),
+              )
+              .filter(Boolean)
           : defaultCandidates;
         const requestedZone = regionDefinition?.zones[carrier];
         const chosen = requestedZone

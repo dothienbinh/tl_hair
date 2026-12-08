@@ -170,6 +170,28 @@ describe('quote calculate API integration', () => {
     expect(Object.fromEntries(other.shipping.map((x: any) => [x.carrier, x.zone]))).toMatchObject({ 'UPS VN': '3', 'FedEx VN': 'W', 'DHL VN': 'Vùng 5' });
   });
 
+  it('uses the higher CN region zone even when only the cheaper zone lists CN', async () => {
+    const storedRates = DEFAULT_SHIPPING.rates.map((rate: any) => ({
+      ...rate,
+      countries: rate.carrier === 'UPS VN' && rate.zone === '3'
+        ? rate.countries.filter((country: string) => country !== 'CN')
+        : [...rate.countries],
+    }));
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(storedRates), model([]), model(DEFAULT_SETTINGS), model([]),
+      model([]), model([]), {} as any, {} as any, {} as any,
+    );
+
+    const request = { country: 'CN', chargeableWeightKg: 15, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const defaultRegion = await pricing.calculate(request);
+    const ups = defaultRegion.shipping.find((rate: any) => rate.carrier === 'UPS VN');
+    expect(ups).toMatchObject({ zone: '3', vnd: 6324445, chinaRegion: 'higher-priced' });
+
+    const otherRegion = await pricing.calculate({ ...request, region: 'other' });
+    expect(otherRegion.shipping.find((rate: any) => rate.carrier === 'UPS VN')).toMatchObject({ zone: '3', vnd: 6324445, chinaRegion: 'other' });
+  });
+
   it('rejects unknown voucher fields, deletes with audit history and declares calculate as HTTP 200', async () => {
     const deleted = { data: { code: 'OLD', name: 'Old', type: 'fixed', amountCents: 10 } };
     const vouchers: any = {
