@@ -8,6 +8,7 @@ describe('system-of-record migration', () => {
       _id: 'a',
       status: 'drafted',
       phone: '0901234567',
+      country: 'Việt Nam',
       instagramUrl: '@Salon.Name',
       website: 'https://www.Example.com/catalog',
       source: 'apify_google_maps',
@@ -17,6 +18,7 @@ describe('system-of-record migration', () => {
       status: 'converted',
       phone: '+84 90 123 4567',
       whatsapp: '0901234567',
+      country: 'Việt Nam',
       instagramUrl: 'https://instagram.com/salon.name/',
       website: 'example.com',
     }, seen);
@@ -45,6 +47,7 @@ describe('system-of-record migration', () => {
       _id: 'old',
       status: 'new',
       phone: '0901234567',
+      country: 'Việt Nam',
       googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=Salon&query_place_id=ChIJoldestplace',
     }, seen);
     const second = planLeadMigration({
@@ -94,6 +97,7 @@ describe('system-of-record migration', () => {
       _id: 'partial',
       status: 'qualified',
       phone: '0901234567',
+      country: 'Việt Nam',
       phoneE164: '+84901234567',
       phoneKeys: ['+84901234567'],
       dedupeKeys: ['phone:+84901234567'],
@@ -110,6 +114,7 @@ describe('system-of-record migration', () => {
       _id: 'a',
       status: 'qualified',
       phone: '0901234567',
+      country: 'Việt Nam',
       phoneE164: '+84901234567',
       phoneKeys: ['+84901234567'],
       instagramUrl: 'salon.name',
@@ -120,6 +125,7 @@ describe('system-of-record migration', () => {
       dedupeKeys: ['phone:+84901234567', 'instagram:salon.name', 'website:example.com'],
       dedupeConflict: false,
       hasPlaceId: false,
+      phoneNeedsReview: false,
       source: 'manual',
     };
     const plan = planLeadMigration(original, emptySeen());
@@ -127,23 +133,38 @@ describe('system-of-record migration', () => {
   });
 });
 
+  it('recomputes the potential score when it backfills a missing phoneE164', () => {
+    const plan = planLeadMigration({
+      _id: 'unnormalized',
+      status: 'new',
+      phone: '0901234567',
+      country: 'Việt Nam',
+      instagramUrl: 'salon.name',
+      website: 'example.com',
+      address: 'Hanoi',
+      email: 'a@b.vn',
+      source: 'manual',
+      score: 40,
+      potentialScore: 40,
+    }, emptySeen());
+    expect(plan.set.phoneE164).toBe('+84901234567');
+    expect(plan.set.potentialScore).toBe(90);
+    expect(plan.set.score).toBe(90);
+  });
+
 describe('lead rules', () => {
-  it('follows the status flow and lets a lead finder enrich only new or qualified leads', () => {
-    expect(canTransition('new', 'qualified')).toBe(true);
-    expect(canTransition('qualified', 'assigned')).toBe(true);
-    expect(canTransition('assigned', 'contacted')).toBe(true);
+  it('follows the six-status flow and permits scoped lead finders to enrich existing leads', () => {
+    expect(canTransition('new', 'contacted')).toBe(true);
     expect(canTransition('contacted', 'replied')).toBe(true);
     expect(canTransition('replied', 'interested')).toBe(true);
-    expect(canTransition('interested', 'quoted')).toBe(true);
-    expect(canTransition('quoted', 'sample')).toBe(true);
-    expect(canTransition('sample', 'won')).toBe(true);
-    expect(canTransition('interested', 'won')).toBe(false);
-    expect(canTransition('quoted', 'lost')).toBe(true);
+    expect(canTransition('interested', 'won')).toBe(true);
+    expect(canTransition('interested', 'lost')).toBe(true);
     expect(canTransition('new', 'won')).toBe(false);
-    expect(canTransition('contacted', 'archived')).toBe(true);
+    expect(canTransition('lost', 'new')).toBe(false);
     expect(canEnrichLead('lead_finder', 'new')).toBe(true);
     expect(canEnrichLead('lead_finder', 'qualified')).toBe(true);
-    expect(canEnrichLead('lead_finder', 'contacted')).toBe(false);
+    expect(canEnrichLead('lead_finder', 'contacted')).toBe(true);
+    expect(canEnrichLead('lead_finder', 'won')).toBe(true);
     expect(canEnrichLead('admin', 'won')).toBe(true);
     expect(canEnrichLead('sales_lead', 'new')).toBe(false);
     expect(canEnrichLead('viewer', 'new')).toBe(false);

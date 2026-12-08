@@ -37,6 +37,9 @@ export class CommercialDocumentRecord {
   @Prop()
   note?: string;
 
+  @Prop({ type: Object })
+  shipping?: { carrier?: string; amountVnd?: number; amountUsd?: number };
+
   @Prop({ required: true })
   actorType: string;
 

@@ -13,7 +13,7 @@ export class OutreachService {
       date: new Date().toISOString().slice(0, 10),
       business_name: lead.businessName,
       country: lead.country,
-      channel: index % 5 === 4 ? 'follow_up' : index % 2 === 0 ? 'instagram' : 'whatsapp',
+      channel: index % 2 === 0 ? 'instagram' : 'whatsapp',
       message: lead.messageDraft,
       approved: lead.status === 'approved',
       sent: false,

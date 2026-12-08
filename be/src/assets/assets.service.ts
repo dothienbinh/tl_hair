@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -7,6 +7,9 @@ import { PostItem } from '../posts/schemas/post-item.schema';
 import { ReelRender } from '../reels/schemas/reel-render.schema';
 import { MediaDelivery } from './schemas/media-delivery.schema';
 import { MediaFlag } from './schemas/media-flag.schema';
+import { MediaPost } from '../system-record/schemas';
+import { AuditService } from '../audit/audit.service';
+import { User } from '../auth/schemas/user.schema';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 
@@ -19,6 +22,12 @@ type StoredFile = {
   createdAt?: Date;
 };
 
+export function canMarkMediaPosted(allowRepost: boolean, previousPostCount: number, alreadyPostedByActor: boolean, previouslyPosted = false) {
+  if ((previousPostCount > 0 || previouslyPosted) && !allowRepost) return false;
+  if (allowRepost && alreadyPostedByActor) return false;
+  return true;
+}
+
 @Injectable()
 export class AssetsService {
   private readonly storageRoot: string;
@@ -29,6 +38,9 @@ export class AssetsService {
     @InjectModel(ReelRender.name) private readonly reelModel: Model<ReelRender>,
     @InjectModel(MediaFlag.name) private readonly flagModel: Model<MediaFlag>,
     @InjectModel(MediaDelivery.name) private readonly deliveryModel: Model<MediaDelivery>,
+    @InjectModel(MediaPost.name) private readonly mediaPostModel: Model<MediaPost>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly audit: AuditService,
   ) {
     this.storageRoot = resolve(process.cwd(), this.config.get<string>('UPLOAD_DIR', 'uploads'));
   }
@@ -102,6 +114,12 @@ export class AssetsService {
       }).lean().exec()
       : [];
     const posted = new Map(flags.map((flag) => [`${flag.folder}/${flag.filename}`, flag]));
+    const mediaIds = assets.map((asset) => `${asset.folder}/${asset.filename}`);
+    const mediaPosts = mediaIds.length
+      ? await this.mediaPostModel.find({ mediaId: { $in: mediaIds } }).sort({ postedAt: -1 }).lean().exec()
+      : [];
+    const postsByMedia = new Map<string, typeof mediaPosts>();
+    for (const post of mediaPosts) postsByMedia.set(post.mediaId, [...(postsByMedia.get(post.mediaId) ?? []), post]);
     const deliveries = assets.length
       ? await this.deliveryModel.find({
         $or: assets.map((asset) => ({ folder: asset.folder, filename: asset.filename })),
@@ -117,6 +135,15 @@ export class AssetsService {
     for (const asset of assets) {
       const flag = posted.get(`${asset.folder}/${asset.filename}`);
       asset.posted = flag?.posted === true;
+      asset.library = flag?.library ?? 'social';
+      asset.allowRepost = flag?.allowRepost === true;
+      asset.uploadedBy = flag?.uploadedBy;
+      asset.uploadedByLabel = flag?.uploadedByLabel;
+      asset.postedByLabel = flag?.actorLabel;
+      const posts = postsByMedia.get(`${asset.folder}/${asset.filename}`) ?? [];
+      asset.postCount = posts.length;
+      asset.postedByLabel = posts[0]?.userLabel ?? flag?.actorLabel;
+      asset.postedByUserIds = posts.map((post) => post.userId);
       asset.postedAt = flag?.postedAt ?? null;
       asset.postUrl = flag?.postUrl ?? null;
       asset.channel = flag?.channel ?? null;
@@ -126,18 +153,26 @@ export class AssetsService {
     return { folders, assets };
   }
 
-  describe(file: StoredFile) {
+  async describe(file: StoredFile, library: 'social' | 'gui_khach', actor: Actor) {
     const relativePath = relative(this.storageRoot, file.path);
     const folder = relativePath.split(sep).slice(0, 3).join('/');
-    return this.toAsset(file, folder);
+    const asset = this.toAsset(file, folder);
+    await this.flagModel.findOneAndUpdate(
+      { folder, filename: asset.filename },
+      { $set: { library, uploadedBy: actor.id, uploadedByLabel: actor.label } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    ).exec();
+    await this.audit.record({ action: 'media.upload', actor, targetType: 'media', targetId: `${folder}/${asset.filename}`, metadata: { library, size: file.size } });
+    return { ...asset, library, uploadedBy: actor.id, uploadedByLabel: actor.label };
   }
 
-  async deleteAsset(folder: string, filename: string) {
+  async deleteAsset(folder: string, filename: string, actor: Actor) {
     this.assertAssetPath(folder, filename);
     const target = resolve(this.storageRoot, folder, filename);
     try {
       await unlink(target);
       await this.flagModel.deleteOne({ folder, filename }).exec();
+      await this.audit.record({ action: 'media.delete', actor, targetType: 'media', targetId: `${folder}/${filename}` });
       return { deleted: true, folder, filename };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -197,7 +232,20 @@ export class AssetsService {
     const fileStat = await stat(target).catch(() => null);
     if (!fileStat?.isFile()) throw new NotFoundException('Không tìm thấy file trong Khu lưu trữ.');
     const postedAt = details?.postedAt ? new Date(details.postedAt) : new Date();
-    if (posted && Number.isNaN(postedAt.getTime())) throw new BadRequestException('postedAt is not a valid date');
+    const user = posted && actor.kind === 'user' ? await this.userModel.findById(actor.id).select('name').lean().exec() : null;
+    const actorLabel = user?.name?.trim() || actor.label;
+    if (posted && Number.isNaN(postedAt.getTime())) throw new BadRequestException('Thời điểm đăng không hợp lệ');
+    if (posted) {
+      const flagBefore = await this.flagModel.findOne({ folder, filename }).lean().exec();
+      const mediaId = `${folder}/${filename}`;
+      const priorPosts = await this.mediaPostModel.find({ mediaId }).lean().exec();
+      const priorUsers = new Set(priorPosts.map((item) => item.userId));
+      const alreadyPostedByActor = priorUsers.has(actor.id) || Boolean(flagBefore?.posted && priorPosts.length === 0 && flagBefore.actorId === actor.id);
+      if (!canMarkMediaPosted(Boolean(flagBefore?.allowRepost), priorPosts.length, alreadyPostedByActor, flagBefore?.posted === true)) {
+        throw new ConflictException(flagBefore?.allowRepost ? 'Bạn đã đăng media này rồi.' : 'Media đã được đăng; Admin cần bật cho phép đăng trùng.');
+      }
+      await this.mediaPostModel.create({ mediaId, userId: actor.id, userLabel: actorLabel, postedAt, postUrl: details?.postUrl?.trim() || undefined });
+    }
     const flag = await this.flagModel.findOneAndUpdate(
       { folder, filename },
       posted
@@ -209,11 +257,13 @@ export class AssetsService {
             channel: details?.channel,
             actorType: actor.kind,
             actorId: actor.id,
+            actorLabel,
           },
         }
         : { $set: { posted: false, actorType: actor.kind, actorId: actor.id }, $unset: { postedAt: 1, postUrl: 1, channel: 1 } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     ).exec();
+    if (posted) await this.audit.record({ action: 'media.mark_posted', actor, targetType: 'media', targetId: `${folder}/${filename}`, metadata: { postedAt: postedAt.toISOString(), postUrl: details?.postUrl ?? null } });
     return {
       folder,
       filename,
@@ -222,6 +272,14 @@ export class AssetsService {
       postUrl: flag.postUrl ?? null,
       channel: flag.channel ?? null,
     };
+  }
+
+  async setAllowRepost(folder: string, filename: string, allowRepost: boolean, actor: Actor) {
+    if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được cho phép đăng trùng');
+    this.assertAssetPath(folder, filename);
+    const flag = await this.flagModel.findOneAndUpdate({ folder, filename }, { $set: { allowRepost } }, { upsert: true, new: true, setDefaultsOnInsert: true }).exec();
+    await this.audit.record({ action: 'media.allow_repost', actor, targetType: 'media', targetId: `${folder}/${filename}`, metadata: { allowRepost } });
+    return { folder, filename, allowRepost: flag.allowRepost };
   }
 
   async assertCanSend(folder: string, filename: string, leadId: string) {
@@ -251,7 +309,7 @@ export class AssetsService {
       });
     } catch (error) {
       if (typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000) {
-        throw new ConflictException('This media item was already sent to the lead');
+        throw new ConflictException('Tài nguyên này đã được gửi cho khách');
       }
       throw error;
     }

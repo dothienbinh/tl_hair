@@ -8,20 +8,27 @@ export const SCOPES = [
   'leads:update_status',
   'leads:enrich',
   'messages:log',
-  'followups:schedule',
   'media:read',
   'media:upload',
   'media:mark_posted',
   'media:delete',
+  'media:write',
   'users:manage',
   'keys:manage',
   'export:leads',
   'imports:create',
   'imports:read',
   'quotes:write',
+  'quotes:read',
+  'pricing:write',
   'orders:write',
   'leads:do_not_contact',
   'reports:read',
+  'crawl:write',
+  'outreach:write',
+  'stats:read',
+  'notes:read',
+  'notes:write',
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -31,19 +38,22 @@ export const ROLE_SCOPES: Record<Role, readonly Scope[]> = {
     'leads:read',
     'leads:update_status',
     'messages:log',
-    'followups:schedule',
-    'media:read',
+      'media:read',
     'media:upload',
     'media:mark_posted',
+    'media:write',
     'media:delete',
     'export:leads',
     'quotes:write',
+    'quotes:read',
     'orders:write',
     'leads:do_not_contact',
+    'outreach:write',
+    'notes:read',
   ],
-  lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create'],
-  viewer: ['leads:read', 'media:read'],
-  reporter: ['reports:read'],
+  lead_finder: ['leads:create', 'leads:check', 'leads:read', 'leads:enrich', 'imports:create', 'crawl:write', 'notes:read'],
+  viewer: ['leads:read', 'media:read', 'quotes:read'],
+  reporter: ['reports:read', 'stats:read'],
 };
 
 export type Actor = {
@@ -61,6 +71,7 @@ export type AccessRequirement = {
   authenticatedOnly?: boolean;
   roles?: Role[];
   scopes?: Scope[];
+  scopesAny?: Scope[];
 };
 
 export type AccessDecision =
@@ -79,20 +90,24 @@ export function scopesAllowedForRole(role: Role, scopes: readonly Scope[]): Scop
  */
 export function decideAccess(actor: Actor | null, requirement: AccessRequirement): AccessDecision {
   if (requirement.isPublic) return { ok: true };
-  if (!actor) return { ok: false, status: 401, message: 'Authentication required' };
+  if (!actor) return { ok: false, status: 401, message: 'Yêu cầu xác thực' };
   if (requirement.authenticatedOnly) return { ok: true };
 
   const roles = requirement.roles ?? [];
   if (roles.length === 0) {
-    return { ok: false, status: 403, message: 'This route is not granted to any role' };
+    return { ok: false, status: 403, message: 'Thao tác này chưa được cấp cho vai trò nào' };
   }
   if (actor.role !== 'admin' && !roles.includes(actor.role)) {
-    return { ok: false, status: 403, message: 'Role is not allowed to perform this action' };
+    return { ok: false, status: 403, message: 'Vai trò không được phép thực hiện thao tác này' };
   }
   if (actor.kind === 'bot') {
     const scopes = requirement.scopes ?? [];
-    if (scopes.length === 0 || scopes.some((scope) => !actor.scopes.includes(scope))) {
-      return { ok: false, status: 403, message: 'API key is missing the required scope' };
+    const grants = new Set(actor.scopes);
+    if (grants.has('media:write')) { grants.add('media:read'); grants.add('media:upload'); grants.add('media:mark_posted'); }
+    const anyScopes = requirement.scopesAny ?? [];
+    if (scopes.length === 0 && anyScopes.length === 0 || scopes.some((scope) => !grants.has(scope))
+      || anyScopes.length > 0 && !anyScopes.some((scope) => grants.has(scope))) {
+      return { ok: false, status: 403, message: 'Khóa API thiếu quyền cần thiết' };
     }
   }
   return { ok: true };

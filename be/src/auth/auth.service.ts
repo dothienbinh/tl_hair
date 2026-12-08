@@ -14,7 +14,13 @@ import * as argon2 from 'argon2';
 import { Model } from 'mongoose';
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
-import { generateApiKey, isApiKeyUsable, readPresentedApiKey, safeEqualHex, sha256 } from './api-key.util';
+import {
+  generateApiKey,
+  isApiKeyUsable,
+  readPresentedApiKey,
+  safeEqualHex,
+  sha256,
+} from './api-key.util';
 import { readCookie, SESSION_COOKIE } from './cookies';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
@@ -32,6 +38,7 @@ type HeaderMap = Record<string, string | string[] | undefined>;
 @Injectable()
 export class AuthService implements OnModuleInit {
   private readonly logger = new Logger(AuthService.name);
+  private readonly apiKeyActorCache = new Map<string, { actor: Actor; expiresAt: number }>();
 
   constructor(
     @InjectModel(User.name) private readonly users: Model<User>,
@@ -53,7 +60,9 @@ export class AuthService implements OnModuleInit {
       if (!presented) return null;
       return this.authenticateApiKey(presented);
     }
-    const cookieHeader = Array.isArray(headers.cookie) ? headers.cookie[0] : headers.cookie;
+    const cookieHeader = Array.isArray(headers.cookie)
+      ? headers.cookie[0]
+      : headers.cookie;
     const token = readCookie(cookieHeader, SESSION_COOKIE);
     if (!token) return null;
     return this.authenticateSession(token);
@@ -62,8 +71,15 @@ export class AuthService implements OnModuleInit {
   async login(email: string, password: string, ip: string) {
     const normalized = email.trim().toLowerCase();
     await this.loginAttempts.assertAllowed(normalized, ip);
-    const user = await this.users.findOne({ email: normalized }).select('+passwordHash').exec();
-    if (!user?.active || !user.passwordHash || !(await argon2.verify(user.passwordHash, password))) {
+    const user = await this.users
+      .findOne({ email: normalized })
+      .select('+passwordHash')
+      .exec();
+    if (
+      !user?.active ||
+      !user.passwordHash ||
+      !(await argon2.verify(user.passwordHash, password))
+    ) {
       await this.loginAttempts.recordFailure(normalized, ip);
       throw new UnauthorizedException('Authentication required');
     }
@@ -85,9 +101,16 @@ export class AuthService implements OnModuleInit {
   }
 
   cookieOptions() {
-    const sameSiteSetting = (this.config.get<string>('SESSION_COOKIE_SAMESITE', 'lax') ?? 'lax').toLowerCase();
-    const sameSite = sameSiteSetting === 'none' || sameSiteSetting === 'strict' ? sameSiteSetting : 'lax';
-    const secure = this.config.get<string>('SESSION_COOKIE_SECURE', 'false') === 'true' || sameSite === 'none';
+    const sameSiteSetting = (
+      this.config.get<string>('SESSION_COOKIE_SAMESITE', 'lax') ?? 'lax'
+    ).toLowerCase();
+    const sameSite =
+      sameSiteSetting === 'none' || sameSiteSetting === 'strict'
+        ? sameSiteSetting
+        : 'lax';
+    const secure =
+      this.config.get<string>('SESSION_COOKIE_SECURE', 'false') === 'true' ||
+      sameSite === 'none';
     return {
       httpOnly: true,
       secure,
@@ -99,31 +122,52 @@ export class AuthService implements OnModuleInit {
 
   async profile(actor: Actor) {
     if (actor.kind === 'bot') {
-      return { kind: 'bot' as const, id: actor.keyId, name: actor.label, role: actor.role, scopes: actor.scopes };
+      return {
+        kind: 'bot' as const,
+        id: actor.keyId,
+        name: actor.label,
+        role: actor.role,
+        scopes: actor.scopes,
+      };
     }
     const user = await this.users.findById(actor.id).exec();
-    if (!user || !user.active) throw new UnauthorizedException('Authentication required');
+    if (!user || !user.active)
+      throw new UnauthorizedException('Authentication required');
     return this.toProfile(user);
   }
 
-  async changePassword(actor: Actor, input: ChangePasswordDto, currentToken: string | undefined) {
-    if (actor.kind !== 'user') throw new ForbiddenException('API keys cannot change a user password');
-    const user = await this.users.findById(actor.id).select('+passwordHash').exec();
-    if (!user?.active || !user.passwordHash) throw new UnauthorizedException('Authentication required');
+  async changePassword(
+    actor: Actor,
+    input: ChangePasswordDto,
+    currentToken: string | undefined,
+  ) {
+    if (actor.kind !== 'user')
+      throw new ForbiddenException('API keys cannot change a user password');
+    const user = await this.users
+      .findById(actor.id)
+      .select('+passwordHash')
+      .exec();
+    if (!user?.active || !user.passwordHash)
+      throw new UnauthorizedException('Authentication required');
     if (!(await argon2.verify(user.passwordHash, input.currentPassword))) {
       throw new BadRequestException('Current password is incorrect');
     }
-    const policyError = passwordPolicyError(input.newPassword, input.currentPassword);
+    const policyError = passwordPolicyError(
+      input.newPassword,
+      input.currentPassword,
+    );
     if (policyError) throw new BadRequestException(policyError);
     user.passwordHash = await argon2.hash(input.newPassword);
     user.markModified('passwordHash');
     user.mustChangePassword = false;
     await user.save();
     const currentHash = currentToken ? sha256(currentToken) : undefined;
-    await this.sessions.deleteMany({
-      userId: user._id.toString(),
-      ...(currentHash ? { tokenHash: { $ne: currentHash } } : {}),
-    }).exec();
+    await this.sessions
+      .deleteMany({
+        userId: user._id.toString(),
+        ...(currentHash ? { tokenHash: { $ne: currentHash } } : {}),
+      })
+      .exec();
     await this.audit.record({
       action: 'user.password_change',
       actor,
@@ -157,20 +201,16 @@ export class AuthService implements OnModuleInit {
     return this.users.find().sort({ createdAt: 1 }).exec();
   }
 
-  async listAssignees() {
-    const users = await this.users.find({ active: true }).sort({ name: 1 }).exec();
-    return users.map((user) => ({
-      id: user._id.toString(),
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    }));
-  }
-
   async createUser(input: CreateUserDto, actor: Actor) {
+    if (!['admin', 'sales_lead', 'viewer'].includes(input.role)) {
+      throw new BadRequestException(
+        'Người dùng chỉ có thể mang vai trò Admin, Sales hoặc Chỉ xem',
+      );
+    }
     const email = input.email.trim().toLowerCase();
     const existing = await this.users.findOne({ email }).exec();
-    if (existing) throw new ConflictException('A user with that email already exists');
+    if (existing)
+      throw new ConflictException('A user with that email already exists');
     const user = await this.users.create({
       email,
       name: input.name.trim(),
@@ -190,6 +230,11 @@ export class AuthService implements OnModuleInit {
   }
 
   async updateUser(id: string, input: UpdateUserDto, actor: Actor) {
+    if (input.role && !['admin', 'sales_lead', 'viewer'].includes(input.role)) {
+      throw new BadRequestException(
+        'Người dùng chỉ có thể mang vai trò Admin, Sales hoặc Chỉ xem',
+      );
+    }
     const user = await this.users.findById(id).exec();
     if (!user) throw new NotFoundException('User not found');
     await this.assertNotLastAdmin(user, input);
@@ -210,7 +255,11 @@ export class AuthService implements OnModuleInit {
       actor,
       targetType: 'user',
       targetId: user._id.toString(),
-      metadata: { role: user.role, active: user.active, passwordChanged: input.password !== undefined },
+      metadata: {
+        role: user.role,
+        active: user.active,
+        passwordChanged: input.password !== undefined,
+      },
     });
     return user;
   }
@@ -223,7 +272,9 @@ export class AuthService implements OnModuleInit {
   async createApiKey(input: CreateApiKeyDto, actor: Actor) {
     const rejected = scopesAllowedForRole(input.role, input.scopes);
     if (rejected.length) {
-      throw new BadRequestException(`Scopes are not allowed for role ${input.role}: ${rejected.join(', ')}`);
+      throw new BadRequestException(
+        `Scopes are not allowed for role ${input.role}: ${rejected.join(', ')}`,
+      );
     }
     const generated = generateApiKey();
     const key = await this.apiKeys.create({
@@ -239,7 +290,12 @@ export class AuthService implements OnModuleInit {
       actor,
       targetType: 'api_key',
       targetId: key._id.toString(),
-      metadata: { name: key.name, prefix: key.prefix, role: key.role, scopes: key.scopes },
+      metadata: {
+        name: key.name,
+        prefix: key.prefix,
+        role: key.role,
+        scopes: key.scopes,
+      },
     });
     return { ...this.toApiKeySummary(key), apiKey: generated.raw };
   }
@@ -247,6 +303,7 @@ export class AuthService implements OnModuleInit {
   async revokeApiKey(id: string, actor: Actor) {
     const key = await this.apiKeys.findById(id).exec();
     if (!key) throw new NotFoundException('API key not found');
+    this.apiKeyActorCache.delete(key.keyHash);
     if (!key.revokedAt) {
       key.revokedAt = new Date();
       await key.save();
@@ -261,20 +318,23 @@ export class AuthService implements OnModuleInit {
     return this.toApiKeySummary(key);
   }
 
-  async resolveAssignee(assignedTo: string) {
-    const value = assignedTo.trim();
-    if (!value) throw new BadRequestException('assignedTo is required');
-    const query = value.includes('@') ? { email: value.toLowerCase() } : { _id: value };
-    const user = await this.users.findOne({ ...query, active: true }).exec();
-    if (!user) throw new BadRequestException('assignedTo must be an active user id or email');
-    return { id: user._id.toString(), label: user.name };
+  async regenerateApiKey(id: string, actor: Actor) {
+    const key = await this.apiKeys.findById(id).exec();
+    if (!key) throw new NotFoundException('API key not found');
+    if (!key.revokedAt) await this.revokeApiKey(id, actor);
+    return this.createApiKey(
+      { name: key.name, role: key.role, scopes: key.scopes },
+      actor,
+    );
   }
 
   private async seedAdmin() {
     const email = this.config.get<string>('ADMIN_EMAIL')?.trim().toLowerCase();
     const password = this.config.get<string>('ADMIN_PASSWORD');
     if (!email || !password) {
-      this.logger.warn('ADMIN_EMAIL or ADMIN_PASSWORD is empty, so no admin user was seeded.');
+      this.logger.warn(
+        'ADMIN_EMAIL or ADMIN_PASSWORD is empty, so no admin user was seeded.',
+      );
       return;
     }
     const existing = await this.users.findOne({ email }).exec();
@@ -291,7 +351,9 @@ export class AuthService implements OnModuleInit {
   }
 
   private async authenticateSession(token: string): Promise<Actor | null> {
-    const session = await this.sessions.findOne({ tokenHash: sha256(token) }).exec();
+    const session = await this.sessions
+      .findOne({ tokenHash: sha256(token) })
+      .exec();
     if (!session || session.expiresAt.getTime() <= Date.now()) {
       if (session) await this.sessions.deleteOne({ _id: session._id }).exec();
       return null;
@@ -309,11 +371,36 @@ export class AuthService implements OnModuleInit {
   }
 
   private async authenticateApiKey(presented: string): Promise<Actor | null> {
-    const key = await this.apiKeys.findOne({ keyHash: sha256(presented) }).exec();
-    if (!key || !isApiKeyUsable(key) || !safeEqualHex(key.keyHash, sha256(presented))) return null;
+    const presentedHash = sha256(presented);
+    const cached = this.apiKeyActorCache.get(presentedHash);
+    if (cached && cached.expiresAt > Date.now()) return cached.actor;
+    if (cached) this.apiKeyActorCache.delete(presentedHash);
+    const key = await this.apiKeys
+      .findOne({ keyHash: presentedHash })
+      .exec();
+    if (
+      !key ||
+      !isApiKeyUsable(key) ||
+      !safeEqualHex(key.keyHash, presentedHash)
+    )
+      return null;
     key.lastUsedAt = new Date();
     await key.save();
-    return {
+    await this.audit.record({
+      action: 'api_key.use',
+      actor: {
+        kind: 'bot',
+        id: key._id.toString(),
+        keyId: key._id.toString(),
+        role: key.role,
+        scopes: key.scopes,
+        label: key.name,
+      },
+      targetType: 'api_key',
+      targetId: key._id.toString(),
+      metadata: { scopes: key.scopes },
+    });
+    const result: Actor = {
       kind: 'bot',
       id: key._id.toString(),
       keyId: key._id.toString(),
@@ -321,6 +408,8 @@ export class AuthService implements OnModuleInit {
       scopes: key.scopes,
       label: key.name,
     };
+    this.apiKeyActorCache.set(presentedHash, { actor: result, expiresAt: Date.now() + 60_000 });
+    return result;
   }
 
   private async assertNotLastAdmin(user: UserDocument, input: UpdateUserDto) {
@@ -328,8 +417,11 @@ export class AuthService implements OnModuleInit {
     const nextActive = input.active ?? user.active;
     const remainsAdmin = nextRole === 'admin' && nextActive;
     if (user.role === 'admin' && user.active && !remainsAdmin) {
-      const admins = await this.users.countDocuments({ role: 'admin', active: true }).exec();
-      if (admins <= 1) throw new BadRequestException('Cannot remove the last active admin');
+      const admins = await this.users
+        .countDocuments({ role: 'admin', active: true })
+        .exec();
+      if (admins <= 1)
+        throw new BadRequestException('Cannot remove the last active admin');
     }
   }
 
@@ -344,7 +436,9 @@ export class AuthService implements OnModuleInit {
     };
   }
 
-  private toApiKeySummary(key: ApiKey & { _id: { toString(): string }; createdAt?: Date }) {
+  private toApiKeySummary(
+    key: ApiKey & { _id: { toString(): string }; createdAt?: Date },
+  ) {
     return {
       id: key._id.toString(),
       name: key.name,

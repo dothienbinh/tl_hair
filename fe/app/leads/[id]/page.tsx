@@ -1,9 +1,7 @@
-'use client';
+"use client";
 
-import { useParams } from 'next/navigation';
-import { LeadDetail } from '../../../components/lead-detail';
+import { SystemLeadDetail } from "../../../components/system-screens";
 
 export default function LeadDetailPage() {
-  const params = useParams<{ id: string }>();
-  return <LeadDetail id={params.id} />;
+  return <SystemLeadDetail />;
 }

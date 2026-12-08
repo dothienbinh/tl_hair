@@ -1,16 +1,23 @@
 import type { Metadata } from 'next';
 import { AuthGate } from '../components/auth-gate';
+import { ToastProvider } from '../components/toast-provider';
 import './globals.css';
+import './tokens.css';
+import './components.css';
+import './design-extra.css';
+import './phase-two.css';
+import './pricing.css';
 
 export const metadata: Metadata = {
-  title: 'TL Hair | Sales Command Center',
-  description: 'Bảng điều hành lead, outreach và nội dung của TL Hair.',
+  title: 'TL Hair',
+  description: 'Khách hàng và báo cáo của TL Hair.',
+  icons: { icon: '/logo-icon.svg' },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="vi">
-      <body><AuthGate>{children}</AuthGate></body>
+      <body><ToastProvider><AuthGate>{children}</AuthGate></ToastProvider></body>
     </html>
   );
 }
