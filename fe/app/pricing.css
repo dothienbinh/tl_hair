@@ -14,3 +14,28 @@
 @media(max-width:720px){.voucher-controls form{grid-template-columns:1fr}.voucher-controls form .btn{width:100%}.china-warning-form{grid-column:1/-1}}
 .action-dialog{width:min(520px,calc(100vw - 32px));padding:22px}.action-dialog>p{color:#475569;line-height:1.55}.action-dialog .quote-field textarea{min-height:110px;padding:10px;resize:vertical}.action-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.action-dialog [aria-invalid=true]{border-color:#b42318}.surcharge-table-wrap{overflow:auto;margin:14px 0;border:1px solid #e2e7ef;border-radius:9px}.surcharge-table{width:100%;border-collapse:collapse;min-width:760px}.surcharge-table th,.surcharge-table td{padding:9px 10px;border-bottom:1px solid #e2e7ef;text-align:left;vertical-align:middle}.surcharge-table th{background:#f8fafc;color:#64748b;font-size:12px}.surcharge-table input,.surcharge-table select,.setting-row select,.setting-row input,.market-group-row input{height:36px;padding:0 9px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#0f172a}.surcharge-table td:first-child input{min-width:180px;width:100%}.surcharge-applies{display:grid;grid-template-columns:100px minmax(120px,1fr);gap:6px}.surcharge-applies select{min-width:0;width:100%}.settings-money{display:inline-flex;align-items:center;gap:6px;min-width:130px;padding:0 7px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}.settings-money input{width:100%;border:0;text-align:right}.settings-money-preview{display:block;color:#64748b;font-size:11px;font-variant-numeric:tabular-nums}.surcharge-range{display:flex;align-items:center;gap:5px}.surcharge-range label{display:flex;align-items:center;gap:3px;white-space:nowrap;color:#64748b;font-size:11px}.surcharge-range input{width:82px}.market-groups-editor,.settings-records{display:grid;gap:10px;margin:14px 0}.market-group-row,.setting-row{padding:14px;border:1px solid #e2e7ef;border-radius:9px;background:#fff}.market-group-row>header,.setting-row>header{display:flex;align-items:center;gap:12px;margin-bottom:12px}.market-group-row>header>strong{min-width:80px}.market-group-row>header .record-field{flex:1}.market-group-row>header .record-checkbox{min-width:240px}.country-chip-editor{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:end;gap:8px}.country-chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;min-height:32px;padding:8px;border:1px solid #e2e7ef;border-radius:8px;background:#f8fafc}.country-chip{padding:5px 9px;border:1px solid #cbd5e1;border-radius:99px;background:#fff;color:#334155;font-size:12px;cursor:pointer}.country-chip span{margin-left:4px;color:#64748b}.setting-inputs{display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:10px}.setting-row>header .btn{margin-left:auto}.settings-save-bar{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:18px}.settings-save-bar>span{margin-right:auto;color:#8a4b08;font-size:12px}.record-field select{width:100%;height:36px;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#0f172a}
 @media(max-width:720px){.market-group-row>header{align-items:stretch;flex-direction:column}.market-group-row>header .record-checkbox{min-width:0}.country-chip-editor{grid-template-columns:1fr}.country-chip-editor>.btn{width:100%}.setting-inputs{grid-template-columns:1fr}.settings-save-bar{align-items:stretch;flex-direction:column}.surcharge-table{min-width:690px}.action-dialog footer{flex-direction:column-reverse}.action-dialog footer .btn{width:100%}}
+
+.pricing-page,.quote-page{min-width:0;max-width:100%;overflow-x:clip}
+.pricing-tabs{scroll-snap-type:x proximity;scroll-padding-inline:18px;overscroll-behavior-inline:contain;scrollbar-width:thin}
+.pricing-tabs button{scroll-snap-align:center}
+.reference-image{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.reference-image.is-dragging{cursor:grabbing}
+.reference-image img{pointer-events:none;-webkit-user-drag:none}
+.settings-editor,.setting-row,.market-group-row,.reference-upload{min-width:0;max-width:100%}
+@media(max-width:720px){
+  .pricing-page,.quote-page{width:100%;padding-right:12px;padding-left:12px}
+  .pricing-tabs{gap:14px;margin-right:-12px;margin-left:-12px;padding-right:12px;padding-left:12px;mask-image:linear-gradient(to right,transparent 0,#000 12px,#000 calc(100% - 22px),transparent)}
+  .quote-form-column{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+  .quote-mobile-total{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));}
+  .quote-grid,.quote-grid-3{min-width:0}
+  .quote-field,.quote-field select,.quote-field input{min-width:0;max-width:100%}
+  .quote-grade-field{grid-column:1/-1}
+  .quote-grade-field select{font-size:13px}
+  .quote-card>header,.quote-item-head{min-width:0;flex-wrap:wrap}
+  .quote-item-head strong{min-width:0;overflow-wrap:anywhere}
+  .reference-upload{align-items:stretch;flex-direction:column}
+  .reference-upload label,.reference-upload input{min-width:0;width:100%}
+  .reference-upload button{width:100%;white-space:normal}
+  .setting-row>header{align-items:flex-start;flex-wrap:wrap}
+  .settings-save-bar{min-width:0}
+}
