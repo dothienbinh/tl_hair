@@ -6,6 +6,24 @@ export const formatUsd = (amount, unit = 'dollars') => {
 export const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(amount || 0))} ₫`;
 export const formatWeight = (kg) => `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(kg || 0))} kg`;
 export function initialQuoteDestination() { return { country: 'US', group: 'A' }; }
+export function quoteCountryInputValue(country, countries, query) {
+  if (query !== null && query !== undefined) return query;
+  return countries?.find((row) => row.code === country)?.label || country || '';
+}
+export function quoteTabHref(tab, search = '') {
+  const params = new URLSearchParams(search);
+  params.delete('view');
+  const query = params.toString();
+  return `${tab === 'saved' ? '/bao-gia/da-luu' : '/bao-gia'}${query ? `?${query}` : ''}`;
+}
+export function formatZoneLabel(carrier, zone) {
+  const value = String(zone ?? '').trim();
+  if (!value) return '';
+  if (/^(?:vùng|zone)\s/i.test(value)) return value;
+  if (carrier === 'UPS VN' && /^\d+(?:\.\d+)?$/.test(value)) return `Vùng ${value}`;
+  if (carrier === 'FedEx VN' && /^[A-Z]+$/i.test(value)) return `Zone ${value}`;
+  return value;
+}
 export function isValidQuoteDraft(draft) {
   return draft?.version === 1 && typeof draft.country === 'string' && /^[A-Z]{2}$/.test(draft.country) && Array.isArray(draft.items) && draft.items.every((item) => item && typeof item.id === 'string' && [1, 2, 3].includes(Number(item.table)) && typeof item.product === 'string' && Number.isFinite(Number(item.quantity)) && Array.isArray(item.options) && item.surchargeAmountsCents && typeof item.surchargeAmountsCents === 'object');
 }

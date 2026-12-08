@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText } = require('../lib/quote-helpers.mjs');
+const { formatUsd, formatVnd, formatWeight, quoteLineLabel, initialQuoteDestination, isValidQuoteDraft, isValidPriceGroupReason, canQuote, canReadQuotes, canManagePricing, buildQuotePayload, buildQuoteCopyText, quoteCountryInputValue, quoteTabHref, formatZoneLabel } = require('../lib/quote-helpers.mjs');
 
 test('formats quoted USD and VND with fixed locale conventions', () => {
   assert.equal(formatUsd(1234.5), '$1,234.50');
@@ -18,6 +18,27 @@ test('quote line label uses Vietnamese catalog name and preserves entered quanti
 
 test('initial quote destination commits the visible United States and its market group', () => {
   assert.deepEqual(initialQuoteDestination(), { country: 'US', group: 'A' });
+});
+
+test('country input follows selected country unless a search is active', () => {
+  const countries = [{ code: 'US', label: 'Hoa Kỳ · US' }, { code: 'NG', label: 'Nigeria · NG' }];
+  assert.equal(quoteCountryInputValue('NG', countries, null), 'Nigeria · NG');
+  assert.equal(quoteCountryInputValue('NG', countries, 'Nig'), 'Nig');
+  assert.equal(quoteCountryInputValue('NG', countries, ''), '');
+});
+
+test('quote tab URLs preserve unrelated query values', () => {
+  assert.equal(quoteTabHref('saved', 'lead=abc&view=saved'), '/bao-gia/da-luu?lead=abc');
+  assert.equal(quoteTabHref('calculate', 'lead=abc&view=saved'), '/bao-gia?lead=abc');
+});
+
+test('zone labels prefix raw carrier zones once', () => {
+  assert.equal(formatZoneLabel('UPS VN', '6'), 'Vùng 6');
+  assert.equal(formatZoneLabel('UPS VN', 'Vùng 6'), 'Vùng 6');
+  assert.equal(formatZoneLabel('FedEx VN', 'M'), 'Zone M');
+  assert.equal(formatZoneLabel('FedEx VN', 'Zone H'), 'Zone H');
+  assert.equal(formatZoneLabel('DHL VN', 'Vùng 10'), 'Vùng 10');
+  assert.equal(formatZoneLabel('DHL SIN', 'Zone 8 B'), 'Zone 8 B');
 });
 
 test('draft validation accepts the supported shape and safely rejects mismatches', () => {
