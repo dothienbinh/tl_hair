@@ -58,15 +58,21 @@ describe('SalesTrackingService', () => {
     return svc as SalesTrackingService & Record<string, any>;
   }
 
-  it('projects by daily quota times active Sales and preserves 21–40 tomorrow with one Sales', () => {
+  it('projects from after the current queue using daily quota times active Sales', () => {
     const today = new Date('2026-12-16T17:00:00.000Z');
-    expect(projectedDateForRank(today, 21, 20, 1)).toEqual(
+    expect(projectedDateForRank(today, 21, 20, 1, 20)).toEqual(
+      new Date('2026-12-16T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 40, 20, 1, 20)).toEqual(
+      new Date('2026-12-16T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 41, 20, 1, 20)).toEqual(
       new Date('2026-12-17T17:00:00.000Z'),
     );
-    expect(projectedDateForRank(today, 40, 20, 1)).toEqual(
+    expect(projectedDateForRank(today, 201, 50, 3, 50)).toEqual(
       new Date('2026-12-17T17:00:00.000Z'),
     );
-    expect(projectedDateForRank(today, 41, 20, 2)).toEqual(
+    expect(projectedDateForRank(today, 201, 50, 3, 50)).toEqual(
       new Date('2026-12-17T17:00:00.000Z'),
     );
   });
@@ -377,6 +383,7 @@ describe('SalesTrackingService', () => {
   });
 
   it('excludes current queues after ranking the complete shared eligible order', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-16T17:00:00.000Z'));
     const eligible = Array.from({ length: 45 }, (_, i) => ({
       _id: `lead-${i + 1}`,
     }));
@@ -398,17 +405,10 @@ describe('SalesTrackingService', () => {
       eligible.slice(40).map((x) => x._id),
     );
     expect(result.items.map((x: any) => x.rank)).toEqual([41, 42, 43, 44, 45]);
-    expect(
-      result.items.every(
-        (x: any) =>
-          new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Asia/Ho_Chi_Minh',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-          }).format(x.projectedAt) === '2026-12-17',
-      ),
-    ).toBe(true);
+    expect(result.items.map((x: any) => x.projectedAt)).toEqual(
+      Array(5).fill(new Date('2026-12-16T17:00:00.000Z')),
+    );
+    jest.useRealTimers();
   });
 
   it('returns per-sales current queues and de-duplicates all-sales mode', async () => {
@@ -464,6 +464,47 @@ describe('SalesTrackingService', () => {
     }) as any;
     const result = await svc.upcoming();
     expect(result).toMatchObject({ pageSize: 120, dailyLimit: 20, activeSales: 2 });
+  });
+
+  it('limits the initial upcoming window to three days of full eligible ranks and pages after it', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-16T17:00:00.000Z'));
+    const eligible = Array.from({ length: 1000 }, (_, i) => ({
+      _id: `lead-${i + 1}`,
+    }));
+    const salesUsers = [
+      { _id: 'sale-a', name: 'A' },
+      { _id: 'sale-b', name: 'B' },
+      { _id: 'sale-c', name: 'C' },
+    ];
+    const svc = service({
+      users: { find: jest.fn(() => chain(salesUsers)) },
+      leadService: {
+        trackingDailyLimit: jest.fn().mockResolvedValue(50),
+        trackingEligibleOrder: jest.fn().mockResolvedValue(eligible),
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest.fn(async (actor: any) => ({
+          leads: actor.id === 'sale-a' ? eligible.slice(0, 50) : [],
+        })),
+      },
+    }) as any;
+
+    const firstPage = await svc.upcoming();
+    expect(firstPage).toMatchObject({ pageSize: 450, startIndex: 0, total: 950 });
+    expect(firstPage.items).toHaveLength(400);
+    expect(firstPage.items[0].rank).toBe(51);
+    expect(firstPage.items.at(-1).rank).toBe(450);
+    expect(firstPage.items[0].projectedAt).toEqual(new Date('2026-12-16T17:00:00.000Z'));
+    expect(firstPage.items[149].projectedAt).toEqual(new Date('2026-12-16T17:00:00.000Z'));
+    expect(firstPage.items[150].projectedAt).toEqual(new Date('2026-12-17T17:00:00.000Z'));
+    expect(firstPage.items[299].projectedAt).toEqual(new Date('2026-12-17T17:00:00.000Z'));
+    expect(firstPage.items[300].projectedAt).toEqual(new Date('2026-12-18T17:00:00.000Z'));
+    expect(firstPage.items.at(-1).projectedAt).toEqual(new Date('2026-12-18T17:00:00.000Z'));
+
+    const secondPage = await svc.upcoming(2);
+    expect(secondPage.startIndex).toBe(400);
+    expect(secondPage.items[0].rank).toBe(451);
+    expect(secondPage.items).toHaveLength(450);
+    jest.useRealTimers();
   });
 
   it('returns counts only to a stats:read bot', async () => {

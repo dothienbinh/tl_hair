@@ -1,6 +1,7 @@
-export function projectedQueueDate(today: string, rank: number, dailyLimit: number, activeSales = 1) {
+export function projectedQueueDate(today: string, rank: number, dailyLimit: number, activeSales = 1, currentQueueCount = 0) {
   const date = new Date(`${today}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + Math.ceil(rank / Math.max(1, dailyLimit * activeSales)) - 1);
+  const offset = rank - currentQueueCount;
+  date.setUTCDate(date.getUTCDate() + Math.max(0, Math.ceil(offset / Math.max(1, dailyLimit * activeSales)) - 1));
   return date.toISOString().slice(0, 10);
 }
 

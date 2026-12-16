@@ -14,13 +14,17 @@ export function projectedDateForRank(
   rank: number,
   dailyLimit: number,
   activeSales: number,
+  currentQueueCount = 0,
 ) {
   const date = new Date(today);
   const divisor = Math.max(
     1,
     dailyLimit * (SALES_TRACKING.projectionSalesMultiplier ? activeSales : 1),
   );
-  date.setUTCDate(date.getUTCDate() + Math.ceil(rank / divisor) - 1);
+  const offset = SALES_TRACKING.projectionCountsFromAfterCurrentQueue
+    ? rank - currentQueueCount
+    : rank;
+  date.setUTCDate(date.getUTCDate() + Math.max(0, Math.ceil(offset / divisor) - 1));
   return date;
 }
 
@@ -332,8 +336,6 @@ export class SalesTrackingService {
     const pageSize = requestedPageSize
       ? Math.min(200, Math.max(1, requestedPageSize))
       : dailyLimit * Math.max(1, activeSales) * 3;
-    const skip = (Math.max(1, page) - 1) * pageSize;
-    const limit = pageSize;
     const activeQueueIds = new Set<string>();
     await Promise.all(
       sales.entities.map(async (entity) => {
@@ -344,9 +346,22 @@ export class SalesTrackingService {
       }),
     );
     const start = zonedDayRange().start;
+    const currentQueueCount = eligible.filter((lead: any) =>
+      activeQueueIds.has(String(lead._id)),
+    ).length;
     const rows = eligible
       .map((lead: any, index: number) => ({ lead, rank: index + 1 }))
       .filter((x) => !activeQueueIds.has(String(x.lead._id)));
+    const currentPage = Math.max(1, page);
+    const initialWindowCount = Math.max(0, pageSize - currentQueueCount);
+    const skip = requestedPageSize !== undefined
+      ? (currentPage - 1) * pageSize
+      : currentPage === 1
+        ? 0
+        : initialWindowCount + (currentPage - 2) * pageSize;
+    const limit = requestedPageSize === undefined && currentPage === 1
+      ? initialWindowCount
+      : pageSize;
     const items = rows.slice(skip, skip + limit).map(({ lead, rank }) => ({
       ...lead,
       rank,
@@ -356,16 +371,23 @@ export class SalesTrackingService {
           (start.getTime() - new Date(lead.createdAt).getTime()) / 86400000,
         ),
       ),
-      projectedAt: projectedDateForRank(start, rank, dailyLimit, activeSales),
+      projectedAt: projectedDateForRank(
+        start,
+        rank,
+        dailyLimit,
+        activeSales,
+        currentQueueCount,
+      ),
     }));
     return {
       items,
       total: rows.length,
       page: Math.max(1, page),
-      pageSize: limit,
+      pageSize,
+      startIndex: skip,
       dailyLimit,
       activeSales,
-      note: `Ước tính. Thứ hạng tính trên toàn bộ danh sách đủ điều kiện trước khi bỏ các lead đang trong hàng đợi hiện tại; dự kiến = hôm nay + ceil(hạng / (${dailyLimit} × ${activeSales} sales đang hoạt động)) − 1 ngày.`,
+      note: `Ước tính. Thứ hạng tính trên toàn bộ danh sách đủ điều kiện trước khi bỏ các lead đang trong hàng đợi hiện tại. Dự kiến = hôm nay + ceil((${SALES_TRACKING.projectionCountsFromAfterCurrentQueue ? `hạng − ${currentQueueCount} lead đang trong hàng đợi` : 'hạng'}) / (${dailyLimit} × ${activeSales} sales đang hoạt động)) − 1 ngày.`,
     };
   }
 

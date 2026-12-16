@@ -32,6 +32,7 @@ type Payload = {
   total?: number;
   page?: number;
   pageSize?: number;
+  startIndex?: number;
   current?: Record<string, any>[];
   held?: Record<string, any>[];
   queues?: {
@@ -636,8 +637,8 @@ export default function SalesTrackingPage() {
           <div className="sales-tracking__pagination">
             <span>
               Hiển thị{" "}
-              {rows.items?.length ? (page - 1) * (rows.pageSize ?? 30) + 1 : 0}–
-              {(page - 1) * (rows.pageSize ?? 30) + (rows.items?.length ?? 0)} /{" "}
+              {rows.items?.length ? (rows.startIndex ?? (page - 1) * (rows.pageSize ?? 30)) + 1 : 0}–
+              {(rows.startIndex ?? (page - 1) * (rows.pageSize ?? 30)) + (rows.items?.length ?? 0)} /{" "}
               {rows.total ?? 0}
             </span>
             <button disabled={page <= 1} onClick={() => setPage(page - 1)}>

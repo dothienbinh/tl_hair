@@ -37,8 +37,9 @@ export class SalesTrackingController {
 
   /**
    * Response: { items: [{ rank, projectedAt, ...lead }], total, page, pageSize,
-   * dailyLimit, activeSales, note }. rank is the position in the complete eligible
-   * order; projectedAt is the estimated queue date.
+   * startIndex, dailyLimit, activeSales, note }. rank is the position in the complete
+   * eligible order; projectedAt is the estimated queue date. The default first
+   * window ends after three days of full eligible ranks, before queued leads are removed.
    */
   @Get('upcoming')
   @Roles('admin', 'viewer', 'sales_lead')
