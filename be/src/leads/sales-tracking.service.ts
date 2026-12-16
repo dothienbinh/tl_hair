@@ -679,8 +679,8 @@ export class SalesTrackingService {
             )
             .join(' · '),
           `${x.messageCounts?.outbound ?? 0} / ${x.messageCounts?.inbound ?? 0}`,
-          x.orderValue == null
-            ? ''
+          x.status !== 'won' || x.orderValue == null
+            ? '—'
             : String(x.orderCurrency ?? 'USD').toUpperCase() === 'USD'
               ? `$${Number(x.orderValue).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(x.orderValue)) ? 0 : 2, maximumFractionDigits: 2 })}`
               : `${Number(x.orderValue).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(x.orderValue)) ? 0 : 2, maximumFractionDigits: 2 })} ${String(x.orderCurrency).toUpperCase()}`,

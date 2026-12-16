@@ -315,6 +315,9 @@ describe('SalesTrackingService', () => {
       contacted_at: new Date('2026-12-16T10:00:00Z'),
       contactedChannels: ['instagram'],
       potentialScore: 42,
+      status: 'won',
+      orderValue: 1250,
+      orderCurrency: 'USD',
     };
     const svc = service({
       leads: {
@@ -354,6 +357,8 @@ describe('SalesTrackingService', () => {
       potentialScore: 42,
       contactedChannels: ['instagram', 'whatsapp'],
       messageCounts: { outbound: 3, inbound: 2 },
+      orderValue: 1250,
+      orderCurrency: 'USD',
     });
   });
 
@@ -369,7 +374,7 @@ describe('SalesTrackingService', () => {
           contacted_at: new Date('2026-12-16T10:00:00Z'),
           contacted_by_unknown: true,
           ownerLabel: 'Bot sales',
-          status: 'contacted',
+          status: 'won',
           lastActivityAt: new Date('2026-12-16T11:00:00Z'),
           type: 'hair salon',
           orderValue: 1234.5,
@@ -386,7 +391,7 @@ describe('SalesTrackingService', () => {
     );
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(csv).toContain('Khách hàng,Loại khách hàng,Điểm,Kênh,Tin gửi/nhận,Giá trị đơn');
-    expect(csv).toContain('"Salon A","Salon tóc","42","IG · WhatsApp","3 / 2","$1,234.50","Không rõ","Bot sales","16/12/2026 17:00","Đã liên hệ"');
+    expect(csv).toContain('"Salon A","Salon tóc","42","IG · WhatsApp","3 / 2","$1,234.50","Không rõ","Bot sales","16/12/2026 17:00","Thành công"');
   });
 
   it('keeps non-USD order currency in CSV without conversion and validates CSV dates', async () => {
@@ -401,6 +406,22 @@ describe('SalesTrackingService', () => {
     expect(csv).toContain('"500,000 VND"');
     svc.contacted = SalesTrackingService.prototype.contacted.bind(svc);
     await expect(svc.csv(actor, { from: '2026-12-17', to: '2026-12-16' })).rejects.toThrow(BadRequestException);
+  });
+
+  it('shows no order value in CSV unless the lead is won', async () => {
+    const svc = service() as any;
+    svc.contacted = jest.fn().mockResolvedValue({
+      items: [{ businessName: 'Salon C', status: 'contacted', orderValue: 900, orderCurrency: 'USD' }],
+      total: 1,
+      pageSize: 30,
+    });
+    const csv = await svc.csv(
+      { kind: 'user', role: 'admin', id: 'admin', scopes: [], label: 'Admin' },
+      {},
+    );
+    expect(csv).toContain('"Salon C"');
+    expect(csv).toContain('"—"');
+    expect(csv).not.toContain('"$900"');
   });
 
   it('excludes current queues after ranking the complete shared eligible order', async () => {

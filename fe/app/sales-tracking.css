@@ -361,7 +361,7 @@
 .sales-tracking__table.is-queue th:nth-child(7),
 .sales-tracking__table.is-queue td:nth-child(7) { width: 20%; }
 .sales-tracking__table.is-contacted th:nth-child(1),
-.sales-tracking__table.is-contacted td:nth-child(1) { width: 18%; }
+.sales-tracking__table.is-contacted td:nth-child(1) { width: 15%; }
 .sales-tracking__table.is-contacted th:nth-child(2),
 .sales-tracking__table.is-contacted td:nth-child(2) { width: 5%; }
 .sales-tracking__table.is-contacted th:nth-child(3),
@@ -369,15 +369,17 @@
 .sales-tracking__table.is-contacted th:nth-child(4),
 .sales-tracking__table.is-contacted td:nth-child(4) { width: 7%; }
 .sales-tracking__table.is-contacted th:nth-child(5),
-.sales-tracking__table.is-contacted td:nth-child(5) { width: 12%; }
+.sales-tracking__table.is-contacted td:nth-child(5) { width: 10%; }
 .sales-tracking__table.is-contacted th:nth-child(6),
-.sales-tracking__table.is-contacted td:nth-child(6) { width: 14%; }
+.sales-tracking__table.is-contacted td:nth-child(6) { width: 10%; }
 .sales-tracking__table.is-contacted th:nth-child(7),
-.sales-tracking__table.is-contacted td:nth-child(7) { width: 10%; }
+.sales-tracking__table.is-contacted td:nth-child(7) { width: 11%; }
 .sales-tracking__table.is-contacted th:nth-child(8),
-.sales-tracking__table.is-contacted td:nth-child(8) { width: 12%; }
+.sales-tracking__table.is-contacted td:nth-child(8) { width: 9%; }
 .sales-tracking__table.is-contacted th:nth-child(9),
-.sales-tracking__table.is-contacted td:nth-child(9) { width: 15%; }
+.sales-tracking__table.is-contacted td:nth-child(9) { width: 11%; }
+.sales-tracking__table.is-contacted th:nth-child(10),
+.sales-tracking__table.is-contacted td:nth-child(10) { width: 15%; }
 .sales-tracking__table th {
   padding: 8px 6px;
   background: #f8fafc;
@@ -494,6 +496,9 @@
   margin-top: 12px;
   color: #687b98;
   font-size: 11px;
+}
+.sales-tracking__pagination > span:first-child {
+  white-space: nowrap;
 }
 .sales-tracking__pagination button:disabled {
   opacity: 0.5;
@@ -721,6 +726,17 @@
     font-weight: 500;
     text-align: left;
   }
+  .sales-tracking__contacted-card > span > span.urgent {
+    color: #b42318;
+    font-weight: 700;
+  }
+  .sales-tracking__contacted-card > span > span.urgent small {
+    display: block;
+    margin-top: 3px;
+    color: #b42318;
+    font-size: 10px;
+    font-weight: 600;
+  }
   .sales-tracking__contacted-card > span i {
     font-style: normal;
   }
@@ -773,6 +789,18 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 8px;
+  }
+  .sales-tracking__pagination {
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sales-tracking__pagination > span {
+    white-space: nowrap;
+  }
+  .sales-tracking__pagination button {
+    min-width: 0;
+    padding-right: 8px;
+    padding-left: 8px;
   }
   .sales-tracking__queue-heading select {
     width: 100%;

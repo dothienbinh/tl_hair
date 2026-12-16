@@ -774,6 +774,7 @@ function Rows({
         "Điểm",
         "Kênh",
         "Tin gửi/nhận",
+        "Giá trị đơn",
         "Sales tiếp cận",
         "Sales phụ trách hiện tại",
         "Ngày tiếp cận",
@@ -872,6 +873,11 @@ function Rows({
                       <td data-label="Tin gửi/nhận">
                         {row.messageCounts?.outbound ?? 0} /{" "}
                         {row.messageCounts?.inbound ?? 0}
+                      </td>
+                      <td data-label="Giá trị đơn">
+                        {row.status === "won" && row.orderValue != null
+                          ? formatOrderValue(row.orderValue, row.orderCurrency)
+                          : "—"}
                       </td>
                       <td data-label="Sales tiếp cận">
                         {row.contacted_by_label === "Admin" ||
@@ -1019,10 +1025,13 @@ function MobileRows({ rows, kind }: { rows: Record<string, any>[]; kind: string 
             ["Điểm", row.potentialScore ?? row.score ?? "—"],
             ["Kênh", channels(row.contactedChannels)],
             ["Tin gửi/nhận", `${row.messageCounts?.outbound ?? 0} / ${row.messageCounts?.inbound ?? 0}`],
+            [
+              "Giá trị đơn",
+              row.status === "won" && row.orderValue != null
+                ? formatOrderValue(row.orderValue, row.orderCurrency)
+                : "—",
+            ],
           );
-          if (row.orderValue != null) {
-            fields.push(["Giá trị đơn", formatOrderValue(row.orderValue, row.orderCurrency)]);
-          }
         } else {
           if (kind === "upcoming") fields.push(["Thứ hạng", row.rank]);
           if (kind === "queue") fields.push(["Vị trí", index + 1]);
@@ -1043,7 +1052,13 @@ function MobileRows({ rows, kind }: { rows: Record<string, any>[]; kind: string 
               ["Sales giữ", row.holdByLabel ?? "—"],
               ["Nhận lúc", formatDate(row.holdClaimedAt, true)],
               ["Tình trạng", "Đang giữ · chuẩn bị nhắn"],
-              ["Còn lại trước khi tự nhả", `còn ${Math.floor(holdRemaining / 3600000)}h ${Math.floor((holdRemaining % 3600000) / 60000)}p`],
+              [
+                "Còn lại trước khi tự nhả",
+                <span className={holdRemaining < 7200000 ? "urgent" : ""}>
+                  còn {Math.floor(holdRemaining / 3600000)}h {Math.floor((holdRemaining % 3600000) / 60000)}p
+                  {holdRemaining < 7200000 && <small>Sắp tự nhả về Mới</small>}
+                </span>,
+              ],
             );
           }
         }
