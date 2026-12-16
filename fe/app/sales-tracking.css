@@ -195,16 +195,16 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 12px 3px;
+  flex: 0 0 auto;
+  min-width: max-content;
+  padding: 12px 14px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
   color: #50627e;
   font-size: 13px;
   font-weight: 700;
-  white-space: normal;
+  white-space: nowrap;
   line-height: 1.25;
   text-align: center;
 }
@@ -497,6 +497,10 @@
 }
 .sales-tracking__pagination button:disabled {
   opacity: 0.5;
+}
+.sales-tracking__pagination button {
+  min-width: 86px;
+  white-space: nowrap;
 }
 .sales-tracking__empty,
 .sales-tracking__error {

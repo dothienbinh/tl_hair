@@ -158,6 +158,8 @@ export default function SalesTrackingPage() {
   const [queueUser, setQueueUser] = useState("");
   const [from, setFrom] = useState(dayOffset(today, -6));
   const [to, setTo] = useState(today);
+  const [loadedFrom, setLoadedFrom] = useState(dayOffset(today, -6));
+  const [loadedTo, setLoadedTo] = useState(today);
   const [fromText, setFromText] = useState(toInputDate(dayOffset(today, -6)));
   const [toText, setToText] = useState(toInputDate(today));
   const [status, setStatus] = useState("");
@@ -238,6 +240,8 @@ export default function SalesTrackingPage() {
         contacted: contactedCount.total ?? 0,
       });
       setRows(result);
+      setLoadedFrom(from);
+      setLoadedTo(to);
       setUpdatedAt(new Date());
     } catch {
       setError("Không tải được dữ liệu · Kiểm tra kết nối rồi thử lại.");
@@ -335,8 +339,8 @@ export default function SalesTrackingPage() {
           <div className="sales-tracking__section-heading">
             <h2>Thống kê theo sales</h2>
             <span>
-              Hạn mức, đang giữ: hôm nay · Số khác: {formatDate(from)} –{" "}
-              {formatDate(to)} · giờ VN
+              Hạn mức, đang giữ: hôm nay · Số khác: {formatDate(loadedFrom)} –{" "}
+              {formatDate(loadedTo)} · giờ VN
             </span>
             {canChooseSales && (
               <small>Bấm vào thẻ để lọc 3 tab theo sales đó</small>
