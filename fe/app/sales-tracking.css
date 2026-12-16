@@ -726,11 +726,11 @@
     font-weight: 500;
     text-align: left;
   }
-  .sales-tracking__contacted-card > span > span.urgent {
+  .sales-tracking__contacted-card > span > span > .urgent {
     color: #b42318;
     font-weight: 700;
   }
-  .sales-tracking__contacted-card > span > span.urgent small {
+  .sales-tracking__contacted-card > span > span > .urgent small {
     display: block;
     margin-top: 3px;
     color: #b42318;
