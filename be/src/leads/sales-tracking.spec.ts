@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import {
   SalesTrackingService,
   projectedDateForRank,
@@ -80,6 +80,20 @@ describe('SalesTrackingService', () => {
     expect(new Date('2026-12-16T17:30:00.000Z') < end).toBe(true); // 00:30 on the selected VN day
   });
 
+  it('rejects malformed calendar dates and reversed ranges', () => {
+    const svc = service() as any;
+    expect(() => svc.range('abc', '2026-12-16')).toThrow(BadRequestException);
+    expect(() => svc.range('2026-02-30', '2026-03-01')).toThrow(BadRequestException);
+    expect(() => svc.range('2026-12-17', '2026-12-16')).toThrow(BadRequestException);
+  });
+
+  it('validates date ranges for summary and contacted requests', async () => {
+    const svc = service() as any;
+    const actor = { kind: 'user', role: 'admin', id: 'admin', scopes: [], label: 'Admin' };
+    await expect(svc.summary(actor, '2026-12-17', '2026-12-16')).rejects.toThrow(BadRequestException);
+    await expect(svc.contacted(actor, { from: 'abc', to: '2026-12-16' })).rejects.toThrow(BadRequestException);
+  });
+
   it('forbids a Sales user from requesting another user and scopes omission to self', () => {
     const result = service() as any;
     const actor = { role: 'sales_lead', id: 'sale-a' };
@@ -101,9 +115,15 @@ describe('SalesTrackingService', () => {
       },
       leadService: {
         trackingDailyLimit: jest.fn().mockResolvedValue(20),
-        getLinkedSalesKeys: jest.fn().mockResolvedValue([
-          { id: 'api-key-a', linkedUserId: 'sale-a', name: 'sale_test_1 sales bot' },
-        ]),
+        getLinkedSalesKeys: jest
+          .fn()
+          .mockResolvedValue([
+            {
+              id: 'api-key-a',
+              linkedUserId: 'sale-a',
+              name: 'sale_test_1 sales bot',
+            },
+          ]),
       },
     }) as any;
     const [lead] = await svc.presentActorLabels([
@@ -143,8 +163,18 @@ describe('SalesTrackingService', () => {
       leadService: {
         trackingDailyLimit: jest.fn().mockResolvedValue(20),
         getLinkedSalesKeys: jest.fn().mockResolvedValue([
-          { id: 'production-key', name: 'production sales bot', role: 'sales_lead', active: true },
-          { id: 'other-key', name: 'other key', role: 'lead_finder', active: true },
+          {
+            id: 'production-key',
+            name: 'production sales bot',
+            role: 'sales_lead',
+            active: true,
+          },
+          {
+            id: 'other-key',
+            name: 'other key',
+            role: 'lead_finder',
+            active: true,
+          },
         ]),
         trackingEligibleOrder: jest
           .fn()
@@ -176,10 +206,10 @@ describe('SalesTrackingService', () => {
       expect.objectContaining({
         userId: 'production-key',
         name: 'Bot sales · production sales bot',
-        leads: [{ _id: 'bot-lead' }],
+        leads: [{ _id: 'bot-lead', waitingDays: 0 }],
       }),
     );
-    expect(queue.current).toContainEqual({ _id: 'bot-lead' });
+    expect(queue.current).toContainEqual({ _id: 'bot-lead', waitingDays: 0 });
 
     const upcoming = await svc.upcoming(1, 20);
     expect(upcoming.items.map((lead: any) => lead._id)).toEqual(['open-lead']);
@@ -191,9 +221,16 @@ describe('SalesTrackingService', () => {
       users: { find: jest.fn(() => chain([])) },
       leadService: {
         trackingDailyLimit: jest.fn().mockResolvedValue(20),
-        getLinkedSalesKeys: jest.fn().mockResolvedValue([
-          { id: 'production-key', name: 'production sales bot', role: 'sales_lead', active: true },
-        ]),
+        getLinkedSalesKeys: jest
+          .fn()
+          .mockResolvedValue([
+            {
+              id: 'production-key',
+              name: 'production sales bot',
+              role: 'sales_lead',
+              active: true,
+            },
+          ]),
       },
     }) as any;
     const capacity = await svc.projectionCapacity();
@@ -239,6 +276,104 @@ describe('SalesTrackingService', () => {
       [Record<string, any>]
     >;
     expect(calls[0][0]).not.toHaveProperty('lastContactedAt');
+    expect(calls[0][0].$or).toEqual([
+      { contacted_by: { $in: ['sale-a'] } },
+      { ownerId: { $in: ['sale-a'] } },
+    ]);
+  });
+
+  it('returns score, contacted channels, and per-lead message counts', async () => {
+    const row = {
+      _id: 'lead-1',
+      contacted_at: new Date('2026-12-16T10:00:00Z'),
+      contactedChannels: ['instagram'],
+      potentialScore: 42,
+    };
+    const svc = service({
+      leads: {
+        countDocuments: jest.fn(() => ({
+          exec: jest.fn().mockResolvedValue(1),
+        })),
+        find: jest.fn((query: any) =>
+          chain(
+            query._id
+              ? [{ _id: 'lead-1', updatedAt: row.contacted_at }]
+              : [row],
+          ),
+        ),
+      },
+      messages: {
+        aggregate: jest.fn(() => ({
+          exec: jest
+            .fn()
+            .mockResolvedValue([
+              {
+                _id: 'lead-1',
+                last: row.contacted_at,
+                outbound: 3,
+                inbound: 2,
+                channels: ['instagram', 'whatsapp'],
+              },
+            ]),
+        })),
+      },
+    }) as any;
+
+    const result = await svc.contacted(
+      { kind: 'user', role: 'admin', id: 'admin', scopes: [], label: 'Admin' },
+      { from: '2026-12-16', to: '2026-12-16' },
+    );
+    expect(result.items[0]).toMatchObject({
+      potentialScore: 42,
+      contactedChannels: ['instagram', 'whatsapp'],
+      messageCounts: { outbound: 3, inbound: 2 },
+    });
+  });
+
+  it('exports score, channels, message counts, unknown contact actor, and current owner', async () => {
+    const svc = service() as any;
+    svc.contacted = jest.fn().mockResolvedValue({
+      items: [
+        {
+          businessName: 'Salon A',
+          potentialScore: 42,
+          contactedChannels: ['instagram', 'whatsapp'],
+          messageCounts: { outbound: 3, inbound: 2 },
+          contacted_at: new Date('2026-12-16T10:00:00Z'),
+          contacted_by_unknown: true,
+          ownerLabel: 'Bot sales',
+          status: 'contacted',
+          lastActivityAt: new Date('2026-12-16T11:00:00Z'),
+          type: 'hair salon',
+          orderValue: 1234.5,
+          orderCurrency: 'USD',
+        },
+      ],
+      total: 1,
+      pageSize: 30,
+    });
+
+    const csv = await svc.csv(
+      { kind: 'user', role: 'admin', id: 'admin', scopes: [], label: 'Admin' },
+      {},
+    );
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv).toContain('Khách hàng,Loại khách hàng,Điểm,Kênh,Tin gửi/nhận,Giá trị đơn');
+    expect(csv).toContain('"Salon A","Salon tóc","42","IG · WhatsApp","3 / 2","$1,234.50","Không rõ","Bot sales","16/12/2026 17:00","Đã liên hệ"');
+  });
+
+  it('keeps non-USD order currency in CSV without conversion and validates CSV dates', async () => {
+    const svc = service() as any;
+    svc.contacted = jest.fn().mockResolvedValue({
+      items: [{ businessName: 'Salon B', status: 'won', orderValue: 500000, orderCurrency: 'VND' }],
+      total: 1,
+      pageSize: 30,
+    });
+    const actor = { kind: 'user', role: 'admin', id: 'admin', scopes: [], label: 'Admin' };
+    const csv = await svc.csv(actor, {});
+    expect(csv).toContain('"500,000 VND"');
+    svc.contacted = SalesTrackingService.prototype.contacted.bind(svc);
+    await expect(svc.csv(actor, { from: '2026-12-17', to: '2026-12-16' })).rejects.toThrow(BadRequestException);
   });
 
   it('excludes current queues after ranking the complete shared eligible order', async () => {
@@ -292,10 +427,43 @@ describe('SalesTrackingService', () => {
     }) as any;
     const result = await svc.queue({ role: 'admin', id: 'admin' });
     expect(result.queues.map((q: any) => q.leads)).toEqual([
-      [shared],
-      [shared, onlyB],
+      [{ ...shared, waitingDays: 0 }],
+      [{ ...shared, waitingDays: 0 }, { ...onlyB, waitingDays: 0 }],
     ]);
-    expect(result.current).toEqual([shared, onlyB]);
+    expect(result.current).toEqual([
+      { ...shared, waitingDays: 0 },
+      { ...onlyB, waitingDays: 0 },
+    ]);
+  });
+
+  it('computes current-queue waiting days from createdAt in Vietnam time', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-16T17:00:00.000Z'));
+    const svc = service({
+      leadService: {
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest.fn().mockResolvedValue({
+          leads: [{ _id: 'lead-old', createdAt: new Date('2026-12-01T17:00:00.000Z') }],
+          remaining: 19,
+          limit: 20,
+        }),
+      },
+    }) as any;
+    const result = await svc.queue({ role: 'admin', id: 'admin' });
+    expect(result.current[0]).toMatchObject({ _id: 'lead-old', waitingDays: 15 });
+    jest.useRealTimers();
+  });
+
+  it('sets default upcoming page size to three days of quota and active sales', async () => {
+    const svc = service({
+      leadService: {
+        trackingDailyLimit: jest.fn().mockResolvedValue(20),
+        trackingEligibleOrder: jest.fn().mockResolvedValue([]),
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest.fn().mockResolvedValue({ leads: [] }),
+      },
+    }) as any;
+    const result = await svc.upcoming();
+    expect(result).toMatchObject({ pageSize: 120, dailyLimit: 20, activeSales: 2 });
   });
 
   it('returns counts only to a stats:read bot', async () => {
@@ -333,7 +501,9 @@ describe('SalesTrackingService', () => {
         countDocuments: jest.fn((query: any) => ({
           exec: jest
             .fn()
-            .mockResolvedValue(query.contacted_by?.$in?.includes('sale-a') ? 2 : 5),
+            .mockResolvedValue(
+              query.contacted_by?.$in?.includes('sale-a') ? 2 : 5,
+            ),
         })),
         find: jest.fn((query: any) => ({
           select() {

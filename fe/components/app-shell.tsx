@@ -37,6 +37,7 @@ const nav = [
     icon: Users,
     label: "Khách hàng",
   },
+  { href: "/theo-doi-sales", icon: Activity, label: "Theo dõi Sales" },
   { href: "/bao-gia", icon: Calculator, label: "Báo giá" },
   {
     href: "/crawl-history",
@@ -53,7 +54,6 @@ const nav = [
     icon: ChartIcon,
     label: "Báo cáo",
   },
-  { href: "/theo-doi-sales", icon: Activity, label: "Theo dõi Sales" },
   { href: "/settings", icon: Settings, label: "Cài đặt" },
   { href: "/cai-dat-gia", icon: Tag, label: "Cài đặt giá" },
 ];

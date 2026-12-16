@@ -1,4 +1,10 @@
-import { Controller, Get, Header, ForbiddenException, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  ForbiddenException,
+  Query,
+} from '@nestjs/common';
 import { CurrentActor } from '../auth/current-actor.decorator';
 import { Roles, Scopes } from '../auth/decorators';
 import type { Actor } from '../auth/roles';
@@ -16,8 +22,16 @@ export class SalesTrackingController {
   @Get('summary')
   @Roles('admin', 'viewer', 'sales_lead', 'reporter')
   @Scopes('stats:read')
-  summary(@CurrentActor() actor: Actor, @Query('from') from?: string, @Query('to') to?: string, @Query('userId') userId?: string) {
-    if (actor.kind === 'user' && actor.role === 'reporter') throw new ForbiddenException('Vai trò không được phép xem Theo dõi Sales');
+  summary(
+    @CurrentActor() actor: Actor,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('userId') userId?: string,
+  ) {
+    if (actor.kind === 'user' && actor.role === 'reporter')
+      throw new ForbiddenException(
+        'Vai trò không được phép xem Theo dõi Sales',
+      );
     return this.tracking.summary(actor, from, to, userId);
   }
 
@@ -28,8 +42,16 @@ export class SalesTrackingController {
    */
   @Get('upcoming')
   @Roles('admin', 'viewer', 'sales_lead')
-  upcoming(@CurrentActor() actor: Actor, @Query('page') page?: string, @Query('pageSize') pageSize?: string) {
-    this.rejectBot(actor); return this.tracking.upcoming(Number(page) || 1, pageSize ? Number(pageSize) : undefined);
+  upcoming(
+    @CurrentActor() actor: Actor,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    this.rejectBot(actor);
+    return this.tracking.upcoming(
+      Number(page) || 1,
+      pageSize ? Number(pageSize) : undefined,
+    );
   }
 
   /**
@@ -41,27 +63,37 @@ export class SalesTrackingController {
   @Get('queue')
   @Roles('admin', 'viewer', 'sales_lead')
   queue(@CurrentActor() actor: Actor, @Query('userId') userId?: string) {
-    this.rejectBot(actor); return this.tracking.queue(actor, userId);
+    this.rejectBot(actor);
+    return this.tracking.queue(actor, userId);
   }
 
   /**
    * Response: { items: [...leads with contacted_by_label, contactedByUserId,
-   * ownerLabel, ownerUserId, lastActivityAt], total, page, pageSize }.
+   * ownerLabel, ownerUserId, contactedChannels, messageCounts, lastActivityAt], total, page, pageSize }.
    */
   @Get('contacted')
   @Roles('admin', 'viewer', 'sales_lead')
-  contacted(@CurrentActor() actor: Actor, @Query() query: Record<string, string>) {
-    this.rejectBot(actor); return this.tracking.contacted(actor, query);
+  contacted(
+    @CurrentActor() actor: Actor,
+    @Query() query: Record<string, string>,
+  ) {
+    this.rejectBot(actor);
+    return this.tracking.contacted(actor, query);
   }
 
-  /** CSV columns: lead name, contacting sales, current owner, contact date,
-   * current status, and latest activity. Linked API-key actors use user names.
+  /** CSV columns: lead data, score, contacted channels, message counts,
+   * contacting sales, current owner, contact date, status, and latest activity.
    */
   @Get('contacted.csv')
   @Roles('admin')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="sales-tracking.csv"')
-  csv(@CurrentActor() actor: Actor, @Query() query: Record<string, string>) { return this.tracking.csv(actor, query); }
+  csv(@CurrentActor() actor: Actor, @Query() query: Record<string, string>) {
+    return this.tracking.csv(actor, query);
+  }
 
-  private rejectBot(actor: Actor) { if (actor.kind === 'bot') throw new ForbiddenException('Khóa API chỉ được xem thống kê tổng hợp'); }
+  private rejectBot(actor: Actor) {
+    if (actor.kind === 'bot')
+      throw new ForbiddenException('Khóa API chỉ được xem thống kê tổng hợp');
+  }
 }

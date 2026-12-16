@@ -1,4 +1,7 @@
 .sales-tracking {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 24px 32px;
   color: #182238;
 }
@@ -192,7 +195,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: none;
+  flex: 1 1 0;
+  min-width: 0;
   padding: 12px 3px;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -200,17 +204,27 @@
   color: #50627e;
   font-size: 13px;
   font-weight: 700;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
 }
 .sales-tracking__tabs button.active {
   border-color: #316be8;
   color: #2366df;
 }
-.sales-tracking__tabs button span {
+.sales-tracking__tabs button .sales-tracking__tab-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sales-tracking__tabs button > span:not(.sales-tracking__tab-label) {
+  flex: 0 0 auto;
   padding: 2px 7px;
   border-radius: 12px;
   background: #eef2f8;
   font-size: 10px;
+}
+.sales-tracking__contacted-cards {
+  display: none;
 }
 .sales-tracking__datebar {
   display: flex;
@@ -347,28 +361,36 @@
 .sales-tracking__table.is-queue th:nth-child(7),
 .sales-tracking__table.is-queue td:nth-child(7) { width: 20%; }
 .sales-tracking__table.is-contacted th:nth-child(1),
-.sales-tracking__table.is-contacted td:nth-child(1) { width: 23%; }
+.sales-tracking__table.is-contacted td:nth-child(1) { width: 18%; }
 .sales-tracking__table.is-contacted th:nth-child(2),
-.sales-tracking__table.is-contacted td:nth-child(2) { width: 16%; }
+.sales-tracking__table.is-contacted td:nth-child(2) { width: 5%; }
 .sales-tracking__table.is-contacted th:nth-child(3),
-.sales-tracking__table.is-contacted td:nth-child(3) { width: 20%; }
+.sales-tracking__table.is-contacted td:nth-child(3) { width: 7%; }
 .sales-tracking__table.is-contacted th:nth-child(4),
-.sales-tracking__table.is-contacted td:nth-child(4) { width: 16%; }
+.sales-tracking__table.is-contacted td:nth-child(4) { width: 7%; }
 .sales-tracking__table.is-contacted th:nth-child(5),
-.sales-tracking__table.is-contacted td:nth-child(5) { width: 13%; }
+.sales-tracking__table.is-contacted td:nth-child(5) { width: 12%; }
 .sales-tracking__table.is-contacted th:nth-child(6),
-.sales-tracking__table.is-contacted td:nth-child(6) { width: 12%; }
+.sales-tracking__table.is-contacted td:nth-child(6) { width: 14%; }
+.sales-tracking__table.is-contacted th:nth-child(7),
+.sales-tracking__table.is-contacted td:nth-child(7) { width: 10%; }
+.sales-tracking__table.is-contacted th:nth-child(8),
+.sales-tracking__table.is-contacted td:nth-child(8) { width: 12%; }
+.sales-tracking__table.is-contacted th:nth-child(9),
+.sales-tracking__table.is-contacted td:nth-child(9) { width: 15%; }
 .sales-tracking__table th {
-  padding: 11px 12px;
+  padding: 8px 6px;
   background: #f8fafc;
   color: #647895;
-  font-size: 10px;
+  font-size: 9px;
   text-align: left;
   text-transform: uppercase;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .sales-tracking__table td {
-  padding: 10px 12px;
+  padding: 8px 6px;
   border-top: 1px solid #e7ebf1;
   color: #1e2b42;
   font-size: 12px;
@@ -568,6 +590,29 @@
     width: 100%;
     margin-left: 0;
   }
+  .sales-tracking__tabs {
+    width: 100%;
+    min-width: 0;
+  }
+  .sales-tracking__tabs button {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 3px;
+    white-space: normal;
+    text-align: center;
+    font-size: 10px;
+    line-height: 1.15;
+  }
+  .sales-tracking__tabs button .sales-tracking__tab-label {
+    width: 100%;
+  }
+  .sales-tracking__tabs button > span:not(.sales-tracking__tab-label) {
+    padding: 1px 6px;
+    font-size: 9px;
+  }
   .sales-tracking__datebar {
     gap: 7px;
   }
@@ -618,6 +663,62 @@
     overflow: visible;
     border: 0;
     background: transparent;
+  }
+  .sales-tracking__table-wrap {
+    display: none;
+  }
+  .sales-tracking__contacted-cards {
+    display: grid;
+    gap: 10px;
+  }
+  .sales-tracking__contacted-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid #e0e5ed;
+    border-radius: 11px;
+    background: #fff;
+    color: #1e2b42;
+    text-decoration: none;
+  }
+  .sales-tracking__contacted-card > strong,
+  .sales-tracking__contacted-type {
+    grid-column: 1 / -1;
+    overflow-wrap: break-word;
+  }
+  .sales-tracking__contacted-card > strong {
+    font-size: 15px;
+  }
+  .sales-tracking__contacted-type {
+    margin-top: -5px;
+    color: #73839c;
+    font-size: 12px;
+  }
+  .sales-tracking__contacted-card > span {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    grid-column: 1 / -1;
+    min-width: 0;
+    padding-top: 7px;
+    border-top: 1px solid #f0f2f6;
+    font-size: 12px;
+    text-align: right;
+  }
+  .sales-tracking__contacted-card > span > span {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+  .sales-tracking__contacted-card > span b {
+    color: #687b98;
+    font-size: 11px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .sales-tracking__contacted-card > span i {
+    font-style: normal;
   }
   .sales-tracking__table,
   .sales-tracking__table tbody {

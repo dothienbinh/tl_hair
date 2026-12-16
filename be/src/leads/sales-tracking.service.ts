@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import type { Actor } from '../auth/roles';
@@ -42,17 +42,30 @@ export class SalesTrackingService {
   private range(from?: string, to?: string) {
     const today = zonedDayRange();
     const parse = (value: string, end: boolean) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        throw new BadRequestException('Ngày không hợp lệ. Dùng định dạng YYYY-MM-DD.');
+      }
       const [y, m, d] = value.split('-').map(Number);
+      const calendarDate = new Date(Date.UTC(y, m - 1, d));
+      if (
+        calendarDate.getUTCFullYear() !== y ||
+        calendarDate.getUTCMonth() !== m - 1 ||
+        calendarDate.getUTCDate() !== d
+      ) {
+        throw new BadRequestException('Ngày không hợp lệ.');
+      }
       return zonedMidnight(y, m, d + (end ? 1 : 0));
     };
-    const start = from
+    const start = from !== undefined
       ? parse(from, false)
       : new Date(
           today.start.getTime() -
             (SALES_TRACKING.tab3DefaultDays - 1) * 86400000,
         );
-    const end = to ? parse(to, true) : today.end;
+    const end = to !== undefined ? parse(to, true) : today.end;
+    if (start >= end) {
+      throw new BadRequestException('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');
+    }
     return { start, end };
   }
   private async salesUsers() {
@@ -72,7 +85,9 @@ export class SalesTrackingService {
       id: String(user._id),
       userId: String(user._id),
       name: String(user.name),
-      actorId: keys.find((key) => key.active && key.linkedUserId === String(user._id))?.id ?? String(user._id),
+      actorId:
+        keys.find((key) => key.active && key.linkedUserId === String(user._id))
+          ?.id ?? String(user._id),
     }));
     if (SALES_TRACKING.includeUnlinkedSalesKeys) {
       for (const key of keys) {
@@ -93,9 +108,15 @@ export class SalesTrackingService {
       this.leadService.trackingDailyLimit(),
       this.salesEntities(),
     ]);
-    const configuredSales = sales.users.length + (SALES_TRACKING.countUnlinkedSalesKeysInProjection
-      ? sales.entities.filter((entity) => entity.id && !sales.users.some((user) => String(user._id) === entity.id)).length
-      : 0);
+    const configuredSales =
+      sales.users.length +
+      (SALES_TRACKING.countUnlinkedSalesKeysInProjection
+        ? sales.entities.filter(
+            (entity) =>
+              entity.id &&
+              !sales.users.some((user) => String(user._id) === entity.id),
+          ).length
+        : 0);
     const activeSales = configuredSales || Math.max(1, sales.entities.length);
     return {
       dailyLimit,
@@ -127,21 +148,39 @@ export class SalesTrackingService {
     };
   }
 
-  private async presentActorLabels(rows: Record<string, any>[]): Promise<Record<string, any>[]> {
+  private async presentActorLabels(
+    rows: Record<string, any>[],
+  ): Promise<Record<string, any>[]> {
     if (!rows.length) return rows;
     const keys = await this.leadService.getLinkedSalesKeys();
-    const linkedIds = [...new Set(keys.filter((key) => key.linkedUserId).map((key) => key.linkedUserId!))];
+    const linkedIds = [
+      ...new Set(
+        keys.filter((key) => key.linkedUserId).map((key) => key.linkedUserId!),
+      ),
+    ];
     const users = linkedIds.length
-      ? await this.users.find({ _id: { $in: linkedIds } }).select('_id name').lean().exec()
+      ? await this.users
+          .find({ _id: { $in: linkedIds } })
+          .select('_id name')
+          .lean()
+          .exec()
       : [];
-    const userNames = new Map(users.map((user: any) => [String(user._id), String(user.name)]));
-    const keyUsers = new Map(keys.filter((key) => key.linkedUserId).map((key) => [key.id, key.linkedUserId!]));
+    const userNames = new Map(
+      users.map((user: any) => [String(user._id), String(user.name)]),
+    );
+    const keyUsers = new Map(
+      keys
+        .filter((key) => key.linkedUserId)
+        .map((key) => [key.id, key.linkedUserId!]),
+    );
     const keyNames = new Map(keys.map((key) => [key.id, key.name]));
     const displayName = (id: unknown) => {
       const rawId = String(id ?? '');
       const userId = keyUsers.get(rawId);
       if (userId) return userNames.get(userId);
-      return keyNames.has(rawId) ? `Bot sales · ${keyNames.get(rawId)}` : undefined;
+      return keyNames.has(rawId)
+        ? `Bot sales · ${keyNames.get(rawId)}`
+        : undefined;
     };
     return rows.map((row) => {
       const result: Record<string, any> = { ...row };
@@ -181,7 +220,9 @@ export class SalesTrackingService {
     const userId = this.scope(actor, requested);
     const { start, end } = this.range(from, to);
     const { entities } = await this.salesEntities();
-    const selected = userId ? entities.filter((entity) => entity.id === userId) : entities;
+    const selected = userId
+      ? entities.filter((entity) => entity.id === userId)
+      : entities;
     const actorsByUser = await this.actorIdsFor(
       selected.map((entity) => entity.id),
     );
@@ -227,8 +268,11 @@ export class SalesTrackingService {
             })
             .exec(),
           this.leads
-            .find({ contacted_by: { $in: actorIds }, contacted_at: { $gte: start, $lt: end } })
-            .select('status orderValue')
+            .find({
+              contacted_by: { $in: actorIds },
+              contacted_at: { $gte: start, $lt: end },
+            })
+          .select('status orderValue orderCurrency')
             .lean()
             .exec(),
           this.leads
@@ -238,8 +282,8 @@ export class SalesTrackingService {
             })
             .exec(),
           this.leads.countDocuments({ ownerId: { $in: actorIds } }).exec(),
-          Promise.resolve(this.trackingActor(entity.actorId, entity.name)).then((queueActor) =>
-            this.leadService.currentQueue(queueActor),
+          Promise.resolve(this.trackingActor(entity.actorId, entity.name)).then(
+            (queueActor) => this.leadService.currentQueue(queueActor),
           ),
         ]);
         const won = contactedRows.filter((x) => x.status === 'won');
@@ -259,6 +303,11 @@ export class SalesTrackingService {
             .length,
           won: won.length,
           wonValue: won.reduce((sum, x) => sum + Number(x.orderValue ?? 0), 0),
+          wonValueByCurrency: won.reduce((totals: Record<string, number>, row) => {
+            const currency = String(row.orderCurrency ?? 'USD').toUpperCase();
+            totals[currency] = (totals[currency] ?? 0) + Number(row.orderValue ?? 0);
+            return totals;
+          }, {}),
           lost: contactedRows.filter((x) => x.status === 'lost').length,
           droppedBeforeMessage: dropped,
           caring,
@@ -280,10 +329,11 @@ export class SalesTrackingService {
       this.salesEntities(),
     ]);
     const { dailyLimit, activeSales } = capacity;
-    const pageSize =
-      requestedPageSize || dailyLimit * Math.max(1, activeSales) * 3;
-    const skip = (Math.max(1, page) - 1) * Math.min(200, Math.max(1, pageSize));
-    const limit = Math.min(200, Math.max(1, pageSize));
+    const pageSize = requestedPageSize
+      ? Math.min(200, Math.max(1, requestedPageSize))
+      : dailyLimit * Math.max(1, activeSales) * 3;
+    const skip = (Math.max(1, page) - 1) * pageSize;
+    const limit = pageSize;
     const activeQueueIds = new Set<string>();
     await Promise.all(
       sales.entities.map(async (entity) => {
@@ -297,19 +347,17 @@ export class SalesTrackingService {
     const rows = eligible
       .map((lead: any, index: number) => ({ lead, rank: index + 1 }))
       .filter((x) => !activeQueueIds.has(String(x.lead._id)));
-    const items = rows
-      .slice(skip, skip + limit)
-      .map(({ lead, rank }) => ({
-        ...lead,
-        rank,
-        waitingDays: Math.max(
-          0,
-          Math.floor(
-            (start.getTime() - new Date(lead.createdAt).getTime()) / 86400000,
-          ),
+    const items = rows.slice(skip, skip + limit).map(({ lead, rank }) => ({
+      ...lead,
+      rank,
+      waitingDays: Math.max(
+        0,
+        Math.floor(
+          (start.getTime() - new Date(lead.createdAt).getTime()) / 86400000,
         ),
-        projectedAt: projectedDateForRank(start, rank, dailyLimit, activeSales),
-      }));
+      ),
+      projectedAt: projectedDateForRank(start, rank, dailyLimit, activeSales),
+    }));
     return {
       items,
       total: rows.length,
@@ -353,7 +401,17 @@ export class SalesTrackingService {
           name: entity.name,
           remaining: q.remaining,
           limit: q.limit,
-          leads: await this.presentActorLabels(q.leads),
+          leads: await this.presentActorLabels(q.leads.map((lead: any) => ({
+            ...lead,
+            waitingDays: Number.isFinite(new Date(lead.createdAt).getTime())
+              ? Math.max(
+                  0,
+                  Math.floor(
+                    (zonedDayRange().start.getTime() - new Date(lead.createdAt).getTime()) / 86400000,
+                  ),
+                )
+              : 0,
+          }))),
         };
       }),
     );
@@ -373,7 +431,9 @@ export class SalesTrackingService {
   async contacted(actor: Actor, query: Record<string, string>) {
     const userId = this.scope(actor, query.userId);
     const { start, end } = this.range(query.from, query.to);
-    const actorIds = userId ? (await this.actorIdsFor([userId])).get(userId) ?? [userId] : [];
+    const actorIds = userId
+      ? ((await this.actorIdsFor([userId])).get(userId) ?? [userId])
+      : [];
     const match: Record<string, any> = {
       contacted_at: { $gte: start, $lt: end },
     };
@@ -431,8 +491,35 @@ export class SalesTrackingService {
     const [messageStats, lastStatus] = await Promise.all([
       this.messages
         .aggregate([
-          { $match: { leadId: { $in: ids } } },
-          { $group: { _id: '$leadId', last: { $max: '$occurredAt' } } },
+          {
+            $match: {
+              leadId: { $in: ids },
+              direction: {
+                $in: ['outbound', 'sent', 'inbound', 'received', 'reply'],
+              },
+            },
+          },
+          {
+            $group: {
+              _id: '$leadId',
+              last: { $max: '$occurredAt' },
+              outbound: {
+                $sum: {
+                  $cond: [{ $in: ['$direction', ['outbound', 'sent']] }, 1, 0],
+                },
+              },
+              inbound: {
+                $sum: {
+                  $cond: [
+                    { $in: ['$direction', ['inbound', 'received', 'reply']] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              channels: { $addToSet: '$channel' },
+            },
+          },
         ])
         .exec(),
       this.leads
@@ -441,7 +528,7 @@ export class SalesTrackingService {
         .lean()
         .exec(),
     ]);
-    const messages = new Map(messageStats.map((x) => [String(x._id), x.last]));
+    const messages = new Map(messageStats.map((x) => [String(x._id), x]));
     const latest = new Map(
       (lastStatus as any[]).map((x) => [
         String(x._id),
@@ -450,14 +537,29 @@ export class SalesTrackingService {
     );
     const items = rows.map((x) => ({
       ...x,
+      contactedChannels: [
+        ...new Set([
+          ...(x.contactedChannels ?? []),
+          ...((messages.get(String(x._id)) as any)?.channels ?? []),
+        ]),
+      ].filter((channel) => ['instagram', 'whatsapp'].includes(channel)),
+      messageCounts: {
+        outbound: (messages.get(String(x._id)) as any)?.outbound ?? 0,
+        inbound: (messages.get(String(x._id)) as any)?.inbound ?? 0,
+      },
       lastActivityAt:
-        [messages.get(String(x._id)), latest.get(String(x._id))]
+        [(messages.get(String(x._id)) as any)?.last, latest.get(String(x._id))]
           .filter(Boolean)
           .sort(
             (a: any, b: any) => new Date(b).getTime() - new Date(a).getTime(),
           )[0] ?? null,
     }));
-    return { items: await this.presentActorLabels(items), total, page, pageSize };
+    return {
+      items: await this.presentActorLabels(items),
+      total,
+      page,
+      pageSize,
+    };
   }
   async csv(actor: Actor, query: Record<string, string>) {
     const first = await this.contacted(actor, { ...query, page: '1' });
@@ -469,20 +571,116 @@ export class SalesTrackingService {
     );
     const all = [...first.items, ...pages.flatMap((x) => x.items)];
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    return [
-      'Tên khách,Sales tiếp cận,Sales phụ trách hiện tại,Ngày tiếp cận,Trạng thái hiện tại,Hoạt động gần nhất',
+    const date = (value: unknown) => {
+      if (!value) return '';
+      const parsed = new Date(value as string | Date);
+      if (Number.isNaN(parsed.getTime())) return '';
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(parsed);
+      const part = (type: string) =>
+        parts.find((item) => item.type === type)?.value ?? '';
+      return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`;
+    };
+    const statusLabels: Record<string, string> = {
+      new: 'Mới',
+      contacted: 'Đã liên hệ',
+      replied: 'Đã phản hồi',
+      interested: 'Quan tâm',
+      won: 'Thành công',
+      lost: 'Không thành',
+    };
+    const categoryLabels: Record<string, string> = {
+      'hair extension technician': 'Thợ nối tóc',
+      'hair extensions technician': 'Thợ nối tóc',
+      'hair extension service': 'Dịch vụ nối tóc',
+      'hair extensions': 'Nối tóc',
+      salon: 'Salon tóc',
+      hair_salon: 'Salon tóc',
+      'hair salon': 'Salon tóc',
+      hairdresser: 'Thợ làm tóc',
+      'hair stylist': 'Nhà tạo mẫu tóc',
+      'barber shop': 'Tiệm cắt tóc nam',
+      barber: 'Thợ cắt tóc nam',
+      beauty_salon: 'Salon làm đẹp',
+      'beauty salon': 'Salon làm đẹp',
+      'nail salon': 'Tiệm nail',
+      'wig shop': 'Cửa hàng tóc giả',
+      'beauty supply': 'Cửa hàng vật tư làm đẹp',
+      'beauty supply store': 'Cửa hàng vật tư làm đẹp',
+      'beauty product supplier': 'Nhà cung cấp sản phẩm làm đẹp',
+      'beauty products supplier': 'Nhà cung cấp sản phẩm làm đẹp',
+      'beauty products wholesaler': 'Nhà bán buôn mỹ phẩm',
+      'beauty supply wholesaler': 'Nhà bán buôn vật tư làm đẹp',
+      'hair product supplier': 'Nhà cung cấp sản phẩm tóc',
+      'hair products supplier': 'Nhà cung cấp sản phẩm tóc',
+      'hair extension supplier': 'Nhà cung cấp tóc nối',
+      'hair extensions supplier': 'Nhà cung cấp tóc nối',
+      'wig supplier': 'Nhà cung cấp tóc giả',
+      'beauty products store': 'Cửa hàng sản phẩm làm đẹp',
+      'cosmetics wholesaler': 'Nhà bán buôn mỹ phẩm',
+      'beauty school': 'Trường đào tạo làm đẹp',
+      'beauty products': 'Sản phẩm làm đẹp',
+      'cosmetics store': 'Cửa hàng mỹ phẩm',
+      'makeup artist': 'Chuyên viên trang điểm',
+      'massage therapist': 'Kỹ thuật viên massage',
+      'wholesale distributor': 'Nhà phân phối',
+      wholesaler: 'Nhà phân phối',
+      distributor: 'Nhà phân phối',
+      vendor: 'Nhà cung cấp',
+      beauty_supply: 'Cửa hàng vật tư làm đẹp',
+      spa: 'Spa',
+      other: 'Khác',
+      unknown: 'Không rõ',
+    };
+    const typeLabel = (value: unknown) => {
+      const raw = String(value ?? '').trim();
+      if (!raw) return '';
+      const normalized = raw.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return categoryLabels[normalized] ?? normalized.replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase('vi-VN'));
+    };
+    const csv = [
+      'Khách hàng,Loại khách hàng,Điểm,Kênh,Tin gửi/nhận,Giá trị đơn,Sales tiếp cận,Sales phụ trách hiện tại,Ngày tiếp cận,Trạng thái hiện tại,Hoạt động gần nhất',
       ...all.map((x: any) =>
         [
           x.businessName,
-          x.contacted_by_label ?? x.contacted_by,
-          x.ownerLabel,
-          x.contacted_at,
-          x.status,
-          x.lastActivityAt,
+          typeLabel(x.type ?? x.customerType),
+          x.potentialScore ?? x.score,
+          (x.contactedChannels ?? [])
+            .map((channel: string) =>
+              channel === 'instagram'
+                ? 'IG'
+                : channel === 'whatsapp'
+                  ? 'WhatsApp'
+                  : channel,
+            )
+            .join(' · '),
+          `${x.messageCounts?.outbound ?? 0} / ${x.messageCounts?.inbound ?? 0}`,
+          x.orderValue == null
+            ? ''
+            : String(x.orderCurrency ?? 'USD').toUpperCase() === 'USD'
+              ? `$${Number(x.orderValue).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(x.orderValue)) ? 0 : 2, maximumFractionDigits: 2 })}`
+              : `${Number(x.orderValue).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(Number(x.orderValue)) ? 0 : 2, maximumFractionDigits: 2 })} ${String(x.orderCurrency).toUpperCase()}`,
+          x.contacted_by_label === 'Admin' || x.contacted_by === 'admin'
+            ? 'Admin'
+            : x.contacted_by_unknown || (!x.contacted_by && x.contacted_at)
+              ? 'Không rõ'
+              : (x.contacted_by_label ?? x.contacted_by ?? 'Không rõ'),
+          x.ownerLabel ?? (x.ownerId ? x.ownerId : '— Chưa có'),
+          date(x.contacted_at),
+          statusLabels[x.status] ?? x.status,
+          date(x.lastActivityAt),
         ]
           .map(q)
           .join(','),
       ),
     ].join('\r\n');
+    return `\uFEFF${csv}`;
   }
 }
