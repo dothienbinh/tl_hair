@@ -3,7 +3,6 @@ export const SALES_TRACKING = {
   fallbackDailyLimit: 20,
   quotaSetting: 'firstContactLimit',
   projectionSalesMultiplier: true,
-  projectionCountsFromAfterCurrentQueue: true,
   includeUnlinkedSalesKeys: true,
   countUnlinkedSalesKeysInProjection: false,
   lostWithoutMessageAttribution: 'droppedBeforeMessage.actor',

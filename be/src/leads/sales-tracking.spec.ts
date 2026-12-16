@@ -58,21 +58,42 @@ describe('SalesTrackingService', () => {
     return svc as SalesTrackingService & Record<string, any>;
   }
 
-  it('projects from after the current queue using daily quota times active Sales', () => {
+  it('projects from the full eligible rank using daily quota times active Sales', () => {
     const today = new Date('2026-12-16T17:00:00.000Z');
-    expect(projectedDateForRank(today, 21, 20, 1, 20)).toEqual(
+    expect(projectedDateForRank(today, 20, 20, 1)).toEqual(
       new Date('2026-12-16T17:00:00.000Z'),
     );
-    expect(projectedDateForRank(today, 40, 20, 1, 20)).toEqual(
+    expect(projectedDateForRank(today, 21, 20, 1)).toEqual(
+      new Date('2026-12-17T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 40, 20, 1)).toEqual(
+      new Date('2026-12-17T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 41, 20, 1)).toEqual(
+      new Date('2026-12-18T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 51, 50, 3)).toEqual(
       new Date('2026-12-16T17:00:00.000Z'),
     );
-    expect(projectedDateForRank(today, 41, 20, 1, 20)).toEqual(
+    expect(projectedDateForRank(today, 150, 50, 3)).toEqual(
+      new Date('2026-12-16T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 151, 50, 3)).toEqual(
       new Date('2026-12-17T17:00:00.000Z'),
     );
-    expect(projectedDateForRank(today, 201, 50, 3, 50)).toEqual(
+    expect(projectedDateForRank(today, 300, 50, 3)).toEqual(
       new Date('2026-12-17T17:00:00.000Z'),
     );
-    expect(projectedDateForRank(today, 201, 50, 3, 50)).toEqual(
+    expect(projectedDateForRank(today, 301, 50, 3)).toEqual(
+      new Date('2026-12-18T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 450, 50, 3)).toEqual(
+      new Date('2026-12-18T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 451, 50, 3)).toEqual(
+      new Date('2026-12-19T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 201, 50, 3)).toEqual(
       new Date('2026-12-17T17:00:00.000Z'),
     );
   });
@@ -406,7 +427,7 @@ describe('SalesTrackingService', () => {
     );
     expect(result.items.map((x: any) => x.rank)).toEqual([41, 42, 43, 44, 45]);
     expect(result.items.map((x: any) => x.projectedAt)).toEqual(
-      Array(5).fill(new Date('2026-12-16T17:00:00.000Z')),
+      Array(5).fill(new Date('2026-12-17T17:00:00.000Z')),
     );
     jest.useRealTimers();
   });
@@ -494,16 +515,18 @@ describe('SalesTrackingService', () => {
     expect(firstPage.items[0].rank).toBe(51);
     expect(firstPage.items.at(-1).rank).toBe(450);
     expect(firstPage.items[0].projectedAt).toEqual(new Date('2026-12-16T17:00:00.000Z'));
-    expect(firstPage.items[149].projectedAt).toEqual(new Date('2026-12-16T17:00:00.000Z'));
-    expect(firstPage.items[150].projectedAt).toEqual(new Date('2026-12-17T17:00:00.000Z'));
-    expect(firstPage.items[299].projectedAt).toEqual(new Date('2026-12-17T17:00:00.000Z'));
-    expect(firstPage.items[300].projectedAt).toEqual(new Date('2026-12-18T17:00:00.000Z'));
+    expect(firstPage.items[99].projectedAt).toEqual(new Date('2026-12-16T17:00:00.000Z'));
+    expect(firstPage.items[100].projectedAt).toEqual(new Date('2026-12-17T17:00:00.000Z'));
+    expect(firstPage.items[249].projectedAt).toEqual(new Date('2026-12-17T17:00:00.000Z'));
+    expect(firstPage.items[250].projectedAt).toEqual(new Date('2026-12-18T17:00:00.000Z'));
+    expect(firstPage.items[399].projectedAt).toEqual(new Date('2026-12-18T17:00:00.000Z'));
     expect(firstPage.items.at(-1).projectedAt).toEqual(new Date('2026-12-18T17:00:00.000Z'));
 
     const secondPage = await svc.upcoming(2);
     expect(secondPage.startIndex).toBe(400);
     expect(secondPage.items[0].rank).toBe(451);
     expect(secondPage.items).toHaveLength(450);
+    expect(secondPage.items[0].projectedAt).toEqual(new Date('2026-12-19T17:00:00.000Z'));
     jest.useRealTimers();
   });
 

@@ -14,17 +14,13 @@ export function projectedDateForRank(
   rank: number,
   dailyLimit: number,
   activeSales: number,
-  currentQueueCount = 0,
 ) {
   const date = new Date(today);
   const divisor = Math.max(
     1,
     dailyLimit * (SALES_TRACKING.projectionSalesMultiplier ? activeSales : 1),
   );
-  const offset = SALES_TRACKING.projectionCountsFromAfterCurrentQueue
-    ? rank - currentQueueCount
-    : rank;
-  date.setUTCDate(date.getUTCDate() + Math.max(0, Math.ceil(offset / divisor) - 1));
+  date.setUTCDate(date.getUTCDate() + Math.ceil(rank / divisor) - 1);
   return date;
 }
 
@@ -376,7 +372,6 @@ export class SalesTrackingService {
         rank,
         dailyLimit,
         activeSales,
-        currentQueueCount,
       ),
     }));
     return {
@@ -387,7 +382,7 @@ export class SalesTrackingService {
       startIndex: skip,
       dailyLimit,
       activeSales,
-      note: `Ước tính. Thứ hạng tính trên toàn bộ danh sách đủ điều kiện trước khi bỏ các lead đang trong hàng đợi hiện tại. Dự kiến = hôm nay + ceil((${SALES_TRACKING.projectionCountsFromAfterCurrentQueue ? `hạng − ${currentQueueCount} lead đang trong hàng đợi` : 'hạng'}) / (${dailyLimit} × ${activeSales} sales đang hoạt động)) − 1 ngày.`,
+      note: `Ước tính. Thứ hạng tính trên toàn bộ danh sách đủ điều kiện, kể cả các lead đang trong hàng đợi hiện tại. Dự kiến = hôm nay + ceil(hạng / (${dailyLimit} × ${activeSales} sales đang hoạt động)) − 1 ngày.`,
     };
   }
 
