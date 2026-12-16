@@ -1,0 +1,44 @@
+import { Controller, Get, Header, ForbiddenException, Query } from '@nestjs/common';
+import { CurrentActor } from '../auth/current-actor.decorator';
+import { Roles, Scopes } from '../auth/decorators';
+import type { Actor } from '../auth/roles';
+import { SalesTrackingService } from './sales-tracking.service';
+
+@Controller('api/sales-tracking')
+export class SalesTrackingController {
+  constructor(private readonly tracking: SalesTrackingService) {}
+
+  @Get('summary')
+  @Roles('admin', 'viewer', 'sales_lead', 'reporter')
+  @Scopes('stats:read')
+  summary(@CurrentActor() actor: Actor, @Query('from') from?: string, @Query('to') to?: string, @Query('userId') userId?: string) {
+    if (actor.kind === 'user' && actor.role === 'reporter') throw new ForbiddenException('Vai trò không được phép xem Theo dõi Sales');
+    return this.tracking.summary(actor, from, to, userId);
+  }
+
+  @Get('upcoming')
+  @Roles('admin', 'viewer', 'sales_lead')
+  upcoming(@CurrentActor() actor: Actor, @Query('page') page?: string, @Query('pageSize') pageSize?: string) {
+    this.rejectBot(actor); return this.tracking.upcoming(Number(page) || 1, pageSize ? Number(pageSize) : undefined);
+  }
+
+  @Get('queue')
+  @Roles('admin', 'viewer', 'sales_lead')
+  queue(@CurrentActor() actor: Actor, @Query('userId') userId?: string) {
+    this.rejectBot(actor); return this.tracking.queue(actor, userId);
+  }
+
+  @Get('contacted')
+  @Roles('admin', 'viewer', 'sales_lead')
+  contacted(@CurrentActor() actor: Actor, @Query() query: Record<string, string>) {
+    this.rejectBot(actor); return this.tracking.contacted(actor, query);
+  }
+
+  @Get('contacted.csv')
+  @Roles('admin')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="sales-tracking.csv"')
+  csv(@CurrentActor() actor: Actor, @Query() query: Record<string, string>) { return this.tracking.csv(actor, query); }
+
+  private rejectBot(actor: Actor) { if (actor.kind === 'bot') throw new ForbiddenException('Khóa API chỉ được xem thống kê tổng hợp'); }
+}

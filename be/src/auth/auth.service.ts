@@ -270,6 +270,10 @@ export class AuthService implements OnModuleInit {
   }
 
   async createApiKey(input: CreateApiKeyDto, actor: Actor) {
+    if (input.linkedUserId) {
+      const linkedUser = await this.users.findOne({ _id: input.linkedUserId, role: 'sales_lead', active: true }).select('_id').lean().exec();
+      if (!linkedUser || input.role !== 'sales_lead') throw new BadRequestException('Chỉ khóa API Sales mới được liên kết với người dùng Sales đang hoạt động');
+    }
     const rejected = scopesAllowedForRole(input.role, input.scopes);
     if (rejected.length) {
       throw new BadRequestException(
@@ -284,6 +288,7 @@ export class AuthService implements OnModuleInit {
       role: input.role,
       scopes: [...new Set(input.scopes)],
       createdBy: actor.id,
+      linkedUserId: input.linkedUserId,
     });
     await this.audit.record({
       action: 'api_key.create',
@@ -400,6 +405,7 @@ export class AuthService implements OnModuleInit {
       targetId: key._id.toString(),
       metadata: { scopes: key.scopes },
     });
+    const linkedUser = key.linkedUserId ? await this.users.findById(key.linkedUserId).select('name').lean().exec() : null;
     const result: Actor = {
       kind: 'bot',
       id: key._id.toString(),
@@ -407,6 +413,8 @@ export class AuthService implements OnModuleInit {
       role: key.role,
       scopes: key.scopes,
       label: key.name,
+      linkedUserId: key.linkedUserId,
+      linkedUserLabel: linkedUser?.name,
     };
     this.apiKeyActorCache.set(presentedHash, { actor: result, expiresAt: Date.now() + 60_000 });
     return result;

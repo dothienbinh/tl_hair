@@ -33,7 +33,9 @@ import { MessageLog } from './schemas/message-log.schema';
 import { StatusEvent } from './schemas/status-event.schema';
 import { ScoreEvent } from './schemas/score-event.schema';
 import { User } from '../auth/schemas/user.schema';
+import { ApiKey } from '../auth/schemas/api-key.schema';
 import { isNoOpStatusChange } from './status-history.util';
+import { SALES_TRACKING } from './sales-tracking.config';
 import { LeadContact, LeadDuplicateLink, MessageTemplate, Setting } from '../system-record/schemas';
 import { createStartupIndexes } from '../migrations/startup-indexes';
 
@@ -77,6 +79,7 @@ export class LeadsService implements OnModuleInit {
     private readonly audit: AuditService,
     @Optional() @InjectModel(ScoreEvent.name) private readonly scoreEventModel?: Model<ScoreEvent>,
     @Optional() @InjectModel(User.name) private readonly userModel?: Model<User>,
+    @Optional() @InjectModel(ApiKey.name) private readonly apiKeyModel?: Model<ApiKey>,
   ) {}
 
   async onModuleInit() {
@@ -504,6 +507,22 @@ export class LeadsService implements OnModuleInit {
     return { leads: queueLeads, quota: { remaining: admin ? null : usage.remaining, limit: admin ? null : usage.limit, used: admin ? null : usage.used }, remaining: admin ? null : usage.remaining, limit: admin ? null : usage.limit, used: admin ? null : usage.used };
   }
 
+  async trackingEligibleOrder(limit = 10000) {
+    await this.expireHolds();
+    return this.sortedNewLeads({ status: 'new', doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true },
+      $and: [
+        { $or: [{ ownerId: { $exists: false } }, { ownerId: null }, { ownerId: '' }] },
+        { $or: [{ holdBy: { $exists: false } }, { holdBy: null }, { holdBy: '' }, { holdUntil: { $lte: this.now() } }] },
+      ] }, limit);
+  }
+  async trackingDailyLimit() { return this.settingNumber(SALES_TRACKING.quotaSetting, SALES_TRACKING.fallbackDailyLimit); }
+  async trackingQueue(actor: Actor) { return this.currentQueue(actor); }
+  async getLinkedSalesKeys() {
+    if (!this.apiKeyModel) return [];
+    const keys = await this.apiKeyModel.find({ linkedUserId: { $exists: true }, revokedAt: { $exists: false } }).select('_id linkedUserId').lean().exec();
+    return keys.map(k => ({ id: String(k._id), linkedUserId: String(k.linkedUserId) }));
+  }
+
   async statusCounts() {
     const [rows, total, held, replied] = await Promise.all([
       this.leadModel.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
@@ -812,6 +831,11 @@ export class LeadsService implements OnModuleInit {
       throw new BadRequestException('Không thể chuyển khách hàng sang trạng thái này');
     }
     const previous = lead.status;
+    if (previous !== input.status) {
+      const changedAt = this.now();
+      lead.status_changed_at = changedAt;
+      if (previous === 'new' && input.status !== 'new') this.rememberFirstContact(lead, actor, changedAt, await this.displayActorLabel(actor));
+    }
     if (input.status === 'lost' && lead.status !== 'lost' && !input.lostReason?.trim()) {
       throw new BadRequestException('Cần chọn lý do Không thành');
     }
@@ -953,6 +977,13 @@ export class LeadsService implements OnModuleInit {
       }, actor);
     }
     const previous = lead.status;
+    const nextStatus = direction === 'outbound' && ['new', 'assigned'].includes(lead.status)
+      ? 'contacted'
+      : direction === 'inbound' && ['new', 'assigned', 'contacted'].includes(lead.status) ? 'replied' : lead.status;
+    if (previous !== nextStatus) {
+      lead.status_changed_at = occurredAt;
+      if (previous === 'new' && nextStatus !== 'new') this.rememberFirstContact(lead, actor, occurredAt, actorLabel);
+    }
     if (direction === 'outbound') {
       if (isFirstContactChannel(input.channel)) lead.contactedChannels = [...new Set([...(lead.contactedChannels ?? []), input.channel])];
       lead.lastContactedAt = occurredAt;
@@ -1081,14 +1112,28 @@ export class LeadsService implements OnModuleInit {
     return this.leadModel.countDocuments({ lastContactedAt: { $gte: start, $lt: end } }).exec();
   }
 
-  async approveLead(id: string) {
-    return this.leadModel.findByIdAndUpdate(id, { status: 'approved' }, { new: true }).exec();
+  async approveLead(id: string, actor: Actor) {
+    const lead = await this.findOne(id); const previous = lead.status; const at = this.now();
+    lead.status = 'approved';
+    if (previous !== lead.status) {
+      lead.status_changed_at = at;
+      if (previous === 'new') this.rememberFirstContact(lead, actor, at, await this.displayActorLabel(actor));
+    }
+    this.markUpdated(lead, actor); await lead.save();
+    await this.rememberStatus(id, previous, lead.status, actor);
+    return this.present(lead, actor);
   }
 
-  async markContacted(id: string) {
-    return this.leadModel
-      .findByIdAndUpdate(id, { status: 'contacted', lastContactedAt: new Date() }, { new: true })
-      .exec();
+  async markContacted(id: string, actor: Actor) {
+    const lead = await this.findOne(id); const previous = lead.status; const at = this.now();
+    lead.status = 'contacted'; lead.lastContactedAt = at;
+    if (previous !== lead.status) {
+      lead.status_changed_at = at;
+      if (previous === 'new') this.rememberFirstContact(lead, actor, at, await this.displayActorLabel(actor));
+    }
+    this.markUpdated(lead, actor); await lead.save();
+    await this.rememberStatus(id, previous, lead.status, actor);
+    return this.present(lead, actor);
   }
 
   async fillBlanks(id: string, input: MappedLead) {
@@ -1466,6 +1511,13 @@ export class LeadsService implements OnModuleInit {
       targetId: id,
       metadata: { from, to, via: extra?.via ?? null, direction: extra?.direction ?? null, lostReason: extra?.lostReason ?? null },
     });
+  }
+
+  private rememberFirstContact(lead: LeadDocument, actor: Actor, at: Date, label = actor.label) {
+    if (lead.contacted_at || lead.contacted_by) return;
+    lead.contacted_by = actor.linkedUserId ?? actor.id;
+    lead.contacted_by_label = actor.linkedUserId ? actor.linkedUserLabel ?? label : actor.role === 'admin' ? 'Admin' : label;
+    lead.contacted_at = at;
   }
 
   private presentMessage(message: Record<string, unknown>) {

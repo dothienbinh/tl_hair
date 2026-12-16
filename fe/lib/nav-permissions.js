@@ -11,6 +11,7 @@ const NAV_ROLE_PERMISSIONS = {
   "/crawl-history": ["admin", "sales_lead", "lead_finder", "viewer"],
   "/assets": ["admin", "sales_lead", "viewer"],
   "/reports": ["admin", "reporter"],
+  "/theo-doi-sales": ["admin", "viewer", "sales_lead"],
   "/settings": ["admin"],
   "/cai-dat-gia": ["admin"],
 };

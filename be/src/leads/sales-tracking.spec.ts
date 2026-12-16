@@ -1,0 +1,282 @@
+import { ForbiddenException } from '@nestjs/common';
+import {
+  SalesTrackingService,
+  projectedDateForRank,
+} from './sales-tracking.service';
+
+const chain = (value: any) => ({
+  select() {
+    return this;
+  },
+  sort() {
+    return this;
+  },
+  skip() {
+    return this;
+  },
+  limit() {
+    return this;
+  },
+  lean() {
+    return this;
+  },
+  exec: jest.fn().mockResolvedValue(value),
+});
+
+describe('SalesTrackingService', () => {
+  const users = [
+    { _id: 'sale-a', name: 'A' },
+    { _id: 'sale-b', name: 'B' },
+  ];
+  function service(overrides: Record<string, any> = {}) {
+    const svc = Object.create(SalesTrackingService.prototype) as any;
+    Object.assign(svc, {
+      users: { find: jest.fn(() => chain(users)) },
+      leads: {
+        find: jest.fn(() => chain([])),
+        countDocuments: jest.fn(() => ({
+          exec: jest.fn().mockResolvedValue(0),
+        })),
+      },
+      messages: {
+        distinct: jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]) })),
+        countDocuments: jest.fn(() => ({
+          exec: jest.fn().mockResolvedValue(0),
+        })),
+        aggregate: jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]) })),
+      },
+      leadService: {
+        trackingDailyLimit: jest.fn().mockResolvedValue(20),
+        trackingEligibleOrder: jest.fn().mockResolvedValue([]),
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest
+          .fn()
+          .mockResolvedValue({ leads: [], remaining: 20, limit: 20, used: 0 }),
+      },
+      ...overrides,
+    });
+    return svc as SalesTrackingService & Record<string, any>;
+  }
+
+  it('projects by daily quota times active Sales and preserves 21–40 tomorrow with one Sales', () => {
+    const today = new Date('2026-12-16T17:00:00.000Z');
+    expect(projectedDateForRank(today, 21, 20, 1)).toEqual(
+      new Date('2026-12-17T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 40, 20, 1)).toEqual(
+      new Date('2026-12-17T17:00:00.000Z'),
+    );
+    expect(projectedDateForRank(today, 41, 20, 2)).toEqual(
+      new Date('2026-12-17T17:00:00.000Z'),
+    );
+  });
+
+  it('uses inclusive Vietnam calendar days across UTC midnight', () => {
+    const result = service() as any;
+    const { start, end } = result.range('2026-12-17', '2026-12-17');
+    expect(start).toEqual(new Date('2026-12-16T17:00:00.000Z'));
+    expect(end).toEqual(new Date('2026-12-17T17:00:00.000Z'));
+    expect(new Date('2026-12-16T16:30:00.000Z') < start).toBe(true); // 23:30 on the prior VN day
+    expect(new Date('2026-12-16T17:30:00.000Z') < end).toBe(true); // 00:30 on the selected VN day
+  });
+
+  it('forbids a Sales user from requesting another user and scopes omission to self', () => {
+    const result = service() as any;
+    const actor = { role: 'sales_lead', id: 'sale-a' };
+    expect(result.scope(actor)).toBe('sale-a');
+    expect(() => result.scope(actor, 'sale-b')).toThrow(ForbiddenException);
+  });
+
+  it('lists only enabled sales accounts for the projection divisor and cards', async () => {
+    const find = jest.fn(() => chain(users));
+    const svc = service({ users: { find } }) as any;
+    await svc.salesUsers();
+    expect(find).toHaveBeenCalledWith({ role: 'sales_lead', active: true });
+  });
+
+  it('filters the Sales contacted list by contacted_at and includes leads they currently own', async () => {
+    const countDocuments = jest.fn(() => ({
+      exec: jest.fn().mockResolvedValue(0),
+    }));
+    const svc = service({
+      leads: { countDocuments, find: jest.fn(() => chain([])) },
+    }) as any;
+    await svc.contacted(
+      {
+        kind: 'user',
+        role: 'sales_lead',
+        id: 'sale-a',
+        scopes: [],
+        label: 'A',
+      },
+      {
+        from: '2026-12-10',
+        to: '2026-12-16',
+      },
+    );
+    expect(countDocuments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contacted_at: expect.objectContaining({
+          $gte: expect.any(Date),
+          $lt: expect.any(Date),
+        }),
+        $or: [{ contacted_by: 'sale-a' }, { ownerId: 'sale-a' }],
+      }),
+    );
+    const calls = countDocuments.mock.calls as unknown as Array<
+      [Record<string, any>]
+    >;
+    expect(calls[0][0]).not.toHaveProperty('lastContactedAt');
+  });
+
+  it('excludes current queues after ranking the complete shared eligible order', async () => {
+    const eligible = Array.from({ length: 45 }, (_, i) => ({
+      _id: `lead-${i + 1}`,
+    }));
+    const svc = service({
+      leadService: {
+        trackingDailyLimit: jest.fn().mockResolvedValue(20),
+        trackingEligibleOrder: jest.fn().mockResolvedValue(eligible),
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest.fn(async (actor: any) => ({
+          leads:
+            actor.id === 'sale-a'
+              ? eligible.slice(0, 20)
+              : eligible.slice(20, 40),
+        })),
+      },
+    }) as any;
+    const result = await svc.upcoming(1, 60);
+    expect(result.items.map((x: any) => x._id)).toEqual(
+      eligible.slice(40).map((x) => x._id),
+    );
+    expect(result.items.map((x: any) => x.rank)).toEqual([41, 42, 43, 44, 45]);
+    expect(
+      result.items.every(
+        (x: any) =>
+          new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Ho_Chi_Minh',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }).format(x.projectedAt) === '2026-12-17',
+      ),
+    ).toBe(true);
+  });
+
+  it('returns per-sales current queues and de-duplicates all-sales mode', async () => {
+    const shared = { _id: 'shared' };
+    const onlyB = { _id: 'only-b' };
+    const svc = service({
+      leads: { find: jest.fn(() => chain([])) },
+      leadService: {
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest.fn(async (actor: any) => ({
+          leads: actor.id === 'sale-a' ? [shared] : [shared, onlyB],
+          remaining: 7,
+          limit: 20,
+        })),
+      },
+    }) as any;
+    const result = await svc.queue({ role: 'admin', id: 'admin' });
+    expect(result.queues.map((q: any) => q.leads)).toEqual([
+      [shared],
+      [shared, onlyB],
+    ]);
+    expect(result.current).toEqual([shared, onlyB]);
+  });
+
+  it('returns counts only to a stats:read bot', async () => {
+    const svc = service({
+      leadService: {
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest
+          .fn()
+          .mockResolvedValue({ leads: [], remaining: 20, limit: 20, used: 0 }),
+      },
+    }) as any;
+    const result = await svc.summary(
+      {
+        kind: 'bot',
+        role: 'reporter',
+        id: 'stats-key',
+        scopes: ['stats:read'],
+        label: 'stats',
+      },
+      '2026-12-10',
+      '2026-12-16',
+    );
+    expect(result).toHaveProperty('counts');
+    expect(result.counts).toHaveLength(2);
+    expect(JSON.stringify(result)).not.toMatch(
+      /businessName|phone|instagramUrl|email|customerName/,
+    );
+    expect(result.counts[0]).not.toHaveProperty('name');
+    expect(result.counts[0]).not.toHaveProperty('userId');
+  });
+
+  it('keeps summary totals separated by linked sales user', async () => {
+    const svc = service({
+      leads: {
+        countDocuments: jest.fn((query: any) => ({
+          exec: jest
+            .fn()
+            .mockResolvedValue(query.contacted_by === 'sale-a' ? 2 : 5),
+        })),
+        find: jest.fn((query: any) => ({
+          select() {
+            return this;
+          },
+          lean() {
+            return this;
+          },
+          exec: jest.fn().mockResolvedValue([
+            {
+              status: 'contacted',
+              orderValue: 0,
+              contacted_by: query.contacted_by,
+            },
+          ]),
+        })),
+      },
+      messages: {
+        countDocuments: jest.fn((query: any) => ({
+          exec: jest
+            .fn()
+            .mockResolvedValue(query.actorId.$in.includes('sale-a') ? 3 : 8),
+        })),
+        distinct: jest.fn((_, query: any) => ({
+          exec: jest
+            .fn()
+            .mockResolvedValue(
+              query.actorId.$in.includes('sale-a')
+                ? ['lead-a']
+                : ['lead-b', 'lead-c'],
+            ),
+        })),
+      },
+      leadService: {
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([]),
+        currentQueue: jest
+          .fn()
+          .mockResolvedValue({ leads: [], remaining: 20, limit: 20, used: 0 }),
+      },
+    }) as any;
+    const result = await svc.summary(
+      { kind: 'user', role: 'admin', id: 'admin', scopes: [], label: 'Admin' },
+      '2026-12-10',
+      '2026-12-16',
+    );
+    expect(
+      result.items.map((item: any) => [
+        item.userId,
+        item.contacted,
+        item.outbound,
+        item.customersReplied,
+      ]),
+    ).toEqual([
+      ['sale-a', 2, 3, 1],
+      ['sale-b', 5, 8, 2],
+    ]);
+  });
+});

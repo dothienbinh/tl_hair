@@ -63,6 +63,8 @@ export type Actor = {
   scopes: Scope[];
   label: string;
   keyId?: string;
+  linkedUserId?: string;
+  linkedUserLabel?: string;
   mustChangePassword?: boolean;
 };
 

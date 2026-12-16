@@ -252,6 +252,21 @@ export class Lead {
   @Prop({ index: true })
   firstContactAt?: Date;
 
+  @Prop({ index: true })
+  contacted_by?: string;
+
+  @Prop()
+  contacted_by_label?: string;
+
+  @Prop({ index: true })
+  contacted_at?: Date;
+
+  @Prop()
+  contacted_estimated?: boolean;
+
+  @Prop({ index: true })
+  status_changed_at?: Date;
+
   @Prop({ type: Object })
   lastUpdatedBy?: { actorType: string; actorId: string; actorLabel: string; at: Date };
 }

@@ -209,6 +209,9 @@ describe('sales lead workflow', () => {
     await service.logMessage('lead-inbound', { direction: 'inbound', channel: 'instagram', text: 'Khách hỏi giá' }, actor);
     expect(lead.ownerId).toBe(actor.id);
     expect(lead.status).toBe('replied');
+    expect(lead.contacted_by).toBe(actor.id);
+    expect(lead.contacted_at).toBeInstanceOf(Date);
+    expect(lead.status_changed_at).toEqual(lead.contacted_at);
     expect(service.firstContactUsage).not.toHaveBeenCalled();
   });
 
@@ -357,7 +360,7 @@ describe('sales lead workflow', () => {
   });
 
   it('logs a first Instagram message, moves the lead to contacted, and records its channel dot', async () => {
-    const lead = {
+    const lead: Record<string, any> = {
       _id: { toString: () => 'lead-1' },
       status: 'new',
       holdBy: actor.id,
@@ -371,7 +374,46 @@ describe('sales lead workflow', () => {
     expect(result.firstContact).toBe(true);
     expect(lead.status).toBe('contacted');
     expect(lead.contactedChannels).toEqual(['instagram']);
+    expect(lead.contacted_by).toBe(actor.id);
+    expect(lead.contacted_at).toBeInstanceOf(Date);
+    expect(lead.status_changed_at).toEqual(lead.contacted_at);
     expect(result.message.direction).toBe('outbound');
+  });
+
+  it('attributes API-key status changes to the linked Sales user and preserves first contact on later changes', async () => {
+    const bot = { kind: 'bot', id: 'key-sales-a', linkedUserId: 'sales-a', linkedUserLabel: 'Sales A', role: 'sales_lead', scopes: ['outreach:write'], label: 'Sales A bot' } as const;
+    const lead: any = { _id: { toString: () => 'lead-api-contact' }, status: 'new', holdBy: bot.id, contactedChannels: [], save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    await service.logMessage('lead-api-contact', { direction: 'outbound', channel: 'instagram', text: 'Xin chào' }, bot);
+    const firstAt = lead.contacted_at;
+    expect(lead.contacted_by).toBe('sales-a');
+    expect(lead.contacted_by_label).toBe('Sales A');
+    expect(lead.status_changed_at).toEqual(firstAt);
+    lead.status = 'new';
+    await service.updateStatus('lead-api-contact', { status: 'contacted' }, bot);
+    expect(lead.contacted_at).toBe(firstAt);
+    expect(lead.contacted_by).toBe('sales-a');
+    expect(lead.status_changed_at).not.toBe(firstAt);
+  });
+
+  it('records a manual first status change once and does not overwrite its actor or timestamp', async () => {
+    const lead: any = { _id: { toString: () => 'lead-manual-contact' }, status: 'new', holdBy: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    await service.updateStatus('lead-manual-contact', { status: 'contacted' }, actor);
+    const firstAt = lead.contacted_at;
+    await service.updateStatus('lead-manual-contact', { status: 'replied' }, actor);
+    expect(lead.contacted_by).toBe(actor.id);
+    expect(lead.contacted_at).toBe(firstAt);
+    expect(lead.status_changed_at).not.toBe(firstAt);
+  });
+
+  it('labels an Admin status change as Admin for first-contact attribution', async () => {
+    const lead: any = { _id: { toString: () => 'lead-admin-status' }, status: 'new', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    await service.updateStatus('lead-admin-status', { status: 'contacted' }, admin);
+    expect(lead.contacted_by).toBe(admin.id);
+    expect(lead.contacted_by_label).toBe('Admin');
+    expect(lead.contacted_at).toBeInstanceOf(Date);
   });
 
   it('rejects the first message when the daily cap is exhausted', async () => {

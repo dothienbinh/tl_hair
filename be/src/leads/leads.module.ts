@@ -5,6 +5,7 @@ import { ApifyModule } from '../apify/apify.module';
 import { AssetsModule } from '../assets/assets.module';
 import { AuditModule } from '../audit/audit.module';
 import { User, UserSchema } from '../auth/schemas/user.schema';
+import { ApiKey, ApiKeySchema } from '../auth/schemas/api-key.schema';
 import { AuthModule } from '../auth/auth.module';
 import { Lead, LeadSchema } from './schemas/lead.schema';
 import { CommercialDocumentRecord, CommercialSchema } from './schemas/commercial.schema';
@@ -15,6 +16,8 @@ import { StatusEvent, StatusEventSchema } from './schemas/status-event.schema';
 import { ScoreEvent, ScoreEventSchema } from './schemas/score-event.schema';
 import { LeadsController, SalesApiController } from './leads.controller';
 import { LeadsService } from './leads.service';
+import { SalesTrackingController } from './sales-tracking.controller';
+import { SalesTrackingService } from './sales-tracking.service';
 import { Setting, SettingSchema } from '../system-record/schemas';
 import { LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSchema, MessageTemplate, MessageTemplateSchema } from '../system-record/schemas';
 
@@ -28,6 +31,7 @@ import { LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSch
       { name: StatusEvent.name, schema: StatusEventSchema },
       { name: ScoreEvent.name, schema: ScoreEventSchema },
       { name: User.name, schema: UserSchema },
+      { name: ApiKey.name, schema: ApiKeySchema },
       { name: CommercialDocumentRecord.name, schema: CommercialSchema },
       { name: Setting.name, schema: SettingSchema },
       { name: LeadContact.name, schema: LeadContactSchema },
@@ -40,8 +44,8 @@ import { LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSch
     AuditModule,
     AuthModule,
   ],
-  controllers: [LeadsController, SalesApiController],
-  providers: [LeadsService],
+  controllers: [LeadsController, SalesApiController, SalesTrackingController],
+  providers: [LeadsService, SalesTrackingService],
   exports: [LeadsService, MongooseModule],
 })
 export class LeadsModule {}

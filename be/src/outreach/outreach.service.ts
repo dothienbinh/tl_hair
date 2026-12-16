@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LeadsService } from '../leads/leads.service';
+import type { Actor } from '../auth/roles';
 
 @Injectable()
 export class OutreachService {
@@ -35,11 +36,11 @@ export class OutreachService {
     return this.leads.updateMessageDraft(id, messageDraft);
   }
 
-  approve(id: string) {
-    return this.leads.approveLead(id);
+  approve(id: string, actor: Actor) {
+    return this.leads.approveLead(id, actor);
   }
 
-  markSent(id: string) {
-    return this.leads.markContacted(id);
+  markSent(id: string, actor: Actor) {
+    return this.leads.markContacted(id, actor);
   }
 }
