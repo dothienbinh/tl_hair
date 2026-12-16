@@ -32,7 +32,7 @@ type Payload = {
   pageSize?: number;
   current?: Record<string, any>[];
   held?: Record<string, any>[];
-  queues?: Record<string, any>[];
+  queues?: { userId: string; name: string; remaining?: number; limit?: number; leads: Record<string, any>[] }[];
   note?: string;
 };
 
@@ -135,6 +135,10 @@ export default function SalesTrackingPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [, setMinute] = useState(0);
   const invalidRange = Boolean(from && to && from > to);
+  const queueLeads = useMemo(
+    () => [...new Map((rows.queues ?? []).flatMap((queue) => queue.leads).map((lead) => [String(lead._id), lead])).values()],
+    [rows.queues],
+  );
 
   const query = useMemo(
     () =>
@@ -554,7 +558,7 @@ export default function SalesTrackingPage() {
               Danh sách lấy trực tiếp từ cùng hàng đợi hiện tại của từng Sales;
               chế độ Tất cả sales gộp và bỏ khách trùng.
             </p>
-            <Rows rows={rows.current ?? []} kind="queue" />
+            <Rows rows={queueLeads} kind="queue" />
           </>
         )}
         {tab === "contacted" && (

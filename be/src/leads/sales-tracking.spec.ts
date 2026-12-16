@@ -94,6 +94,113 @@ describe('SalesTrackingService', () => {
     expect(find).toHaveBeenCalledWith({ role: 'sales_lead', active: true });
   });
 
+  it('replaces linked API key labels with linked user names and exposes user ids', async () => {
+    const svc = service({
+      users: {
+        find: jest.fn(() => chain([{ _id: 'sale-a', name: 'Alice Sales' }])),
+      },
+      leadService: {
+        trackingDailyLimit: jest.fn().mockResolvedValue(20),
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([
+          { id: 'api-key-a', linkedUserId: 'sale-a', name: 'sale_test_1 sales bot' },
+        ]),
+      },
+    }) as any;
+    const [lead] = await svc.presentActorLabels([
+      {
+        ownerId: 'api-key-a',
+        ownerLabel: 'Bot sales',
+        holdBy: 'api-key-a',
+        holdByLabel: 'sale_test_1 sales bot',
+        contacted_by: 'api-key-a',
+        contacted_by_label: 'Bot sales',
+        droppedBeforeMessage: { actor: 'api-key-a', actorLabel: 'Bot sales' },
+        lastUpdatedBy: { actorId: 'api-key-a', actorLabel: 'Bot sales' },
+      },
+    ]);
+    expect(lead).toMatchObject({
+      ownerLabel: 'Alice Sales',
+      ownerUserId: 'sale-a',
+      holdByLabel: 'Alice Sales',
+      holdByUserId: 'sale-a',
+      contacted_by_label: 'Alice Sales',
+      contactedByUserId: 'sale-a',
+      droppedBeforeMessage: {
+        actor: 'api-key-a',
+        actorLabel: 'Alice Sales',
+        actorUserId: 'sale-a',
+      },
+      lastUpdatedBy: {
+        actorId: 'api-key-a',
+        actorLabel: 'Alice Sales',
+        actorUserId: 'sale-a',
+      },
+    });
+  });
+
+  it('includes active unlinked sales keys as cards and per-key queues', async () => {
+    const svc = service({
+      leadService: {
+        trackingDailyLimit: jest.fn().mockResolvedValue(20),
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([
+          { id: 'production-key', name: 'production sales bot', role: 'sales_lead', active: true },
+          { id: 'other-key', name: 'other key', role: 'lead_finder', active: true },
+        ]),
+        trackingEligibleOrder: jest
+          .fn()
+          .mockResolvedValue([{ _id: 'bot-lead' }, { _id: 'open-lead' }]),
+        currentQueue: jest.fn(async (actor: any) => ({
+          leads: actor.id === 'production-key' ? [{ _id: 'bot-lead' }] : [],
+          remaining: 4,
+          limit: 10,
+          used: 6,
+        })),
+      },
+    }) as any;
+    const summary = await svc.summary(
+      { kind: 'user', role: 'admin', id: 'admin', scopes: [], label: 'Admin' },
+      '2026-12-10',
+      '2026-12-16',
+    );
+    expect(summary.items).toContainEqual(
+      expect.objectContaining({
+        userId: 'production-key',
+        name: 'Bot sales · production sales bot',
+        quotaUsed: 6,
+        quotaLimit: 10,
+      }),
+    );
+
+    const queue = await svc.queue({ role: 'admin', id: 'admin' });
+    expect(queue.queues).toContainEqual(
+      expect.objectContaining({
+        userId: 'production-key',
+        name: 'Bot sales · production sales bot',
+        leads: [{ _id: 'bot-lead' }],
+      }),
+    );
+    expect(queue.current).toContainEqual({ _id: 'bot-lead' });
+
+    const upcoming = await svc.upcoming(1, 20);
+    expect(upcoming.items.map((lead: any) => lead._id)).toEqual(['open-lead']);
+    expect(upcoming.activeSales).toBe(2);
+  });
+
+  it('falls back to at least one sales entity when no active sales users exist', async () => {
+    const svc = service({
+      users: { find: jest.fn(() => chain([])) },
+      leadService: {
+        trackingDailyLimit: jest.fn().mockResolvedValue(20),
+        getLinkedSalesKeys: jest.fn().mockResolvedValue([
+          { id: 'production-key', name: 'production sales bot', role: 'sales_lead', active: true },
+        ]),
+      },
+    }) as any;
+    const capacity = await svc.projectionCapacity();
+    expect(capacity.activeSales).toBe(1);
+    expect(capacity.divisor).toBe(20);
+  });
+
   it('filters the Sales contacted list by contacted_at and includes leads they currently own', async () => {
     const countDocuments = jest.fn(() => ({
       exec: jest.fn().mockResolvedValue(0),
@@ -120,7 +227,10 @@ describe('SalesTrackingService', () => {
           $gte: expect.any(Date),
           $lt: expect.any(Date),
         }),
-        $or: [{ contacted_by: 'sale-a' }, { ownerId: 'sale-a' }],
+        $or: [
+          { contacted_by: { $in: ['sale-a'] } },
+          { ownerId: { $in: ['sale-a'] } },
+        ],
       }),
     );
     const calls = countDocuments.mock.calls as unknown as Array<
@@ -221,7 +331,7 @@ describe('SalesTrackingService', () => {
         countDocuments: jest.fn((query: any) => ({
           exec: jest
             .fn()
-            .mockResolvedValue(query.contacted_by === 'sale-a' ? 2 : 5),
+            .mockResolvedValue(query.contacted_by?.$in?.includes('sale-a') ? 2 : 5),
         })),
         find: jest.fn((query: any) => ({
           select() {

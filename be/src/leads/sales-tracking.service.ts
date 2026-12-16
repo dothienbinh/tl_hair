@@ -63,18 +63,47 @@ export class SalesTrackingService {
       .lean()
       .exec();
   }
-  private async projectionCapacity() {
-    const [dailyLimit, users] = await Promise.all([
-      this.leadService.trackingDailyLimit(),
+  private async salesEntities() {
+    const [users, keys] = await Promise.all([
       this.salesUsers(),
+      this.leadService.getLinkedSalesKeys(),
     ]);
+    const entities = users.map((user) => ({
+      id: String(user._id),
+      userId: String(user._id),
+      name: String(user.name),
+      actorId: keys.find((key) => key.active && key.linkedUserId === String(user._id))?.id ?? String(user._id),
+    }));
+    if (SALES_TRACKING.includeUnlinkedSalesKeys) {
+      for (const key of keys) {
+        if (key.active && key.role === 'sales_lead' && !key.linkedUserId) {
+          entities.push({
+            id: key.id,
+            userId: key.id,
+            name: `Bot sales · ${key.name}`,
+            actorId: key.id,
+          });
+        }
+      }
+    }
+    return { users, keys, entities };
+  }
+  private async projectionCapacity() {
+    const [dailyLimit, sales] = await Promise.all([
+      this.leadService.trackingDailyLimit(),
+      this.salesEntities(),
+    ]);
+    const configuredSales = sales.users.length + (SALES_TRACKING.countUnlinkedSalesKeysInProjection
+      ? sales.entities.filter((entity) => entity.id && !sales.users.some((user) => String(user._id) === entity.id)).length
+      : 0);
+    const activeSales = configuredSales || Math.max(1, sales.entities.length);
     return {
       dailyLimit,
-      activeSales: users.length,
+      activeSales,
       divisor: Math.max(
         1,
         dailyLimit *
-          (SALES_TRACKING.projectionSalesMultiplier ? users.length : 1),
+          (SALES_TRACKING.projectionSalesMultiplier ? activeSales : 1),
       ),
     };
   }
@@ -87,12 +116,10 @@ export class SalesTrackingService {
       ]),
     );
   }
-  private async trackingActor(userId: string, label: string) {
-    const keys = await this.leadService.getLinkedSalesKeys();
-    const id = keys.find((key) => key.linkedUserId === userId)?.id ?? userId;
+  private trackingActor(userId: string, label: string) {
     return {
       kind: 'user' as const,
-      id,
+      id: userId,
       linkedUserId: userId,
       role: 'sales_lead' as const,
       scopes: [],
@@ -100,19 +127,67 @@ export class SalesTrackingService {
     };
   }
 
+  private async presentActorLabels(rows: Record<string, any>[]): Promise<Record<string, any>[]> {
+    if (!rows.length) return rows;
+    const keys = await this.leadService.getLinkedSalesKeys();
+    const linkedIds = [...new Set(keys.filter((key) => key.linkedUserId).map((key) => key.linkedUserId!))];
+    const users = linkedIds.length
+      ? await this.users.find({ _id: { $in: linkedIds } }).select('_id name').lean().exec()
+      : [];
+    const userNames = new Map(users.map((user: any) => [String(user._id), String(user.name)]));
+    const keyUsers = new Map(keys.filter((key) => key.linkedUserId).map((key) => [key.id, key.linkedUserId!]));
+    const keyNames = new Map(keys.map((key) => [key.id, key.name]));
+    const displayName = (id: unknown) => {
+      const rawId = String(id ?? '');
+      const userId = keyUsers.get(rawId);
+      if (userId) return userNames.get(userId);
+      return keyNames.has(rawId) ? `Bot sales · ${keyNames.get(rawId)}` : undefined;
+    };
+    return rows.map((row) => {
+      const result: Record<string, any> = { ...row };
+      for (const [idField, labelField, userIdField] of [
+        ['ownerId', 'ownerLabel', 'ownerUserId'],
+        ['holdBy', 'holdByLabel', 'holdByUserId'],
+        ['contacted_by', 'contacted_by_label', 'contactedByUserId'],
+        ['dncBy', 'dncByLabel', 'dncByUserId'],
+      ]) {
+        const mappedName = displayName(result[idField]);
+        if (mappedName) {
+          result[labelField] = mappedName;
+          result[userIdField] = keyUsers.get(String(result[idField]));
+        }
+      }
+      const droppedActor = displayName(result.droppedBeforeMessage?.actor);
+      if (droppedActor) {
+        result.droppedBeforeMessage = {
+          ...result.droppedBeforeMessage,
+          actorLabel: droppedActor,
+          actorUserId: keyUsers.get(String(result.droppedBeforeMessage.actor)),
+        };
+      }
+      const updatedActor = displayName(result.lastUpdatedBy?.actorId);
+      if (updatedActor) {
+        result.lastUpdatedBy = {
+          ...result.lastUpdatedBy,
+          actorLabel: updatedActor,
+          actorUserId: keyUsers.get(String(result.lastUpdatedBy.actorId)),
+        };
+      }
+      return result;
+    });
+  }
+
   async summary(actor: Actor, from?: string, to?: string, requested?: string) {
     const userId = this.scope(actor, requested);
     const { start, end } = this.range(from, to);
-    const users = await this.salesUsers();
-    const selected = userId
-      ? users.filter((u) => String(u._id) === userId)
-      : users;
+    const { entities } = await this.salesEntities();
+    const selected = userId ? entities.filter((entity) => entity.id === userId) : entities;
     const actorsByUser = await this.actorIdsFor(
-      selected.map((user) => String(user._id)),
+      selected.map((entity) => entity.id),
     );
     const items = await Promise.all(
-      selected.map(async (user) => {
-        const id = String(user._id);
+      selected.map(async (entity) => {
+        const id = entity.id;
         const actorIds = actorsByUser.get(id) ?? [id];
         const [
           contacted,
@@ -126,7 +201,7 @@ export class SalesTrackingService {
         ] = await Promise.all([
           this.leads
             .countDocuments({
-              contacted_by: id,
+              contacted_by: { $in: actorIds },
               contacted_at: { $gte: start, $lt: end },
             })
             .exec(),
@@ -152,7 +227,7 @@ export class SalesTrackingService {
             })
             .exec(),
           this.leads
-            .find({ contacted_by: id, contacted_at: { $gte: start, $lt: end } })
+            .find({ contacted_by: { $in: actorIds }, contacted_at: { $gte: start, $lt: end } })
             .select('status orderValue')
             .lean()
             .exec(),
@@ -163,14 +238,14 @@ export class SalesTrackingService {
             })
             .exec(),
           this.leads.countDocuments({ ownerId: { $in: actorIds } }).exec(),
-          this.trackingActor(id, String(user.name)).then((queueActor) =>
+          Promise.resolve(this.trackingActor(entity.actorId, entity.name)).then((queueActor) =>
             this.leadService.currentQueue(queueActor),
           ),
         ]);
         const won = contactedRows.filter((x) => x.status === 'won');
         const values = {
           userId: id,
-          name: user.name,
+          name: entity.name,
           contacted,
           quotaUsed: usage.used ?? 0,
           quotaLimit: usage.limit ?? SALES_TRACKING.fallbackDailyLimit,
@@ -199,10 +274,10 @@ export class SalesTrackingService {
   }
 
   async upcoming(page = 1, requestedPageSize?: number) {
-    const [eligible, capacity, users] = await Promise.all([
+    const [eligible, capacity, sales] = await Promise.all([
       this.leadService.trackingEligibleOrder(10000),
       this.projectionCapacity(),
-      this.salesUsers(),
+      this.salesEntities(),
     ]);
     const { dailyLimit, activeSales } = capacity;
     const pageSize =
@@ -211,9 +286,9 @@ export class SalesTrackingService {
     const limit = Math.min(200, Math.max(1, pageSize));
     const activeQueueIds = new Set<string>();
     await Promise.all(
-      users.map(async (u) => {
+      sales.entities.map(async (entity) => {
         const q = await this.leadService.currentQueue(
-          await this.trackingActor(String(u._id), String(u.name)),
+          this.trackingActor(entity.actorId, entity.name),
         );
         q.leads.forEach((l: any) => activeQueueIds.add(String(l._id)));
       }),
@@ -241,18 +316,18 @@ export class SalesTrackingService {
       page: Math.max(1, page),
       pageSize: limit,
       dailyLimit,
-      activeSales: users.length,
+      activeSales,
       note: `Ước tính. Thứ hạng tính trên toàn bộ danh sách đủ điều kiện trước khi bỏ các lead đang trong hàng đợi hiện tại; dự kiến = hôm nay + ceil(hạng / (${dailyLimit} × ${activeSales} sales đang hoạt động)) − 1 ngày.`,
     };
   }
 
   async queue(actor: Actor, requested?: string) {
     const scoped = this.scope(actor, requested);
-    const users = await this.salesUsers();
+    const { entities } = await this.salesEntities();
     const selectedUsers = scoped
-      ? users.filter((u) => String(u._id) === scoped)
-      : users;
-    const ids = selectedUsers.map((u) => String(u._id));
+      ? entities.filter((entity) => entity.id === scoped)
+      : entities;
+    const ids = selectedUsers.map((entity) => entity.id);
     const actorsByUser = await this.actorIdsFor(ids);
     const actorIds = [...actorsByUser.values()].flat();
     const held = await this.leads
@@ -268,17 +343,17 @@ export class SalesTrackingService {
       .lean()
       .exec();
     const queues = await Promise.all(
-      selectedUsers.map(async (u) => {
-        const userId = String(u._id);
+      selectedUsers.map(async (entity) => {
+        const userId = entity.id;
         const q = await this.leadService.currentQueue(
-          await this.trackingActor(userId, String(u.name)),
+          this.trackingActor(entity.actorId, entity.name),
         );
         return {
           userId,
-          name: u.name,
+          name: entity.name,
           remaining: q.remaining,
           limit: q.limit,
-          leads: q.leads,
+          leads: await this.presentActorLabels(q.leads),
         };
       }),
     );
@@ -287,19 +362,28 @@ export class SalesTrackingService {
         queues.flatMap((q) => q.leads).map((l: any) => [String(l._id), l]),
       ).values(),
     ];
-    return { held, queues, current: merged, userId: scoped };
+    return {
+      held: await this.presentActorLabels(held),
+      queues,
+      current: await this.presentActorLabels(merged),
+      userId: scoped,
+    };
   }
 
   async contacted(actor: Actor, query: Record<string, string>) {
     const userId = this.scope(actor, query.userId);
     const { start, end } = this.range(query.from, query.to);
+    const actorIds = userId ? (await this.actorIdsFor([userId])).get(userId) ?? [userId] : [];
     const match: Record<string, any> = {
       contacted_at: { $gte: start, $lt: end },
     };
     if (actor.role === 'sales_lead') {
-      match.$or = [{ contacted_by: userId }, { ownerId: userId }];
+      match.$or = [
+        { contacted_by: { $in: actorIds } },
+        { ownerId: { $in: actorIds } },
+      ];
     } else if (userId) {
-      match.contacted_by = userId;
+      match.contacted_by = { $in: actorIds };
     }
     if (query.userId === 'admin') {
       match.contacted_by_label = 'Admin';
@@ -370,7 +454,7 @@ export class SalesTrackingService {
             (a: any, b: any) => new Date(b).getTime() - new Date(a).getTime(),
           )[0] ?? null,
     }));
-    return { items, total, page, pageSize };
+    return { items: await this.presentActorLabels(items), total, page, pageSize };
   }
   async csv(actor: Actor, query: Record<string, string>) {
     const first = await this.contacted(actor, { ...query, page: '1' });
