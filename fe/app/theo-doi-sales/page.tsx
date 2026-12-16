@@ -37,6 +37,7 @@ type Payload = {
 };
 
 type Tab = "upcoming" | "queue" | "contacted";
+type TabCounts = Record<Tab, number>;
 
 const STATUSES: Record<string, string> = {
   new: "Mới",
@@ -121,6 +122,11 @@ export default function SalesTrackingPage() {
   const [selected, setSelected] = useState("");
   const [contactedSales, setContactedSales] = useState("");
   const [rows, setRows] = useState<Payload>({ items: [] });
+  const [tabCounts, setTabCounts] = useState<TabCounts>({
+    upcoming: 0,
+    queue: 0,
+    contacted: 0,
+  });
   const [queueUser, setQueueUser] = useState("");
   const [from, setFrom] = useState(dayOffset(today, -6));
   const [to, setTo] = useState(today);
@@ -164,21 +170,36 @@ export default function SalesTrackingPage() {
     setError("");
     try {
       const summaryQuery = new URLSearchParams({ from, to });
-      const summary: { items?: Stat[] } = await request(
-        `/api/sales-tracking/summary?${summaryQuery}`,
+      const queueUserId = queueUser || selected;
+      const queueCountRequest = request<Payload>(
+        `/api/sales-tracking/queue${queueUserId ? `?userId=${encodeURIComponent(queueUserId)}` : ""}`,
       );
+      const contactedCountQuery = new URLSearchParams(query);
+      contactedCountQuery.set("page", "1");
+      contactedCountQuery.set("pageSize", "1");
+      const [summary, upcomingCount, queueCount, contactedCount, result] =
+        await Promise.all([
+          request<{ items?: Stat[] }>(
+            `/api/sales-tracking/summary?${summaryQuery}`,
+          ),
+          request<Payload>(
+            "/api/sales-tracking/upcoming?page=1&pageSize=1",
+          ),
+          queueCountRequest,
+          request<Payload>(`/api/sales-tracking/contacted?${contactedCountQuery}`),
+          tab === "upcoming"
+            ? request<Payload>(`/api/sales-tracking/upcoming?page=${page}`)
+            : tab === "queue"
+              ? queueCountRequest
+              : request<Payload>(`/api/sales-tracking/contacted?${query}`),
+        ]);
       setStats(summary.items ?? []);
-      let result: Payload;
-      if (tab === "upcoming") {
-        result = await request(`/api/sales-tracking/upcoming?page=${page}`);
-      } else if (tab === "queue") {
-        const userId = queueUser || selected;
-        result = await request(
-          `/api/sales-tracking/queue${userId ? `?userId=${encodeURIComponent(userId)}` : ""}`,
-        );
-      } else {
-        result = await request(`/api/sales-tracking/contacted?${query}`);
-      }
+      setTabCounts({
+        upcoming: upcomingCount.total ?? 0,
+        queue:
+          (queueCount.held?.length ?? 0) + (queueCount.current?.length ?? 0),
+        contacted: contactedCount.total ?? 0,
+      });
       setRows(result);
       setUpdatedAt(new Date());
     } catch {
@@ -242,12 +263,6 @@ export default function SalesTrackingPage() {
   }
 
   const cardStats = canChooseSales ? [combinedStats(stats), ...stats] : stats;
-  const tabCounts = {
-    upcoming: rows.total ?? 0,
-    queue: (rows.held?.length ?? 0) + (rows.current?.length ?? 0),
-    contacted: rows.total ?? 0,
-  };
-
   return (
     <AppShell
       title="Theo dõi Sales"
@@ -277,7 +292,9 @@ export default function SalesTrackingPage() {
         >
           <div className="sales-tracking__section-heading">
             <h2>Thống kê theo sales</h2>
-            <span>Hạn mức, đang giữ: hôm nay · Số khác: theo khoảng ngày</span>
+            <span>
+              Hạn mức, đang giữ: hôm nay · Số khác: {formatDate(from)} – {formatDate(to)} · giờ VN
+            </span>
             <small>Bấm vào thẻ để lọc 3 tab theo sales đó</small>
           </div>
           <div className="sales-tracking__cards">
@@ -513,23 +530,6 @@ export default function SalesTrackingPage() {
               Đang giữ (chuẩn bị nhắn){" "}
               <small>{rows.held?.length ?? 0} khách</small>
             </h2>
-            {!isSales && (
-              <label>
-                Hàng đợi hiện tại
-                <select
-                  aria-label="Chọn sales cho hàng đợi"
-                  value={queueUser || selected}
-                  onChange={(event) => setQueueUser(event.target.value)}
-                >
-                  <option value="">Tất cả sales</option>
-                  {stats.map((stat) => (
-                    <option key={stat.userId} value={stat.userId}>
-                      {stat.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
           </div>
         )}
 
@@ -553,7 +553,26 @@ export default function SalesTrackingPage() {
         {tab === "queue" && (
           <>
             <Rows rows={rows.held ?? []} kind="held" />
-            <h2 className="sales-tracking__queue-title">Hàng đợi hiện tại</h2>
+            <div className="sales-tracking__queue-heading">
+              <h2 className="sales-tracking__queue-title">Hàng đợi hiện tại</h2>
+              {!isSales && (
+                <label>
+                  Chọn sales
+                  <select
+                    aria-label="Chọn sales cho hàng đợi"
+                    value={queueUser || selected}
+                    onChange={(event) => setQueueUser(event.target.value)}
+                  >
+                    <option value="">Tất cả sales</option>
+                    {stats.map((stat) => (
+                      <option key={stat.userId} value={stat.userId}>
+                        {stat.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
             <p className="sales-tracking__note">
               Danh sách lấy trực tiếp từ cùng hàng đợi hiện tại của từng Sales;
               chế độ Tất cả sales gộp và bỏ khách trùng.
@@ -704,16 +723,29 @@ function Rows({
           "Ngày vào hệ thống",
           "Dự kiến vào hàng đợi",
         ]
-      : [
-          "Khách hàng",
-          ...(held
-            ? ["Sales giữ", "Nhận lúc", "Còn lại"]
-            : ["Vị trí", "Tình trạng"]),
-        ];
+      : held
+        ? [
+            "Khách hàng",
+            "Điểm",
+            "Thị trường",
+            "Sales giữ",
+            "Nhận lúc",
+            "Tình trạng",
+            "Còn lại trước khi tự nhả",
+          ]
+        : [
+            "Vị trí",
+            "Khách hàng",
+            "Điểm",
+            "Thị trường",
+            "Kênh có",
+            "Ngày vào hệ thống",
+            "Tình trạng",
+          ];
 
   return (
     <div className="sales-tracking__table-wrap">
-      <table className="sales-tracking__table">
+      <table className={`sales-tracking__table is-${kind}`}>
         <thead>
           <tr>
             {labels.map((label) => (
@@ -734,6 +766,9 @@ function Rows({
                 }}
               >
                 {upcoming && <td data-label="Thứ hạng">{row.rank}</td>}
+                {kind === "queue" && (
+                  <td data-label="Vị trí">{rows.indexOf(row) + 1}</td>
+                )}
                 <td data-label="Khách hàng">
                   <Link
                     href={`/leads/${row._id}`}
@@ -806,14 +841,31 @@ function Rows({
                     </td>
                   </>
                 )}
+                {(held || kind === "queue") && (
+                  <>
+                    <td data-label="Điểm">
+                      {row.potentialScore ?? row.score ?? "—"}
+                    </td>
+                    <td data-label="Thị trường">
+                      {[row.city, row.market ?? row.country]
+                        .filter(Boolean)
+                        .join(", ") || "—"}
+                    </td>
+                  </>
+                )}
                 {held && (
                   <>
                     <td data-label="Sales giữ">{row.holdByLabel ?? "—"}</td>
                     <td data-label="Nhận lúc">
                       {formatDate(row.holdClaimedAt, true)}
                     </td>
+                    <td data-label="Tình trạng">
+                      <span className="sales-tracking__status status-contacted">
+                        Đang giữ · chuẩn bị nhắn
+                      </span>
+                    </td>
                     <td
-                      data-label="Còn lại"
+                      data-label="Còn lại trước khi tự nhả"
                       className={remaining < 7200000 ? "urgent" : ""}
                     >
                       còn {Math.floor(remaining / 3600000)}h{" "}
@@ -824,7 +876,20 @@ function Rows({
                 )}
                 {kind === "queue" && (
                   <>
-                    <td data-label="Vị trí">{rows.indexOf(row) + 1}</td>
+                    <td data-label="Kênh có">
+                      {[
+                        row.instagramUrl ? "IG" : "",
+                        row.whatsapp || row.whatsappE164 ? "WhatsApp" : "",
+                        row.phone ? "SĐT" : "",
+                        row.website ? "Website" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </td>
+                    <td data-label="Ngày vào hệ thống">
+                      {formatDate(row.createdAt)}
+                      <small>Đã chờ {row.waitingDays ?? 0} ngày</small>
+                    </td>
                     <td data-label="Tình trạng">
                       <span className="sales-tracking__status status-new">
                         Mới · chưa ai giữ

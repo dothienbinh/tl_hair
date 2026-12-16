@@ -208,7 +208,7 @@ describe('SalesTrackingService', () => {
     const svc = service({
       leads: { countDocuments, find: jest.fn(() => chain([])) },
     }) as any;
-    await svc.contacted(
+    const result = await svc.contacted(
       {
         kind: 'user',
         role: 'sales_lead',
@@ -219,8 +219,10 @@ describe('SalesTrackingService', () => {
       {
         from: '2026-12-10',
         to: '2026-12-16',
+        pageSize: '1',
       },
     );
+    expect(result.pageSize).toBe(1);
     expect(countDocuments).toHaveBeenCalledWith(
       expect.objectContaining({
         contacted_at: expect.objectContaining({

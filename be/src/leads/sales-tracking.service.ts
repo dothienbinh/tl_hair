@@ -413,7 +413,10 @@ export class SalesTrackingService {
       ];
     }
     const page = Math.max(1, Number(query.page) || 1);
-    const pageSize = SALES_TRACKING.pageSize;
+    const requestedPageSize = Number(query.pageSize);
+    const pageSize = Number.isFinite(requestedPageSize)
+      ? Math.min(200, Math.max(1, requestedPageSize))
+      : SALES_TRACKING.pageSize;
     const [total, rows] = await Promise.all([
       this.leads.countDocuments(match).exec(),
       this.leads
