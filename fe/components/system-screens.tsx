@@ -673,8 +673,10 @@ export function SystemLeads() {
                     )}
                   </td>
                   <td>
-                    <StatusBadge lead={lead} />
-                    {lead.awaitingQuoteReply && <span className="status-pill status-quoted">Đã gửi báo giá, chờ khách</span>}
+                    <div className="lead-status-stack">
+                      <StatusBadge lead={lead} />
+                      {lead.awaitingQuoteReply && <span className="status-pill status-quoted">Đã gửi báo giá, chờ khách</span>}
+                    </div>
                     {session?.role === 'admin' && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}
                     {lead.hiddenAsDuplicate && <span className="badge badge--muted">Bản trùng</span>}
                     {lead.doNotContact && (

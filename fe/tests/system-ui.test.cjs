@@ -156,6 +156,9 @@ test("lead detail prevents outbound logs on lost leads and exposes recommended c
   assert.match(source, /Kênh nên dùng:/);
   assert.match(source, /<details open><summary>Thêm nội dung tin báo giá \(không bắt buộc\)<\/summary>/);
   assert.match(css, /\.leads-table \.status-pill\.status-quoted\{[^}]*white-space:normal/);
+  assert.match(source, /<div className="lead-status-stack">\s*<StatusBadge lead=\{lead\} \/>\s*\{lead\.awaitingQuoteReply && <span className="status-pill status-quoted">Đã gửi báo giá, chờ khách<\/span>\}/);
+  assert.match(css, /\.leads-table td:nth-child\(6\)\{[^}]*white-space:normal!important/);
+  assert.match(css, /\.leads-table \.status-pill\.status-quoted\{[^}]*display:block[^}]*overflow:visible/);
 });
 
 test("lead list filters by ISO code and displays Vietnamese country names", () => {
