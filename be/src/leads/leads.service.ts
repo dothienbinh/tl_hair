@@ -1179,14 +1179,22 @@ export class LeadsService implements OnModuleInit {
     const lead = await this.findOne(id);
     if (actor?.role === 'sales_lead') await this.assertSalesReadAccess(lead, actor);
     const legacy = await this.commercialModel.find({ leadId: id, kind }).sort({ createdAt: -1 }).lean().exec();
-    if (kind !== 'quote' || !this.quoteModel) return legacy;
+    const presentedLegacy = await Promise.all(legacy.map(async (row: any) => ({
+      ...row,
+      actorLabel: await this.resolveStoredActorLabel(row.actorType, row.actorId, row.actorLabel),
+    })));
+    if (kind !== 'quote' || !this.quoteModel) return presentedLegacy;
     const ownerFilter: Record<string, unknown> = { leadId: id };
     if (actor?.role === 'sales_lead') ownerFilter.createdBy = { $in: await this.actorIdentityIds(actor) };
     const saved = await this.quoteModel.find(ownerFilter).sort({ createdAt: -1 }).lean().exec();
-    const pricingQuotes = saved.map((quote: any) => {
+    const pricingQuotes = await Promise.all(saved.map(async (quote: any) => {
       const result: any = quote.snapshot?.result ?? {};
       const request: any = quote.snapshot?.request ?? {};
-      const orderCreated = Boolean(quote.orderId || quote.orderState === 'created');
+      const legacyOrder = quote.orderId || quote.orderState === 'created'
+        ? null
+        : await this.findLegacyQuoteOrder(id, String(quote.quoteNumber), String(quote._id));
+      const orderId = quote.orderId ?? (legacyOrder ? String(legacyOrder._id) : null);
+      const orderCreated = Boolean(orderId || quote.orderState === 'created');
       const customerText = [
         'TL HAIR — ORDER QUOTATION',
         `Quotation: ${quote.quoteNumber}`,
@@ -1210,11 +1218,26 @@ export class LeadsService implements OnModuleInit {
           const lineTotal = Number(resultLine.lineTotal ?? (unitPrice * quantity));
           return { product, quantity, unitPrice, unit: resultLine.unit ?? item.unit, lineTotal };
         }) : [],
-        orderCreated, orderId: quote.orderId ?? null, sentAt: quote.sentAt, sentBy: quote.sentBy,
+        orderCreated, orderId, sentAt: quote.sentAt, sentBy: quote.sentBy,
         customerText,
       };
-    });
-    return [...legacy, ...pricingQuotes].sort((a: any, b: any) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+    }));
+    return [...presentedLegacy, ...pricingQuotes].sort((a: any, b: any) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+  }
+
+  /** Finds the earliest active order linked by quoteId or the pre-feature note format. */
+  async findLegacyQuoteOrder(leadId: string, quoteNumber: string, quoteId?: string) {
+    const escapedQuoteNumber = quoteNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return this.commercialModel.findOne({
+      leadId,
+      kind: 'order',
+      cancelled: { $ne: true },
+      status: { $ne: 'cancelled' },
+      $or: [
+        ...(quoteId ? [{ quoteId: { $in: [quoteId, ...(Types.ObjectId.isValid(quoteId) ? [new Types.ObjectId(quoteId)] : [])] } }] : []),
+        { note: { $regex: `^Từ báo giá ${escapedQuoteNumber}(?![\\w-])` } },
+      ],
+    }).sort({ createdAt: 1, _id: 1 }).lean().exec();
   }
 
   async markQuoteSent(leadId: string, quoteId: string, actor: Actor, channel?: string) {
@@ -1237,7 +1260,10 @@ export class LeadsService implements OnModuleInit {
     const lead = await this.findOne(id);
     if (actor?.role === 'sales_lead') await this.assertSalesReadAccess(lead, actor);
     const events = await this.statusModel.find({ leadId: id }).sort({ at: 1 }).lean().exec();
-    return events.filter((event) => !isNoOpStatusChange(event));
+    return Promise.all(events.filter((event) => !isNoOpStatusChange(event)).map(async (event) => ({
+      ...event,
+      actorLabel: await this.resolveStoredActorLabel(event.actorType, event.actorId, event.actorLabel),
+    })));
   }
 
   async mediaSent(id: string, actor?: Actor) {
@@ -1876,7 +1902,7 @@ export class LeadsService implements OnModuleInit {
   private async resolveStoredActorLabel(actorType?: string, actorId?: string, fallback?: string) {
     if (!actorId || !this.userModel) return fallback;
     let linkedUserId: string | undefined;
-    if (actorType === 'bot' || actorType === 'sales_bot') {
+    if (actorType === 'bot' || actorType === 'sales_bot' || fallback === 'Bot sales') {
       const key: any = await this.apiKeyModel?.findById(actorId).select('linkedUserId').lean().exec();
       linkedUserId = key?.linkedUserId ? String(key.linkedUserId) : undefined;
     }

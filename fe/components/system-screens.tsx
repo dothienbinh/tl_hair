@@ -566,7 +566,7 @@ export function SystemLeads() {
           <select value={country} onChange={(e) => { setCountry(e.target.value); updateFilterParam("country", e.target.value === "all" ? "" : e.target.value); }}>
             <option value="all">Tất cả quốc gia</option>
             {countries.map((c) => (
-              <option key={c}>{c}</option>
+              <option key={c} value={c}>{countryName(c)}</option>
             ))}
           </select>
           <select value={market} onChange={(e) => { setMarket(e.target.value); updateFilterParam("market", e.target.value === "all" ? "" : e.target.value); }}><option value="all">Tất cả thị trường</option>{markets.map((item) => <option key={item}>{item}</option>)}</select>

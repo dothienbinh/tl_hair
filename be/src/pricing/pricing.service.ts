@@ -1088,6 +1088,8 @@ export class PricingService implements OnModuleInit {
       throw new BadRequestException('Báo giá chưa gắn với khách hàng');
     if (actor.role !== 'admin' && !(await this.actorIds(actor)).includes(quote.createdBy))
       throw new ForbiddenException('Bạn chỉ được tạo đơn từ báo giá của mình');
+    const existingOrder = await this.leadsService.findLegacyQuoteOrder(String(quote.leadId), String(quote.quoteNumber), String(quote._id));
+    if (existingOrder) throw new ConflictException('Báo giá này đã được tạo đơn');
     const reserved = await this.quotes.findOneAndUpdate(
       { _id: quote._id, orderId: { $exists: false }, orderState: { $ne: 'creating' } },
       { $set: { orderState: 'creating' } }, { new: true },

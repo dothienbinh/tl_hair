@@ -55,6 +55,7 @@ describe('P2 lead behavior', () => {
   it('builds customer quote copy without internal price-group details', async () => {
     const service = Object.create(LeadsService.prototype) as any;
     service.findOne = jest.fn().mockResolvedValue({ _id: 'lead-1' });
+    service.findLegacyQuoteOrder = jest.fn().mockResolvedValue(null);
     service.commercialModel = { find: jest.fn(() => ({ sort() { return this; }, lean() { return this; }, exec: async () => [] })) };
     service.quoteModel = {
       find: jest.fn(() => ({

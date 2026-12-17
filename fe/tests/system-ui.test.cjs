@@ -152,6 +152,14 @@ test("lead list filters by ISO code and displays Vietnamese country names", () =
   assert.match(source, /Đã gửi báo giá, chờ khách/);
 });
 
+test("customer country filter keeps ISO values and displays localized labels", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  assert.match(source, /<option key=\{c\} value=\{c\}>\{countryName\(c\)\}<\/option>/);
+  assert.match(source, /<option value="all">Tất cả quốc gia<\/option>/);
+  assert.equal(presentationExports.countryName("US"), "Mỹ");
+  assert.notEqual(presentationExports.countryName("MX"), "MX");
+});
+
 test("asset previews use relative URLs while Instagram image publishing keeps the absolute public URL", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/content-hub.tsx"), "utf8");
   const api = fs.readFileSync(path.join(__dirname, "../lib/api.ts"), "utf8");

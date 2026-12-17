@@ -135,6 +135,54 @@ describe('sales lead workflow', () => {
     expect(pricingFilter).toEqual({ leadId: 'lead-quote', createdBy: { $in: [actor.id] } });
     expect(rows).toEqual([expect.objectContaining({ quoteNumber: 'BG-20261217-0003', total: 1296, validUntil: pricingQuote.validUntil, orderCreated: true })]);
   });
+
+  it('marks a legacy pricing quote ordered when an old-format order exists', async () => {
+    const lead = { _id: { toString: () => 'lead-legacy-quote' }, ownerId: actor.id };
+    const service = createService(lead);
+    service.commercialModel = { find: jest.fn(() => ({ sort: () => ({ lean: () => ({ exec: jest.fn().mockResolvedValue([]) }) }) })) };
+    const pricingQuote = { _id: 'quote-legacy', quoteNumber: 'BG-20261217-0001', leadId: 'lead-legacy-quote', createdBy: actor.id, createdAt: new Date(), snapshot: { result: {}, request: { items: [] } } };
+    service.quoteModel = { find: jest.fn(() => ({ sort: () => ({ lean: () => ({ exec: jest.fn().mockResolvedValue([pricingQuote]) }) }) })) };
+    service.findLegacyQuoteOrder = jest.fn().mockResolvedValue({ _id: 'old-order-1' });
+    const rows = await service.listCommercial('lead-legacy-quote', 'quote', actor);
+    expect(service.findLegacyQuoteOrder).toHaveBeenCalledWith('lead-legacy-quote', 'BG-20261217-0001', 'quote-legacy');
+    expect(rows[0]).toEqual(expect.objectContaining({ orderCreated: true, orderId: 'old-order-1' }));
+  });
+
+  it('matches only active orders linked to the quote by id or note prefix', async () => {
+    const service = createService({});
+    let filter: any;
+    let sort: any;
+    service.commercialModel = {
+      findOne: jest.fn((query) => {
+        filter = query;
+        return { sort: (value) => { sort = value; return { lean: () => ({ exec: jest.fn().mockResolvedValue({ _id: 'order-old' }) }) }; } };
+      }),
+    };
+    await expect(service.findLegacyQuoteOrder('lead-1', 'BG-20261217-0001', '507f1f77bcf86cd799439011')).resolves.toEqual({ _id: 'order-old' });
+    expect(filter).toMatchObject({ leadId: 'lead-1', kind: 'order', cancelled: { $ne: true }, status: { $ne: 'cancelled' } });
+    expect(filter.$or[0].quoteId.$in).toEqual(['507f1f77bcf86cd799439011', expect.anything()]);
+    expect(filter.$or[1].note.$regex).toBe('^Từ báo giá BG-20261217-0001(?![\\w-])');
+    expect(sort).toEqual({ createdAt: 1, _id: 1 });
+  });
+
+  it('resolves the stored Bot sales label for a linked key in status history', async () => {
+    const service = createService({ _id: { toString: () => 'lead-status-key' }, ownerId: actor.id });
+    service.statusModel = {
+      find: jest.fn(() => ({
+        sort: () => ({
+          lean: () => ({
+            exec: jest.fn().mockResolvedValue([
+              { leadId: 'lead-status-key', from: 'new', to: 'contacted', actorType: 'sales_bot', actorId: 'key-1', actorLabel: 'Bot sales', at: new Date() },
+            ]),
+          }),
+        }),
+      })),
+    };
+    service.apiKeyModel = { findById: jest.fn(() => ({ select: () => ({ lean: () => ({ exec: jest.fn().mockResolvedValue({ linkedUserId: 'user-1' }) }) }) })) };
+    service.userModel = { findById: jest.fn(() => ({ select: () => ({ lean: () => ({ exec: jest.fn().mockResolvedValue({ name: 'Alice Sales' }) }) }) })) };
+    const history = await service.statusHistory('lead-status-key', admin);
+    expect(history[0].actorLabel).toBe('Alice Sales');
+  });
   it('ingests normalized Facebook page paths and scores them', async () => {
     const service = createService({});
     const created: any = { _id: { toString: () => 'lead-facebook' }, businessName: 'Salon' };

@@ -20,7 +20,10 @@ describe('quote order integrity', () => {
       }) })),
       updateOne: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(undefined) })),
     };
-    service.leadsService = { addCommercial: jest.fn().mockResolvedValue({ _id: 'order-1' }) };
+    service.leadsService = {
+      findLegacyQuoteOrder: jest.fn().mockResolvedValue(null),
+      addCommercial: jest.fn().mockResolvedValue({ _id: 'order-1' }),
+    };
     service.audit = { record: jest.fn().mockResolvedValue(undefined) };
 
     const results = await Promise.allSettled([
@@ -37,5 +40,25 @@ describe('quote order integrity', () => {
       discount: 20,
     }), actor, { preserveQuoteLines: true });
     expect(service.quotes.updateOne).toHaveBeenCalledWith({ _id: quoteId, orderState: 'creating' }, { $set: { orderId: 'order-1', orderState: 'created' } });
+  });
+
+  it('rejects legacy quotes that already have an old-format non-cancelled order', async () => {
+    const actor = { kind: 'user', id: 'sales-a', role: 'sales_lead', scopes: [], label: 'Sales A' } as const;
+    const quoteId = '507f1f77bcf86cd799439011';
+    const quote: any = { _id: quoteId, createdBy: actor.id, leadId: 'lead-1', quoteNumber: 'BG-20261217-0001', snapshot: { result: {} } };
+    const service = Object.create(PricingService.prototype) as any;
+    service.quotes = {
+      findById: jest.fn(() => ({ exec: jest.fn().mockResolvedValue(quote) })),
+      findOneAndUpdate: jest.fn(),
+    };
+    service.leadsService = {
+      findLegacyQuoteOrder: jest.fn().mockResolvedValue({ _id: 'old-order' }),
+      addCommercial: jest.fn(),
+    };
+    await expect(service.createOrderFromQuote(quoteId, actor)).rejects.toMatchObject({
+      response: { message: 'Báo giá này đã được tạo đơn' },
+    });
+    expect(service.quotes.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(service.leadsService.addCommercial).not.toHaveBeenCalled();
   });
 });
