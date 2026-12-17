@@ -790,14 +790,21 @@ export function SystemLeadDetail() {
   useEffect(() => {
     void load();
   }, [id]);
+  const admin = session?.role === "admin";
+  const canSell = admin || session?.role === "sales_lead";
+  const ownsLead = Boolean(lead?.ownerId && lead.ownerId === session?.id);
+  const inboundAvailable = Boolean(lead && !lead.doNotContact && canSell && (admin || ownsLead || (!lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id))));
+  const canSendOutbound = Boolean(lead && !lead.doNotContact && lead.status !== "lost" && (admin || (canSell && (lead.ownerId ?? lead.holdBy) === session?.id)));
+  useEffect(() => {
+    if (entryDirection === "inbound" && !inboundAvailable && canSendOutbound) setEntryDirection("outbound");
+    else if (entryDirection === "outbound" && !canSendOutbound && inboundAvailable) setEntryDirection("inbound");
+  }, [entryDirection, inboundAvailable, canSendOutbound]);
   if (!lead)
     return (
       <AppShell title="Chi tiết khách">
         <div className="page-body">{error || <DetailSkeleton />}</div>
       </AppShell>
     );
-  const admin = session?.role === "admin";
-  const canSell = admin || session?.role === "sales_lead";
   async function changeStatus(next: string) {
     if (!lead) return;
     if (next === "lost" && lead.status !== "lost") { setLostDialogOpen(true); return; }
@@ -960,17 +967,10 @@ export function SystemLeadDetail() {
   const currentHolder = lead.ownerId ?? lead.holdBy;
   const heldByOther = Boolean(currentHolder && currentHolder !== session?.id);
   const readonly = !canSell;
-  const ownsLead = Boolean(lead.ownerId && lead.ownerId === session?.id);
-  const inboundAvailable = !lead.doNotContact && !readonly && (admin || ownsLead || (!lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id)));
   const outboundDisabledReason = disabledContactReason({ doNotContact: lead.doNotContact, canSell: !readonly, heldByOther, holderLabel: lead.ownerLabel || lead.holdByLabel });
-  const canSendOutbound = !lead.doNotContact && lead.status !== "lost" && (admin || (canSell && !heldByOther && currentHolder === session?.id));
   const firstContactLocked = Boolean(!admin && lead.status === "new" && entryDirection === "outbound" && limits && limits.used >= limits.limit);
   const hasRecordPermission = entryDirection === "inbound" ? inboundAvailable : canSendOutbound;
   const anyDirectionAllowed = inboundAvailable || canSendOutbound;
-  useEffect(() => {
-    if (entryDirection === "inbound" && !inboundAvailable && canSendOutbound) setEntryDirection("outbound");
-    else if (entryDirection === "outbound" && !canSendOutbound && inboundAvailable) setEntryDirection("inbound");
-  }, [entryDirection, inboundAvailable, canSendOutbound]);
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
     <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>

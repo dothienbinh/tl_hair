@@ -159,7 +159,7 @@ test("customer country filter keeps ISO values and displays localized labels", (
   assert.match(source, /Bạn không có quyền xem khách này\./);
   assert.match(source, /disabled=\{Boolean\(quote\.sentAt \|\| quote\.orderCreated\)\}/);
   assert.match(source, /Nội dung còn chỗ giữ trong ngoặc vuông/);
-  assert.match(source, /const ownsLead = Boolean\(lead\.ownerId && lead\.ownerId === session\?\.id\)/);
+  assert.match(source, /const ownsLead = Boolean\(lead\?\.ownerId && lead\.ownerId === session\?\.id\)/);
   assert.match(source, /admin \|\| ownsLead/);
   assert.match(source, /disabled=\{!anyDirectionAllowed\}/);
   assert.match(source, /setEntryDirection\("outbound"\)/);
