@@ -11,7 +11,7 @@ async function main() {
   try {
     const quotes = connection.collection('order_quotes');
     const orders = connection.collection('commercial_documents');
-    const cursor = quotes.find({ orderId: { $exists: false }, leadId: { $exists: true, $ne: null } });
+    const cursor = quotes.find({ leadId: { $exists: true, $ne: null } });
     let scanned = 0;
     let matched = 0;
     let linked = 0;
@@ -26,13 +26,14 @@ async function main() {
         cancelled: { $ne: true },
         status: { $ne: 'cancelled' },
         $or: [
+          ...(quote.orderId ? [{ _id: { $in: [quote.orderId, ...(mongoose.Types.ObjectId.isValid(String(quote.orderId)) ? [new mongoose.Types.ObjectId(String(quote.orderId))] : [])] } }] : []),
           { quoteId: { $in: [String(quote._id), quote._id] } },
           { note: { $regex: `^Từ báo giá ${escaped}(?![\\w-])` } },
         ],
       }).sort({ createdAt: 1, _id: 1 }).limit(1).next();
       if (!order) continue;
       matched += 1;
-      if (quote.orderId && quote.orderState === 'created') continue;
+      if (String(quote.orderId ?? '') === String(order._id) && quote.orderState === 'created') continue;
       if (apply) {
         await quotes.updateOne({ _id: quote._id }, { $set: { orderId: String(order._id), orderState: 'created' } });
         linked += 1;

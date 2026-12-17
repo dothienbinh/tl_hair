@@ -1190,11 +1190,9 @@ export class LeadsService implements OnModuleInit {
     const pricingQuotes = await Promise.all(saved.map(async (quote: any) => {
       const result: any = quote.snapshot?.result ?? {};
       const request: any = quote.snapshot?.request ?? {};
-      const legacyOrder = quote.orderId || quote.orderState === 'created'
-        ? null
-        : await this.findLegacyQuoteOrder(id, String(quote.quoteNumber), String(quote._id));
-      const orderId = quote.orderId ?? (legacyOrder ? String(legacyOrder._id) : null);
-      const orderCreated = Boolean(orderId || quote.orderState === 'created');
+      const order = await this.findLegacyQuoteOrder(id, String(quote.quoteNumber), String(quote._id), quote.orderId);
+      const orderId = order ? String(order._id) : null;
+      const orderCreated = Boolean(order);
       const customerText = [
         'TL HAIR — ORDER QUOTATION',
         `Quotation: ${quote.quoteNumber}`,
@@ -1225,8 +1223,8 @@ export class LeadsService implements OnModuleInit {
     return [...presentedLegacy, ...pricingQuotes].sort((a: any, b: any) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
   }
 
-  /** Finds the earliest active order linked by quoteId or the pre-feature note format. */
-  async findLegacyQuoteOrder(leadId: string, quoteNumber: string, quoteId?: string) {
+  /** Finds the earliest active order linked directly, by quoteId, or by the pre-feature note format. */
+  async findLegacyQuoteOrder(leadId: string, quoteNumber: string, quoteId?: string, linkedOrderId?: string) {
     const escapedQuoteNumber = quoteNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return this.commercialModel.findOne({
       leadId,
@@ -1234,6 +1232,7 @@ export class LeadsService implements OnModuleInit {
       cancelled: { $ne: true },
       status: { $ne: 'cancelled' },
       $or: [
+        ...(linkedOrderId ? [{ _id: { $in: [linkedOrderId, ...(Types.ObjectId.isValid(linkedOrderId) ? [new Types.ObjectId(linkedOrderId)] : [])] } }] : []),
         ...(quoteId ? [{ quoteId: { $in: [quoteId, ...(Types.ObjectId.isValid(quoteId) ? [new Types.ObjectId(quoteId)] : [])] } }] : []),
         { note: { $regex: `^Từ báo giá ${escapedQuoteNumber}(?![\\w-])` } },
       ],

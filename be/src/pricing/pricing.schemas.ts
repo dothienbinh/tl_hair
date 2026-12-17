@@ -102,6 +102,8 @@ export class Quote {
   @Prop() leadId?: string;
   @Prop() orderId?: string;
   @Prop() orderState?: 'creating' | 'created';
+  @Prop() orderCreatingAt?: Date;
+  @Prop() orderCreateToken?: string;
   @Prop() sentAt?: Date;
   @Prop() sentBy?: string;
   @Prop({ required: true }) validUntil: Date;

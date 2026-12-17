@@ -18,6 +18,42 @@ function listService() {
 }
 
 describe('customer list order and not-messaged filter', () => {
+  it('keeps admin list, counts and export global, including sales-owned and legacy-contacted leads', async () => {
+    const { service, aggregate } = listService();
+    const allRows = [
+      { _id: 'sales-owned', status: 'contacted', ownerId: 'sales-a' },
+      { _id: 'sales-contacted', status: 'contacted', contacted_by: 'sales-a' },
+      { _id: 'legacy-contacted', status: 'contacted', contacted_by: undefined },
+    ];
+    aggregate.mockReturnValue({ collation() { return this; }, ...queryResult(allRows) });
+    (service as any).leadModel.find = jest.fn((filter) => ({
+      sort() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue(allRows),
+      filter,
+    }));
+    (service as any).leadModel.countDocuments = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(allRows.length) }));
+    (service as any).audit = { record: jest.fn().mockResolvedValue(undefined) };
+
+    const rows = await service.findAll({}, actor);
+    const listMatch = aggregate.mock.calls[0][0].find((stage: any) => stage.$match).$match;
+    expect(listMatch.status).toBeUndefined();
+    expect(listMatch.$and).toContainEqual({ $or: [
+      { hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } },
+      { ownerId: { $in: [actor.id] } },
+      { holdBy: { $in: [actor.id] } },
+    ] });
+    expect(JSON.stringify(listMatch)).not.toContain('contacted_by');
+    expect(rows.map((row: any) => row._id)).toEqual(allRows.map((row) => row._id));
+
+    const counts = await service.statusCounts(actor);
+    expect((service as any).leadModel.countDocuments).toHaveBeenCalledWith({});
+    expect(aggregate.mock.calls[1][0][0]).toEqual({ $match: {} });
+    expect(counts.total).toBe(allRows.length);
+
+    const exported = await service.exportLeads(actor);
+    expect((service as any).leadModel.find).toHaveBeenCalledWith({});
+    expect(exported.map((row: any) => row._id)).toEqual(allRows.map((row) => row._id));
+  });
+
   it('limits Sales list queries to their ownership, contact history and current queue', async () => {
     const { service, aggregate } = listService();
     aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });

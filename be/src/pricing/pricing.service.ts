@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { randomUUID } from 'node:crypto';
 import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import type { Actor } from '../auth/roles';
@@ -1088,11 +1089,18 @@ export class PricingService implements OnModuleInit {
       throw new BadRequestException('Báo giá chưa gắn với khách hàng');
     if (actor.role !== 'admin' && !(await this.actorIds(actor)).includes(quote.createdBy))
       throw new ForbiddenException('Bạn chỉ được tạo đơn từ báo giá của mình');
-    const existingOrder = await this.leadsService.findLegacyQuoteOrder(String(quote.leadId), String(quote.quoteNumber), String(quote._id));
+    const existingOrder = await this.leadsService.findLegacyQuoteOrder(String(quote.leadId), String(quote.quoteNumber), String(quote._id), quote.orderId);
     if (existingOrder) throw new ConflictException('Báo giá này đã được tạo đơn');
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - 30 * 60 * 1000);
+    const token = randomUUID();
     const reserved = await this.quotes.findOneAndUpdate(
-      { _id: quote._id, orderId: { $exists: false }, orderState: { $ne: 'creating' } },
-      { $set: { orderState: 'creating' } }, { new: true },
+      { _id: quote._id, $or: [
+        { orderState: { $ne: 'creating' } },
+        { orderState: 'creating', orderCreatingAt: { $lt: staleBefore } },
+        { orderState: 'creating', orderCreatingAt: { $exists: false }, updatedAt: { $lt: staleBefore } },
+      ] },
+      { $set: { orderState: 'creating', orderCreatingAt: now, orderCreateToken: token } }, { new: true },
     ).exec();
     if (!reserved) throw new ConflictException('Báo giá này đã được tạo đơn');
     const result: any = (quote.snapshot as any).result;
@@ -1149,10 +1157,10 @@ export class PricingService implements OnModuleInit {
         { preserveQuoteLines: true },
       );
     } catch (error) {
-      await this.quotes.updateOne({ _id: quote._id, orderState: 'creating' }, { $unset: { orderState: 1 } }).exec();
+      await this.quotes.updateOne({ _id: quote._id, orderState: 'creating', orderCreateToken: token }, { $unset: { orderState: 1, orderCreatingAt: 1, orderCreateToken: 1 } }).exec();
       throw error;
     }
-    await this.quotes.updateOne({ _id: quote._id, orderState: 'creating' }, { $set: { orderId: String((order as any)._id), orderState: 'created' } }).exec();
+    await this.quotes.updateOne({ _id: quote._id, orderState: 'creating', orderCreateToken: token }, { $set: { orderId: String((order as any)._id), orderState: 'created' }, $unset: { orderCreatingAt: 1, orderCreateToken: 1 } }).exec();
     await this.audit.record({
       action: 'quote.create_order',
       actor,
