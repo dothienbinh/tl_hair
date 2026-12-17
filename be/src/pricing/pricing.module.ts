@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { LeadsModule } from '../leads/leads.module';
+import { ApiKey, ApiKeySchema } from '../auth/schemas/api-key.schema';
 import { Lead, LeadSchema } from '../leads/schemas/lead.schema';
 import { PricingController, QuotesController } from './pricing.controller';
 import { PricingService } from './pricing.service';
@@ -43,6 +44,7 @@ import {
       { name: Quote.name, schema: QuoteSchema },
       { name: QuoteCounter.name, schema: QuoteCounterSchema },
       { name: Lead.name, schema: LeadSchema },
+      { name: ApiKey.name, schema: ApiKeySchema },
     ]),
   ],
   controllers: [PricingController, QuotesController],

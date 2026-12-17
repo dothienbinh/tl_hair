@@ -33,4 +33,19 @@ describe('daily first-contact capacity', () => {
     expect(usage.remaining).toBe(1);
     expect((leads.countDocuments.mock.calls[0][0] as any)._id).toEqual({ $ne: 'lead-1' });
   });
+
+  it('counts first contacts and active reservations from linked API keys for the same user', async () => {
+    const service = Object.create(LeadsService.prototype) as LeadsService;
+    const messages = { countDocuments: jest.fn(() => resolvedQuery(3)) };
+    const leads = { countDocuments: jest.fn(() => resolvedQuery(2)) };
+    const settings = { findOne: jest.fn(() => resolvedQuery({ value: { value: 20 } })) };
+    const apiKeys = { find: jest.fn(() => ({ select() { return this; }, lean() { return this; }, exec: async () => [{ _id: 'key-a' }, { _id: 'key-b' }] })) };
+    Object.assign(service, { messageModel: messages, leadModel: leads, settingsModel: settings, apiKeyModel: apiKeys });
+
+    const usage = await (service as any).firstContactUsage('instagram', new Date('2026-12-01T18:00:00.000Z'), 'sales-a');
+
+    expect(usage.used).toBe(5);
+    expect((messages.countDocuments.mock.calls as any)[0][0].actorId).toEqual({ $in: ['sales-a', 'key-a', 'key-b'] });
+    expect((leads.countDocuments.mock.calls as any)[0][0].holdBy).toEqual({ $in: ['sales-a', 'key-a', 'key-b'] });
+  });
 });

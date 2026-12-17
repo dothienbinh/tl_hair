@@ -20,6 +20,7 @@ import { SalesTrackingController } from './sales-tracking.controller';
 import { SalesTrackingService } from './sales-tracking.service';
 import { Setting, SettingSchema } from '../system-record/schemas';
 import { LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSchema, MessageTemplate, MessageTemplateSchema } from '../system-record/schemas';
+import { Quote, QuoteSchema } from '../pricing/pricing.schemas';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { LeadContact, LeadContactSchema, LeadDuplicateLink, LeadDuplicateLinkSch
       { name: LeadContact.name, schema: LeadContactSchema },
       { name: LeadDuplicateLink.name, schema: LeadDuplicateLinkSchema },
       { name: MessageTemplate.name, schema: MessageTemplateSchema },
+      { name: Quote.name, schema: QuoteSchema },
     ]),
     AiModule,
     ApifyModule,

@@ -48,6 +48,24 @@ export class CommercialDocumentRecord {
 
   @Prop()
   actorLabel?: string;
+
+  @Prop({ default: false })
+  cancelled?: boolean;
+
+  @Prop({ enum: ['active', 'cancelled'], default: 'active' })
+  status?: 'active' | 'cancelled';
+
+  @Prop()
+  cancelledAt?: Date;
+
+  @Prop()
+  cancelledBy?: string;
+
+  @Prop()
+  cancelReason?: string;
+
+  @Prop()
+  updatedBy?: string;
 }
 
 export const CommercialSchema = SchemaFactory.createForClass(CommercialDocumentRecord);

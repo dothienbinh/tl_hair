@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import {
   ApiError,
   claimLead,
+  cancelOrder,
   clearDuplicateLabel,
   addCommercial,
   createApiKey,
@@ -26,6 +27,7 @@ import {
   getLeadMessages,
   getScoreHistory,
   getOrders,
+  getLeadQuotes,
   getLeads,
   getMessageTemplates,
   getReport,
@@ -45,6 +47,7 @@ import {
   updateUser,
   uploadAsset,
   updateLeadStatus,
+  updateOrder,
   updateMessageTemplate,
   updateSystemSetting,
   type ApiKeySummary,
@@ -724,7 +727,7 @@ export function SystemLeadDetail() {
   const [leadsListUrl, setLeadsListUrl] = useState("/leads");
   useEffect(() => setLeadsListUrl(readLastLeadsListUrl()), []);
   const [lead, setLead] = useState<Lead | null>(() => readCache<{ lead: Lead }>(`lead:${id}`)?.value?.lead ?? null);
-  const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[] }>(`lead:${id}`)?.value;
+  const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[]; quotes?: CommercialDoc[] }>(`lead:${id}`)?.value;
   const [messages, setMessages] = useState<LeadMessage[]>(detailCache?.messages ?? []);
   const [scoreHistory, setScoreHistory] = useState<ScoreEvent[]>([]);
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
@@ -739,6 +742,7 @@ export function SystemLeadDetail() {
     }>
   >(() => detailCache?.history ?? []);
   const [orders, setOrders] = useState<CommercialDoc[]>(detailCache?.orders ?? []);
+  const [quotes, setQuotes] = useState<CommercialDoc[]>(detailCache?.quotes ?? []);
   const [orderProduct, setOrderProduct] = useState("");
   const [orderTotal, setOrderTotal] = useState("");
   const [orderCurrency, setOrderCurrency] = useState("USD");
@@ -761,15 +765,16 @@ export function SystemLeadDetail() {
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteSaveState, setNoteSaveState] = useState<"saved" | "error" | "">("");
   const load = () =>
-    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id), getScoreHistory(id), getMessageTemplates()])
-      .then(([l, m, h, counter, settings, orderRows, scoreRows, templateRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows, scoreHistory: scoreRows, templates: templateRows })), {
-      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows, scoreHistory: scoreRows, templates: templateRows }) => {
+    cachedRequest(`lead:${id}`, () => Promise.all([getLead(id), getLeadMessages(id), getStatusHistory(id), getFirstContactLimits(), getSystemSettings(), getOrders(id), getLeadQuotes(id), getScoreHistory(id), getMessageTemplates()])
+      .then(([l, m, h, counter, settings, orderRows, quoteRows, scoreRows, templateRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows, quotes: quoteRows, scoreHistory: scoreRows, templates: templateRows })), {
+      onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows, quotes: quoteRows, scoreHistory: scoreRows, templates: templateRows }) => {
         setLead(leadData);
         setNoteDraft(leadData.note ?? "");
         setNoteSaveState("");
         setMessages(messageRows);
         setHistory(historyRows);
         setOrders(orderRows);
+        setQuotes(quoteRows);
         setScoreHistory(scoreRows);
         setTemplates(templateRows.filter((template) => template.active));
         setDncReasons((settings.dncReasons?.items as string[] | undefined) ?? ["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
@@ -870,12 +875,12 @@ export function SystemLeadDetail() {
   async function logExchange() {
     if (!entryText.trim()) return;
     try {
-      await logLeadMessage(id, {
+      const result = await logLeadMessage(id, {
         direction: entryDirection,
         channel: entryChannel,
         text: entryText.trim(),
       });
-      notifyToast("Đã ghi nhận trao đổi.");
+      notifyToast(result.warning ?? "Đã ghi nhận trao đổi.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setEntryText("");
       setError("");
@@ -912,7 +917,7 @@ export function SystemLeadDetail() {
   }
   async function saveOrder() {
     const total = Number(orderTotal);
-    if (!orderProduct.trim() || !Number.isFinite(total) || total < 0) return;
+    if (!orderProduct.trim() || !Number.isFinite(total) || total <= 0) return;
     try {
       await addCommercial(id, "order", { currency: orderCurrency, lines: [{ product: orderProduct.trim(), quantity: 1, unitPrice: total }] });
       notifyToast("Đã ghi nhận đơn.");
@@ -922,6 +927,28 @@ export function SystemLeadDetail() {
     } catch {
       setError("Không lưu được đơn hàng.");
     }
+  }
+  async function cancelLeadOrder(order: CommercialDoc) {
+    const reason = window.prompt("Lý do hủy đơn:")?.trim();
+    if (!reason) return;
+    try {
+      await cancelOrder(id, order._id, reason);
+      notifyToast("Đã hủy đơn.");
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCachePrefix("reports:");
+      await load();
+    } catch { setError("Không hủy được đơn hàng."); }
+  }
+  async function editLeadOrder(order: CommercialDoc) {
+    const amount = window.prompt("Giá trị đơn hàng:", String(order.total));
+    if (amount === null) return;
+    const total = Number(amount);
+    if (!Number.isFinite(total) || total <= 0) { setError("Đơn giá phải lớn hơn 0"); return; }
+    try {
+      await updateOrder(id, order._id, { currency: order.currency, lines: order.lines.map((line, index) => ({ ...line, unitPrice: index === 0 ? total : line.unitPrice })) });
+      notifyToast("Đã sửa đơn.");
+      invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCachePrefix("reports:");
+      await load();
+    } catch { setError("Không sửa được đơn hàng."); }
   }
   const currentHolder = lead.ownerId ?? lead.holdBy;
   const heldByOther = Boolean(currentHolder && currentHolder !== session?.id);
@@ -1166,14 +1193,19 @@ export function SystemLeadDetail() {
             {scoreHistory.map((event, index) => <p className="history-line" key={`${event.at}-${index}`}>{event.oldScore} → {event.newScore} · {conversationActorLabel(event.actorType, event.actorLabel)} · {dateText(event.at)}</p>)}
           </section>
           <section className="screen-card">
+            <h2>Báo giá</h2>
+            {quotes.map((quote) => <p className="history-line" key={quote._id}><strong>{quote.quoteNumber ?? quote.lines.map((line) => line.product).join(", ") ?? "Báo giá"}</strong> · {formatMoney(quote.total, quote.currency)} · {dateText(quote.createdAt)} · Hạn {dateText(quote.validUntil)} · {quote.orderCreated ? "Đã tạo đơn" : "Chưa tạo đơn"}</p>)}
+            {quotes.length === 0 && <p className="subtle">Chưa có báo giá.</p>}
+          </section>
+          <section className="screen-card">
             <h2>Đơn hàng</h2>
-            {orders.map((order) => <p className="history-line" key={order._id}>{order.lines.map((line) => line.product).join(", ")} · {formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</p>)}
+            {orders.map((order) => <p className="history-line" key={order._id}><span style={order.cancelled ? { textDecoration: "line-through", opacity: 0.65 } : undefined}>{order.lines.map((line) => line.product).join(", ")} · {formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</span>{order.cancelled ? <> · <strong>Đã hủy</strong>{order.cancelReason ? `: ${order.cancelReason}` : ""}</> : admin && <><button className="outline-button" type="button" onClick={() => void editLeadOrder(order)}>Sửa đơn</button> <button className="outline-button" type="button" onClick={() => void cancelLeadOrder(order)}>Hủy đơn</button></>}</p>)}
             {orders.length === 0 && <p className="subtle">Chưa ghi nhận đơn hàng.</p>}
             {canSell && <div className="reason-form">
               <input value={orderProduct} onChange={(event) => setOrderProduct(event.target.value)} placeholder="Sản phẩm / đơn hàng" aria-label="Sản phẩm trong đơn" />
-              <input type="number" min="0" step="0.01" value={orderTotal} onChange={(event) => setOrderTotal(event.target.value)} placeholder="Giá trị đơn" aria-label="Giá trị đơn hàng" />
+              <input type="number" min="0.01" step="0.01" value={orderTotal} onChange={(event) => setOrderTotal(event.target.value)} placeholder="Giá trị đơn" aria-label="Giá trị đơn hàng" />
               <select value={orderCurrency} onChange={(event) => setOrderCurrency(event.target.value)} aria-label="Đơn vị tiền tệ"><option>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>VND</option></select>
-              <button className="outline-button" disabled={!orderProduct.trim() || !orderTotal || Number(orderTotal) < 0} onClick={() => void saveOrder()}>Ghi nhận đơn</button>
+              <button className="outline-button" disabled={!orderProduct.trim() || !orderTotal || Number(orderTotal) <= 0} onClick={() => void saveOrder()}>Ghi nhận đơn</button>
             </div>}
           </section>
           <section className="screen-card">

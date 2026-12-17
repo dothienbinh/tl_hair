@@ -100,6 +100,8 @@ export class Quote {
   @Prop({ required: true, index: true }) createdBy: string;
   @Prop() createdByLabel?: string;
   @Prop() leadId?: string;
+  @Prop() orderId?: string;
+  @Prop() orderState?: 'creating' | 'created';
   @Prop({ required: true }) validUntil: Date;
   @Prop({ type: MongooseSchema.Types.Mixed, required: true }) snapshot: Record<
     string,

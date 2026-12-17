@@ -18,6 +18,22 @@ function listService() {
 }
 
 describe('customer list order and not-messaged filter', () => {
+  it('limits Sales list queries to their ownership, contact history and current queue', async () => {
+    const { service, aggregate } = listService();
+    aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });
+    const sales = { kind: 'user', id: 'sales-a', role: 'sales_lead', label: 'Sales A' } as any;
+    (service as any).apiKeyModel = { find: jest.fn(() => ({ select() { return this; }, lean() { return this; }, exec: jest.fn().mockResolvedValue([{ _id: 'key-a' }]) })) };
+    (service as any).currentQueue = jest.fn(async () => ({ leads: [{ _id: 'queue-lead' }], quota: {}, remaining: 1, limit: 1, used: 0 }));
+    await service.findAll({ search: 'salon' }, sales);
+    const query = aggregate.mock.calls[0][0].find((stage: any) => stage.$match).$match;
+    expect(query.$and).toContainEqual({ $or: [
+      { ownerId: { $in: ['sales-a', 'key-a'] } },
+      { holdBy: { $in: ['sales-a', 'key-a'] } },
+      { contacted_by: { $in: ['sales-a', 'key-a'] } },
+      { _id: { $in: ['queue-lead'] } },
+    ] });
+    expect(service.currentQueue).toHaveBeenCalled();
+  });
   it('accepts documented sort aliases and uses _id as a stable pagination tiebreaker', () => {
     expect(normalizeLeadSort()).toBe('score_desc');
     expect(normalizeLeadSort('oldest')).toBe('createdAt_asc');
@@ -67,8 +83,8 @@ describe('customer list order and not-messaged filter', () => {
     expect(hidden).toMatchObject({ status: 'new' });
     expect(hidden.$and).toContainEqual({ $or: [
       { hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } },
-      { ownerId: actor.id },
-      { holdBy: actor.id },
+      { ownerId: { $in: [actor.id] } },
+      { holdBy: { $in: [actor.id] } },
     ] });
     expect(aggregate.mock.calls.at(-1)![0].find((stage: any) => stage.$sort)).toEqual({ $sort: { createdAt: 1, _id: 1 } });
 
@@ -86,13 +102,13 @@ describe('customer list order and not-messaged filter', () => {
     expect(contactedHide.status).toBe('contacted');
     expect(contactedHide.$and).toContainEqual({ $or: [
       { hiddenAsDuplicate: { $ne: true }, suspectedDuplicate: { $ne: true } },
-      { ownerId: actor.id },
-      { holdBy: actor.id },
+      { ownerId: { $in: [actor.id] } },
+      { holdBy: { $in: [actor.id] } },
     ] });
     // The two identity branches keep this caller's held/owned duplicates while excluding records assigned to others.
     expect(contactedHide.$and[0].$or).toEqual(expect.arrayContaining([
-      { ownerId: actor.id },
-      { holdBy: actor.id },
+      { ownerId: { $in: [actor.id] } },
+      { holdBy: { $in: [actor.id] } },
     ]));
 
     await service.findAll({ status: 'contacted', duplicates: 'only' }, actor);

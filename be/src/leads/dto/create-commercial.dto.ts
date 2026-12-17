@@ -10,7 +10,7 @@ export class CommercialLineDto {
   quantity: number;
 
   @IsNumber({}, { message: 'Đơn giá phải là số' })
-  @Min(0, { message: 'Đơn giá không được âm' })
+  @Min(0.000001, { message: 'Đơn giá phải lớn hơn 0' })
   unitPrice: number;
 }
 

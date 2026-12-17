@@ -79,7 +79,7 @@ export class LeadsController {
   @Get('counts')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  counts() { return this.leads.statusCounts(); }
+  counts(@CurrentActor() actor: Actor) { return this.leads.statusCounts(actor); }
 
   @Post(':id/claim')
   @Roles('admin', 'sales_lead')
@@ -115,8 +115,8 @@ export class LeadsController {
   @Get(':id/messages')
   @Roles('admin', 'sales_lead', 'lead_finder')
   @Scopes('leads:read')
-  listMessages(@Param('id') id: string) {
-    return this.leads.listMessages(id);
+  listMessages(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.listMessages(id, actor);
   }
 
   @Patch(':id/do-not-contact')
@@ -129,8 +129,8 @@ export class LeadsController {
   @Get(':id/quotes')
   @Roles('admin', 'sales_lead', 'viewer')
   @Scopes('leads:read')
-  listQuotes(@Param('id') id: string) {
-    return this.leads.listCommercial(id, 'quote');
+  listQuotes(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.listCommercial(id, 'quote', actor);
   }
 
   @Post(':id/quotes')
@@ -143,8 +143,8 @@ export class LeadsController {
   @Get(':id/orders')
   @Roles('admin', 'sales_lead', 'viewer')
   @Scopes('leads:read')
-  listOrders(@Param('id') id: string) {
-    return this.leads.listCommercial(id, 'order');
+  listOrders(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.listCommercial(id, 'order', actor);
   }
 
   @Post(':id/orders')
@@ -154,23 +154,37 @@ export class LeadsController {
     return this.leads.addCommercial(id, 'order', body, actor);
   }
 
+  @Patch(':id/orders/:orderId')
+  @Roles('admin')
+  @Scopes('orders:write')
+  editOrder(@Param('id') id: string, @Param('orderId') orderId: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) {
+    return this.leads.editOrder(id, orderId, body, actor);
+  }
+
+  @Post(':id/orders/:orderId/cancel')
+  @Roles('admin')
+  @Scopes('orders:write')
+  cancelOrder(@Param('id') id: string, @Param('orderId') orderId: string, @Body() body: { reason: string }, @CurrentActor() actor: Actor) {
+    return this.leads.cancelOrder(id, orderId, body.reason, actor);
+  }
+
   @Get(':id/status-history')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  statusHistory(@Param('id') id: string) {
-    return this.leads.statusHistory(id);
+  statusHistory(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.statusHistory(id, actor);
   }
 
   @Get(':id/score-history')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  scoreHistory(@Param('id') id: string) { return this.leads.scoreHistory(id); }
+  scoreHistory(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.scoreHistory(id, actor); }
 
   @Get(':id/media-sent')
   @Roles('admin', 'sales_lead', 'lead_finder', 'viewer')
   @Scopes('leads:read')
-  mediaSent(@Param('id') id: string) {
-    return this.leads.mediaSent(id);
+  mediaSent(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.leads.mediaSent(id, actor);
   }
 
   @Post(':id/messages')

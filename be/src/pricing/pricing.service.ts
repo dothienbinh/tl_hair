@@ -1,14 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import type { Actor } from '../auth/roles';
+import { ApiKey } from '../auth/schemas/api-key.schema';
 import { Lead } from '../leads/schemas/lead.schema';
 import { createStartupIndexes } from '../migrations/startup-indexes';
 import {
@@ -374,6 +377,7 @@ export class PricingService implements OnModuleInit {
     @InjectModel(Lead.name) private leads: Model<Lead>,
     private readonly audit: AuditService,
     private readonly leadsService: LeadsService,
+    @Optional() @InjectModel(ApiKey.name) private apiKeys?: Model<ApiKey>,
   ) {}
 
   async onModuleInit() {
@@ -985,7 +989,7 @@ export class PricingService implements OnModuleInit {
       }
     }
     if (body.leadId && actor.kind === 'bot') {
-      if (!leadSnapshot || leadSnapshot.ownerId !== actor.id)
+      if (!leadSnapshot || !(await this.actorIds(actor)).includes(leadSnapshot.ownerId))
         throw new ForbiddenException(
           'Khóa API chỉ được gắn báo giá với khách hàng của mình',
         );
@@ -1019,8 +1023,8 @@ export class PricingService implements OnModuleInit {
     );
     const quote = await this.quotes.create({
       quoteNumber: `BG-${stamp}-${String(counter.value).padStart(4, '0')}`,
-      createdBy: actor.id,
-      createdByLabel: actor.label,
+      createdBy: actor.linkedUserId ?? actor.id,
+      createdByLabel: actor.linkedUserLabel ?? actor.label,
       leadId: body.leadId,
       validUntil: new Date(
         now.getTime() + Number(settings.quoteValidityDays ?? 7) * 86400000,
@@ -1042,7 +1046,7 @@ export class PricingService implements OnModuleInit {
       actor,
       targetType: 'quote',
       targetId: quote.id,
-      metadata: { quoteNumber: quote.quoteNumber, leadId: body.leadId ?? null },
+      metadata: { quoteNumber: quote.quoteNumber, leadId: body.leadId ?? null, ...(actor.keyId ? { viaApiKeyId: actor.keyId } : {}) },
     });
     if (
       quoteInput.priceGroup &&
@@ -1078,55 +1082,68 @@ export class PricingService implements OnModuleInit {
   }
   async createOrderFromQuote(id: string, actor: Actor) {
     this.validateQuoteId(id);
-    const quote = await this.quotes.findById(id).lean().exec();
+    const quote = await this.quotes.findById(id).exec();
     if (!quote) throw new NotFoundException('Không tìm thấy báo giá');
     if (!quote.leadId)
       throw new BadRequestException('Báo giá chưa gắn với khách hàng');
-    if (actor.role !== 'admin' && quote.createdBy !== actor.id)
+    if (actor.role !== 'admin' && !(await this.actorIds(actor)).includes(quote.createdBy))
       throw new ForbiddenException('Bạn chỉ được tạo đơn từ báo giá của mình');
+    const reserved = await this.quotes.findOneAndUpdate(
+      { _id: quote._id, orderId: { $exists: false }, orderState: { $ne: 'creating' } },
+      { $set: { orderState: 'creating' } }, { new: true },
+    ).exec();
+    if (!reserved) throw new ConflictException('Báo giá này đã được tạo đơn');
     const result: any = (quote.snapshot as any).result;
     const goods = Number(result.goodsAfterDiscount ?? 0);
     const shipping = result.shipping.find(
       (row: any) => row.carrier === result.selectedCarrier,
     );
     const note = `Từ báo giá ${quote.quoteNumber}; cước ${shipping?.carrier ?? 'THD Express'}: ${shipping?.vnd ?? 0} VND (${shipping?.usd ?? 0} USD), lưu riêng.`;
-    const order = await this.leadsService.addCommercial(
-      quote.leadId,
-      'order',
-      {
-        currency: 'USD',
-        lines: [
-          {
-            product: `Báo giá ${quote.quoteNumber} (hàng sau voucher)`,
-            quantity: 1,
-            unitPrice: goods,
-          },
-        ],
-        note,
-        shipping: shipping
-          ? {
-              carrier: shipping.carrier,
-              amountVnd: shipping.vnd,
-              amountUsd: shipping.usd,
-            }
-          : undefined,
-      } as any,
-      actor,
-    );
+    let order;
+    try {
+      order = await this.leadsService.addCommercial(
+        quote.leadId,
+        'order',
+        {
+          currency: 'USD',
+          lines: [
+            {
+              product: `Báo giá ${quote.quoteNumber} (hàng sau voucher)`,
+              quantity: 1,
+              unitPrice: goods,
+            },
+          ],
+          note,
+          shipping: shipping
+            ? {
+                carrier: shipping.carrier,
+                amountVnd: shipping.vnd,
+                amountUsd: shipping.usd,
+              }
+            : undefined,
+        } as any,
+        actor,
+      );
+    } catch (error) {
+      await this.quotes.updateOne({ _id: quote._id, orderState: 'creating' }, { $unset: { orderState: 1 } }).exec();
+      throw error;
+    }
+    await this.quotes.updateOne({ _id: quote._id, orderState: 'creating' }, { $set: { orderId: String((order as any)._id), orderState: 'created' } }).exec();
     await this.audit.record({
       action: 'quote.create_order',
       actor,
       targetType: 'quote',
       targetId: id,
-      metadata: { quoteNumber: quote.quoteNumber, leadId: quote.leadId },
+      metadata: { quoteNumber: quote.quoteNumber, leadId: quote.leadId, orderId: String((order as any)._id), ...(actor.keyId ? { viaApiKeyId: actor.keyId } : {}) },
     });
     return order;
   }
   async listQuotes(actor: Actor, leadId?: string) {
     if (leadId && !Types.ObjectId.isValid(leadId)) throw new BadRequestException('Mã khách không hợp lệ');
     const filter: any = leadId ? { leadId } : {};
-    if (actor.role !== 'admin' && actor.role !== 'viewer')
-      filter.createdBy = actor.id;
+    if (actor.role !== 'admin' && actor.role !== 'viewer') {
+      filter.createdBy = { $in: await this.actorIds(actor) };
+    }
     return this.quotes.find(filter).sort({ createdAt: -1 }).limit(200).exec();
   }
   async getQuote(id: string, actor: Actor) {
@@ -1136,13 +1153,23 @@ export class PricingService implements OnModuleInit {
     if (
       actor.role !== 'admin' &&
       actor.role !== 'viewer' &&
-      q.createdBy !== actor.id
+      !(await this.actorIds(actor)).includes(q.createdBy)
     )
       throw new ForbiddenException('Bạn chỉ được xem báo giá của mình');
     return q;
   }
   private validateQuoteId(id: string) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Mã báo giá không hợp lệ');
+  }
+
+  private async actorIds(actor: Actor): Promise<string[]> {
+    const ids = new Set([actor.id, actor.linkedUserId].filter(Boolean) as string[]);
+    const userId = actor.linkedUserId ?? (actor.kind === 'user' && actor.role === 'sales_lead' ? actor.id : undefined);
+    if (userId && this.apiKeys) {
+      const keys = await this.apiKeys.find({ linkedUserId: userId }).select('_id').lean().exec();
+      for (const key of keys) ids.add(String(key._id));
+    }
+    return [...ids];
   }
 
   async readCollection(name: string) {

@@ -121,6 +121,16 @@ test("lead detail provides a permission-aware saved note editor", () => {
   assert.match(api, /\/leads\/\$\{encodeURIComponent\(id\)\}\/note/);
 });
 
+test("lead detail renders saved pricing quotes, inbound warnings and cancelled order controls", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  assert.match(source, /getLeadQuotes\(id\)/);
+  assert.match(source, /quote\.quoteNumber/);
+  assert.match(source, /result\.warning \?\? "Đã ghi nhận trao đổi\."/);
+  assert.match(source, /cancelOrder\(id, order\._id, reason\)/);
+  assert.match(source, /textDecoration: "line-through"/);
+  assert.match(source, /Đã hủy/);
+});
+
 test("computes remaining hold time in whole hours", () => {
   const now = Date.parse("2026-12-02T00:00:00Z");
   assert.equal(holdHoursRemaining("2026-12-02T01:01:00Z", now), 2);

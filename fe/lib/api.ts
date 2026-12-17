@@ -773,6 +773,13 @@ export type CommercialDoc = {
   total: number;
   lines: { product: string; quantity: number; unitPrice: number }[];
   createdAt?: string;
+  cancelled?: boolean;
+  cancelledAt?: string;
+  cancelReason?: string;
+  quoteNumber?: string;
+  validUntil?: string;
+  orderCreated?: boolean;
+  orderId?: string | null;
 };
 
 export type StatusEvent = {
@@ -803,7 +810,7 @@ export function logLeadMessage(
     templateId?: string;
   },
 ) {
-  return request<{ lead: Lead }>(`/leads/${encodeURIComponent(id)}/messages`, {
+  return request<{ lead: Lead; warning?: string }>(`/leads/${encodeURIComponent(id)}/messages`, {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -815,6 +822,10 @@ export function getQuotes(id: string) {
 
 export function getOrders(id: string) {
   return request<CommercialDoc[]>(`/leads/${encodeURIComponent(id)}/orders`);
+}
+
+export function getLeadQuotes(id: string) {
+  return request<CommercialDoc[]>(`/leads/${encodeURIComponent(id)}/quotes`);
 }
 
 export function addCommercial(
@@ -829,6 +840,18 @@ export function addCommercial(
     `/leads/${encodeURIComponent(id)}/${kind === "quote" ? "quotes" : "orders"}`,
     { method: "POST", body: JSON.stringify(body) },
   );
+}
+
+export function cancelOrder(leadId: string, orderId: string, reason: string) {
+  return request<CommercialDoc>(`/leads/${encodeURIComponent(leadId)}/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: "POST", body: JSON.stringify({ reason }),
+  });
+}
+
+export function updateOrder(leadId: string, orderId: string, body: { currency: string; lines: { product: string; quantity: number; unitPrice: number }[] }) {
+  return request<CommercialDoc>(`/leads/${encodeURIComponent(leadId)}/orders/${encodeURIComponent(orderId)}`, {
+    method: "PATCH", body: JSON.stringify(body),
+  });
 }
 
 export function getStatusHistory(id: string) {
