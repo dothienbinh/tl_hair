@@ -759,6 +759,7 @@ export function SystemLeadDetail() {
   const [entryChannel, setEntryChannel] = useState<
     "instagram" | "whatsapp" | "other"
   >("instagram");
+  const entryChannelManuallyChanged = useRef(false);
   const [entryText, setEntryText] = useState("");
   const [entryOccurredAt, setEntryOccurredAt] = useState("");
   const [limits, setLimits] = useState<{ used: number; limit: number }>();
@@ -773,6 +774,9 @@ export function SystemLeadDetail() {
       .then(([l, m, h, counter, settings, orderRows, quoteRows, scoreRows, templateRows]) => ({ lead: l.data, messages: m, history: filterStatusHistory(h), counter, settings, orders: orderRows, quotes: quoteRows, scoreHistory: scoreRows, templates: templateRows })), {
       onValue: ({ lead: leadData, messages: messageRows, history: historyRows, counter, settings, orders: orderRows, quotes: quoteRows, scoreHistory: scoreRows, templates: templateRows }) => {
         setLead(leadData);
+        if (!entryChannelManuallyChanged.current && leadData.recommendedChannel) {
+          setEntryChannel(leadData.recommendedChannel === "instagram" ? "instagram" : leadData.recommendedChannel === "whatsapp" ? "whatsapp" : "other");
+        }
         setNoteDraft(leadData.note ?? "");
         setNoteSaveState("");
         setMessages(messageRows);
@@ -788,6 +792,7 @@ export function SystemLeadDetail() {
     })
       .catch((cause) => setError(cause instanceof ApiError && cause.status === 403 ? "Bạn không có quyền xem khách này." : "Không tải được hồ sơ khách hàng."));
   useEffect(() => {
+    entryChannelManuallyChanged.current = false;
     void load();
   }, [id]);
   const admin = session?.role === "admin";
@@ -995,6 +1000,7 @@ export function SystemLeadDetail() {
               )}
               <Score lead={lead} />
               {lead.awaitingQuoteReply && <span className="status-pill status-quoted">Đã gửi báo giá, chờ khách</span>}
+              {lead.recommendedChannel && <small className="muted">Kênh nên dùng: {lead.recommendedChannel === "instagram" ? "Instagram" : lead.recommendedChannel === "whatsapp" ? "WhatsApp" : lead.recommendedChannel === "phone" ? "Điện thoại" : lead.recommendedChannel === "email" ? "Email" : "Website"}</small>}
               {canSell && <Link className="outline-button" href={`/bao-gia?lead=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link>}
             </div>
             {lead.lastUpdatedBy && <p className="lead-last-updated">Cập nhật lần cuối bởi {lead.lastUpdatedBy.actorLabel || conversationActorLabel(lead.lastUpdatedBy.actorType)} · {dateText(lead.lastUpdatedBy.at)}</p>}
@@ -1159,22 +1165,22 @@ export function SystemLeadDetail() {
                   aria-label="Chiều trao đổi"
                 >
                   <option value="inbound">Khách đã nhắn</option>
-                  <option value="outbound">Đã nhắn khách</option>
+                  <option value="outbound" disabled={lead.status === "lost"}>Đã nhắn khách</option>
                 </select>
                 <select
                   value={entryChannel}
                   disabled={!canLog}
-                  onChange={(e) =>
-                    setEntryChannel(
-                      e.target.value as "instagram" | "whatsapp" | "other",
-                    )
-                  }
+                  onChange={(e) => {
+                    entryChannelManuallyChanged.current = true;
+                    setEntryChannel(e.target.value as "instagram" | "whatsapp" | "other");
+                  }}
                   aria-label="Kênh trao đổi"
                 >
                   <option value="instagram">Instagram</option>
                   <option value="whatsapp">WhatsApp</option>
                   <option value="other">Khác</option>
                 </select>
+                {lead.status === "lost" && <small className="disabled-reason">Khách đã Không thành, chỉ ghi được tin khách nhắn hoặc ghi chú.</small>}
               </div>
               <textarea
                 value={entryText}
@@ -1221,7 +1227,7 @@ export function SystemLeadDetail() {
             {quotes.map((quote) => <div className="history-row" key={quote._id}>
               <div><strong>{quote.quoteNumber ?? quote.lines.map((line) => line.product).join(", ") ?? "Báo giá"}</strong> · {formatMoney(quote.total, quote.currency)} · {dateText(quote.createdAt)} · Hạn {dateText(quote.validUntil)} · {quote.orderCreated ? "Đã tạo đơn" : "Chưa tạo đơn"}{quote.sentAt && <small className="history-line"> · Đã gửi {dateText(quote.sentAt)}</small>}</div>
               {quote.customerText && <details><summary>Xem nội dung báo giá</summary><pre className="quote-copy-preview">{quote.customerText}</pre></details>}
-              {!quote.sentAt && canSell && <details><summary>Thêm nội dung tin báo giá (không bắt buộc)</summary><textarea aria-label={`Nội dung gửi ${quote.quoteNumber}`} value={quoteMessageBody} onChange={(event) => setQuoteMessageBody(event.target.value)} placeholder="Nhập lời nhắn gửi kèm báo giá" maxLength={4000} />{quoteMessageBody.match(/\[[^\]]+\]/) && <small className="disabled-reason">Nội dung còn chỗ giữ trong ngoặc vuông; hãy thay bằng thông tin khách.</small>}</details>}
+              {!quote.sentAt && canSell && <details open><summary>Thêm nội dung tin báo giá (không bắt buộc)</summary><textarea aria-label={`Nội dung gửi ${quote.quoteNumber}`} value={quoteMessageBody} onChange={(event) => setQuoteMessageBody(event.target.value)} placeholder="Nhập lời nhắn gửi kèm báo giá" maxLength={4000} />{quoteMessageBody.match(/\[[^\]]+\]/) && <small className="disabled-reason">Nội dung còn chỗ giữ trong ngoặc vuông; hãy thay bằng thông tin khách.</small>}</details>}
               <div className="action-row">
                 <button className="outline-button" type="button" onClick={() => void navigator.clipboard.writeText(quote.customerText ?? "").then(() => notifyToast("Đã sao chép nội dung báo giá.")).catch(() => setError("Không thể sao chép nội dung báo giá."))} disabled={!quote.customerText}>Sao chép nội dung báo giá</button>
                 {canSell && <button className="outline-button" type="button" disabled={Boolean(quote.orderCreated)} onClick={() => void createOrderFromQuote(quote._id).then(() => { notifyToast("Đã tạo đơn từ báo giá."); invalidateCache(`lead:${id}`); return load(); }).catch((cause) => setError(messageErrorText(cause)))}>Tạo đơn từ báo giá</button>}

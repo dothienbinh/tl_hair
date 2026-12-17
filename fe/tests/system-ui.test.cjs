@@ -145,6 +145,19 @@ test("lead detail renders saved pricing quotes, inbound warnings and cancelled o
   assert.match(source, /lead\.canClaim \|\| lead\.inQueue/);
 });
 
+test("lead detail prevents outbound logs on lost leads and exposes recommended channel and quote message text", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "../app/phase-two.css"), "utf8");
+  assert.match(source, /<option value="inbound">Khách đã nhắn<\/option>/);
+  assert.match(source, /<option value="outbound" disabled=\{lead\.status === "lost"\}>Đã nhắn khách<\/option>/);
+  assert.match(source, /Khách đã Không thành, chỉ ghi được tin khách nhắn hoặc ghi chú\./);
+  assert.match(source, /entryChannelManuallyChanged\.current = true/);
+  assert.match(source, /!entryChannelManuallyChanged\.current && leadData\.recommendedChannel/);
+  assert.match(source, /Kênh nên dùng:/);
+  assert.match(source, /<details open><summary>Thêm nội dung tin báo giá \(không bắt buộc\)<\/summary>/);
+  assert.match(css, /\.leads-table \.status-pill\.status-quoted\{[^}]*white-space:normal/);
+});
+
 test("lead list filters by ISO code and displays Vietnamese country names", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/leads-board.tsx"), "utf8");
   assert.match(source, /lead\.countryInfo\?\.code !== country/);
