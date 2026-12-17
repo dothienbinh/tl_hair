@@ -1094,8 +1094,34 @@ export class PricingService implements OnModuleInit {
     ).exec();
     if (!reserved) throw new ConflictException('Báo giá này đã được tạo đơn');
     const result: any = (quote.snapshot as any).result;
-    const goods = Number(result.goodsAfterDiscount ?? 0);
-    const shipping = result.shipping.find(
+    const goods = Number(result.goodsAfterDiscount ?? result.goodsTotal ?? 0);
+    const request: any = (quote.snapshot as any).request ?? {};
+    const quoteItems: any[] = Array.isArray(request.items) ? request.items : [];
+    const lines: Array<{ product: string; quantity: number; unitPrice: number; unit?: string; lineTotal?: number }> = quoteItems.map((item: any, index: number) => {
+      const resultLine: any = result.lines?.[index] ?? {};
+      const grade = item.grade === 'Double Drawn' ? 'DD' : item.grade;
+      const length = item.lengthInch ?? resultLine.lengthInch;
+      const product = [resultLine.productLabel ?? item.productName ?? item.name ?? item.product ?? 'Sản phẩm', length ? `${length}"` : undefined, grade].filter(Boolean).join(' ');
+      const quantity = Number(resultLine.quantity ?? item.quantity ?? item.qty ?? 1);
+      const unitPrice = Number(resultLine.unitPrice ?? item.unitPrice ?? item.price ?? 0);
+      return { product, quantity, unitPrice, unit: resultLine.unit ?? item.unit, lineTotal: Number(resultLine.lineTotal ?? unitPrice * quantity) };
+    }).filter((line) => line.quantity > 0 && line.lineTotal >= 0);
+    if (!lines.length) {
+      for (const [index, row] of (result.lines ?? []).entries()) {
+        const item = row.item ?? {};
+        const quantity = Number(row.quantity ?? row.qty ?? 1);
+        const lineTotal = Number(row.lineTotal ?? row.total ?? 0);
+        const gradeValue = item.grade ?? row.grade;
+        const grade = gradeValue === 'Double Drawn' ? 'DD' : gradeValue;
+        const length = item.lengthInch ?? row.lengthInch;
+        const product = [row.productLabel ?? row.description ?? row.product ?? `Sản phẩm ${index + 1}`, length ? `${length}"` : undefined, grade].filter(Boolean).join(' ');
+        lines.push({ product, quantity, unitPrice: Number(row.unitPrice ?? (quantity > 0 ? lineTotal / quantity : 0)), unit: row.unit, lineTotal });
+      }
+    }
+    if (!lines.length && goods > 0) lines.push({ product: `Báo giá ${quote.quoteNumber}`, quantity: 1, unitPrice: goods, unit: undefined, lineTotal: goods });
+    const undiscounted = lines.reduce((sum, line) => sum + (line.lineTotal ?? line.quantity * line.unitPrice), 0);
+    const discount = Math.max(0, Math.round((undiscounted - goods) * 100) / 100);
+    const shipping = (result.shipping ?? []).find(
       (row: any) => row.carrier === result.selectedCarrier,
     );
     const note = `Từ báo giá ${quote.quoteNumber}; cước ${shipping?.carrier ?? 'THD Express'}: ${shipping?.vnd ?? 0} VND (${shipping?.usd ?? 0} USD), lưu riêng.`;
@@ -1106,13 +1132,8 @@ export class PricingService implements OnModuleInit {
         'order',
         {
           currency: 'USD',
-          lines: [
-            {
-              product: `Báo giá ${quote.quoteNumber} (hàng sau voucher)`,
-              quantity: 1,
-              unitPrice: goods,
-            },
-          ],
+          lines,
+          discount,
           note,
           shipping: shipping
             ? {
@@ -1123,6 +1144,7 @@ export class PricingService implements OnModuleInit {
             : undefined,
         } as any,
         actor,
+        { preserveQuoteLines: true },
       );
     } catch (error) {
       await this.quotes.updateOne({ _id: quote._id, orderState: 'creating' }, { $unset: { orderState: 1 } }).exec();

@@ -129,6 +129,26 @@ test("lead detail renders saved pricing quotes, inbound warnings and cancelled o
   assert.match(source, /cancelOrder\(id, order\._id, reason\)/);
   assert.match(source, /textDecoration: "line-through"/);
   assert.match(source, /Đã hủy/);
+  assert.match(source, /Sao chép nội dung báo giá/);
+  assert.match(source, /Tạo đơn từ báo giá/);
+  assert.match(source, /Đánh dấu đã gửi/);
+  assert.match(source, /Đã gửi báo giá, chờ khách/);
+  assert.match(source, /Quốc gia/);
+  assert.match(source, /lead\.canClaim \|\| lead\.inQueue/);
+});
+
+test("lead list filters by ISO code and displays Vietnamese country names", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/leads-board.tsx"), "utf8");
+  assert.match(source, /lead\.countryInfo\?\.code \|\| lead\.countryCode/);
+  assert.match(source, /countryName\(item\)/);
+  assert.match(source, /Đã gửi báo giá, chờ khách/);
+});
+
+test("asset previews use relative URLs while Instagram image publishing keeps the absolute public URL", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/content-hub.tsx"), "utf8");
+  const api = fs.readFileSync(path.join(__dirname, "../lib/api.ts"), "utf8");
+  assert.match(api, /publicUrl\?: string/);
+  assert.match(source, /selectedPostAsset\?\.publicUrl \?\? postImageUrl/);
 });
 
 test("computes remaining hold time in whole hours", () => {

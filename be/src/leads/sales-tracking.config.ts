@@ -1,6 +1,6 @@
 export const SALES_TRACKING = {
   tab3DefaultDays: 7,
-  fallbackDailyLimit: 20,
+  fallbackDailyLimit: 50,
   quotaSetting: 'firstContactLimit',
   projectionSalesMultiplier: true,
   includeUnlinkedSalesKeys: true,

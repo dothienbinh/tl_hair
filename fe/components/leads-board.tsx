@@ -66,7 +66,7 @@ export function LeadsBoard() {
     if (params.get('chip')) setChip(readChip(params.get('chip')));
   }, [params, isAdmin]);
 
-  const countries = useMemo(() => [...new Set(leads.map((lead) => lead.country).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
+  const countries = useMemo(() => [...new Set(leads.map((lead) => lead.countryInfo?.code || lead.countryCode || lead.country).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
   const sources = useMemo(() => [...new Set(leads.map((lead) => sourceLabel(lead.source)))].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
 
   const narrowed = useMemo(() => leads.filter((lead) => {
@@ -74,7 +74,7 @@ export function LeadsBoard() {
     if (query && !haystack.includes(query.toLowerCase())) return false;
     if (status !== 'all' && lead.status !== status) return false;
     if (source !== 'all' && sourceLabel(lead.source) !== source) return false;
-    if (country !== 'all' && lead.country !== country) return false;
+    if (country !== 'all' && (lead.countryInfo?.code || lead.countryCode || lead.country) !== country) return false;
     return true;
   }), [leads, query, status, source, country]);
 
@@ -230,16 +230,16 @@ export function LeadsBoard() {
                   </thead>
                   <tbody>
                     {pageLeads.map((lead) => {
-                      const place = [lead.city, countryName(lead.countryCode || lead.country)].filter(Boolean).join(', ');
+                      const place = [lead.city, countryName(lead.countryInfo?.code || lead.countryCode || lead.countryInfo?.name || lead.country)].filter(Boolean).join(', ');
                       return (
                         <tr key={lead._id} className={`${selected.includes(lead._id) ? 'is-selected' : ''} ${openId === lead._id ? 'is-open' : ''}`} onClick={() => setOpenId(lead._id)}>
                           <td onClick={(event) => event.stopPropagation()}>
                             {canUpdate && <input className="checkbox" type="checkbox" aria-label={`Chọn ${lead.businessName}`} checked={selected.includes(lead._id)} onChange={() => setSelected((current) => current.includes(lead._id) ? current.filter((item) => item !== lead._id) : [...current, lead._id])} />}
                           </td>
                           <td className="cell-name"><b>{lead.businessName} {isAdmin && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}</b><span>{place || '—'}</span></td>
-                          <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span></td>
+                          <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>{lead.awaitingQuoteReply && <small className="status-pill status-quoted">Đã gửi báo giá, chờ khách</small>}</td>
                           <td><SourceText source={lead.source} /></td>
-                          <td><span>{lead.phone || lead.whatsapp || '—'}</span>{(lead.phoneE164 || lead.whatsappE164) && <small className="muted" style={{ display: 'block' }}>WhatsApp: {lead.phoneE164 || lead.whatsappE164}</small>}{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
+                          <td><span>{lead.phone || lead.whatsapp || '—'}</span>{(lead.phoneE164 || lead.whatsappE164) && <small className="muted" style={{ display: 'block' }}>WhatsApp: {lead.phoneE164 || lead.whatsappE164}</small>}{lead.recommendedChannel && <small className="muted" style={{ display: 'block' }}>Kênh nên dùng: {lead.recommendedChannel === 'instagram' ? 'Instagram' : lead.recommendedChannel === 'whatsapp' ? 'WhatsApp' : lead.recommendedChannel === 'phone' ? 'Điện thoại' : lead.recommendedChannel === 'email' ? 'Email' : 'Website'}</small>}{lead.previouslyContacted && <small className="muted" style={{ display: 'block' }}>Đã từng liên hệ</small>}{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
                         </tr>
                       );
                     })}

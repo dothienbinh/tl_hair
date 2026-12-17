@@ -7,7 +7,7 @@ describe('quote order integrity', () => {
     const quoteId = '507f1f77bcf86cd799439011';
     const quote: any = {
       _id: quoteId, createdBy: actor.id, leadId: 'lead-1', quoteNumber: 'BG-20261217-0001',
-      snapshot: { result: { goodsAfterDiscount: 100, selectedCarrier: 'Carrier', shipping: [{ carrier: 'Carrier', usd: 5, vnd: 100 }] } },
+      snapshot: { request: { items: [{ productName: 'Weft', grade: 'Double Drawn', lengthInch: 20, quantity: 2, unit: 'kg', unitPrice: 60 }] }, result: { goodsTotal: 120, goodsAfterDiscount: 100, selectedCarrier: 'Carrier', shipping: [{ carrier: 'Carrier', usd: 5, vnd: 100 }] } },
     };
     let reserved = false;
     const service = Object.create(PricingService.prototype) as any;
@@ -32,6 +32,10 @@ describe('quote order integrity', () => {
     expect(rejected.reason).toBeInstanceOf(ConflictException);
     expect(rejected.reason.response.message).toBe('Báo giá này đã được tạo đơn');
     expect(service.leadsService.addCommercial).toHaveBeenCalledTimes(1);
+    expect(service.leadsService.addCommercial).toHaveBeenCalledWith('lead-1', 'order', expect.objectContaining({
+      lines: [expect.objectContaining({ product: 'Weft 20" DD', quantity: 2, unitPrice: 60, unit: 'kg', lineTotal: 120 })],
+      discount: 20,
+    }), actor, { preserveQuoteLines: true });
     expect(service.quotes.updateOne).toHaveBeenCalledWith({ _id: quoteId, orderState: 'creating' }, { $set: { orderId: 'order-1', orderState: 'created' } });
   });
 });

@@ -252,7 +252,7 @@ export function buildQuotePayload({ country, region, items, priceGroup, reason, 
 
 export function buildQuoteCopyText(result, { quoteNumber, date, includeShipping = true } = {}) {
   if (!result) return '';
-  const rows = ['TL HAIR — ORDER QUOTATION', ...(quoteNumber ? [`Quotation: ${quoteNumber}`] : []), ...(date ? [`Date: ${date}`] : []), `Destination: ${result.country} · Price group ${result.priceGroup}`, '', 'ITEMS'];
+  const rows = ['TL HAIR — ORDER QUOTATION', ...(quoteNumber ? [`Quotation: ${quoteNumber}`] : []), ...(date ? [`Date: ${date}`] : []), `Destination: ${result.country}`, '', 'ITEMS'];
   for (const [index, line] of (result.lines || []).entries()) rows.push(`${index + 1}. ${line.productLabel || line.description || line.product || 'Product'} — ${line.explanation || `${formatUsd(line.lineTotal)}${line.quantity != null ? ` · ${line.quantity} ${line.unit || ''}` : ''}`}`);
   rows.push('', `Goods value: ${formatUsd(result.subtotal)}`);
   if (result.voucher?.code) rows.push(`Voucher ${result.voucher.code}${result.voucher.name ? ` (${result.voucher.name})` : ''}: -${formatUsd(result.discount)}`);

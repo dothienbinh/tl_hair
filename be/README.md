@@ -44,7 +44,7 @@ npm run migrate
 | `SESSION_COOKIE_SAMESITE` | `lax` khi UI proxy cùng site; `none` chỉ khi cookie phải cross-site |
 | `AUTOMATION_ENABLED` | `false` tắt Apify, AI nội bộ và đăng Meta |
 | `IMPORT_RAW_MAX_BYTES` | Trần payload raw của `POST /imports`, mặc định 32MB. File lớn hơn bị từ chối; phần dưới trần được cắt chunk |
-| `FIRST_CONTACT_DAILY_LIMIT` | Trần liên hệ lần đầu mỗi ngày khi không đặt riêng theo kênh. Mặc định `20`. `0` là chặn hết |
+| `FIRST_CONTACT_DAILY_LIMIT` | Trần liên hệ lần đầu mỗi ngày khi không đặt riêng theo kênh. Mặc định `50`. `0` là chặn hết |
 | `FIRST_CONTACT_DAILY_LIMIT_WHATSAPP` | Ghi đè trần WhatsApp. Bỏ trống thì dùng `FIRST_CONTACT_DAILY_LIMIT` |
 | `FIRST_CONTACT_DAILY_LIMIT_INSTAGRAM` | Ghi đè trần Instagram |
 

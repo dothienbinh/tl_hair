@@ -12,6 +12,7 @@ import {
   clearDuplicateLabel,
   addCommercial,
   createApiKey,
+  createOrderFromQuote,
   createMessageTemplate,
   createSystemNote,
   createUser,
@@ -39,6 +40,7 @@ import {
   getUsers,
   logLeadMessage,
   markAssetPosted,
+  markQuoteSent,
   regenerateApiKey,
   releaseLeadHold,
   revokeApiKey,
@@ -750,6 +752,7 @@ export function SystemLeadDetail() {
   const [dncReasons, setDncReasons] = useState(["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
   const [error, setError] = useState("");
   const [dncReason, setDncReason] = useState("");
+  const [dncNote, setDncNote] = useState("");
   const [entryDirection, setEntryDirection] = useState<"outbound" | "inbound">(
     "inbound",
   );
@@ -853,10 +856,11 @@ export function SystemLeadDetail() {
   }
   async function toggleDnc() {
     try {
-      await setDoNotContact(id, !lead!.doNotContact, dncReason);
+      await setDoNotContact(id, !lead!.doNotContact, dncReason, dncNote);
       notifyToast(lead!.doNotContact ? "Đã bỏ cờ Không liên hệ." : "Đã cập nhật cờ Không liên hệ.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setDncReason("");
+      setDncNote("");
       await load();
     } catch {
       setError("Không thể cập nhật cờ Không liên hệ.");
@@ -983,6 +987,7 @@ export function SystemLeadDetail() {
                 </span>
               )}
               <Score lead={lead} />
+              {lead.awaitingQuoteReply && <span className="status-pill status-quoted">Đã gửi báo giá, chờ khách</span>}
               {canSell && <Link className="outline-button" href={`/bao-gia?lead=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link>}
             </div>
             {lead.lastUpdatedBy && <p className="lead-last-updated">Cập nhật lần cuối bởi {lead.lastUpdatedBy.actorLabel || conversationActorLabel(lead.lastUpdatedBy.actorType)} · {dateText(lead.lastUpdatedBy.at)}</p>}
@@ -1035,6 +1040,7 @@ export function SystemLeadDetail() {
             <Contact label="Website" value={lead.website} linkKind="website" />
             <Contact label="Facebook" value={lead.facebook} />
             <Contact label="Địa chỉ" value={lead.address || lead.street} />
+            <Contact label="Quốc gia" value={lead.countryInfo?.name || countryName(lead.countryCode || lead.country)} />
             {(lead.rating != null || lead.reviewsCount != null || lead.reviewCount != null) && <Contact label="Đánh giá Google Maps" value={`${lead.rating ?? '—'}${(lead.reviewsCount ?? lead.reviewCount) != null ? ` · ${lead.reviewsCount ?? lead.reviewCount} đánh giá` : ''}`} />}
             {lead.secondaryContacts?.map((c, i) => (
               <Contact
@@ -1072,11 +1078,12 @@ export function SystemLeadDetail() {
                 value={dncReason}
                 onChange={(e) => setDncReason(e.target.value)}
                 aria-label="Lý do Không liên hệ"
-              ><option value="">Chọn lý do Không liên hệ</option>{dncReasons.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+              ><option value="">Chọn lý do Không liên hệ</option>{["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"].map((item) => <option key={item} value={item}>{item}</option>)}</select>
+              {dncReason === "Khác" && <input aria-label="Ghi chú lý do khác" value={dncNote} onChange={(event) => setDncNote(event.target.value)} placeholder="Ghi chú lý do" />}
               <button
                 className="outline-button"
                 disabled={
-                  lead.doNotContact ? !admin : !canSell || !dncReason.trim()
+                  lead.doNotContact ? !admin : !canSell || !dncReason.trim() || (dncReason === "Khác" && !dncNote.trim())
                 }
                 onClick={() => void toggleDnc()}
               >
@@ -1194,12 +1201,20 @@ export function SystemLeadDetail() {
           </section>
           <section className="screen-card">
             <h2>Báo giá</h2>
-            {quotes.map((quote) => <p className="history-line" key={quote._id}><strong>{quote.quoteNumber ?? quote.lines.map((line) => line.product).join(", ") ?? "Báo giá"}</strong> · {formatMoney(quote.total, quote.currency)} · {dateText(quote.createdAt)} · Hạn {dateText(quote.validUntil)} · {quote.orderCreated ? "Đã tạo đơn" : "Chưa tạo đơn"}</p>)}
+            {quotes.map((quote) => <div className="history-row" key={quote._id}>
+              <div><strong>{quote.quoteNumber ?? quote.lines.map((line) => line.product).join(", ") ?? "Báo giá"}</strong> · {formatMoney(quote.total, quote.currency)} · {dateText(quote.createdAt)} · Hạn {dateText(quote.validUntil)} · {quote.orderCreated ? "Đã tạo đơn" : "Chưa tạo đơn"}{quote.sentAt && <small className="history-line"> · Đã gửi {dateText(quote.sentAt)}</small>}</div>
+              {quote.customerText && <details><summary>Xem nội dung báo giá</summary><pre className="quote-copy-preview">{quote.customerText}</pre></details>}
+              <div className="action-row">
+                <button className="outline-button" type="button" onClick={() => void navigator.clipboard.writeText(quote.customerText ?? "").then(() => notifyToast("Đã sao chép nội dung báo giá.")).catch(() => setError("Không thể sao chép nội dung báo giá."))} disabled={!quote.customerText}>Sao chép nội dung báo giá</button>
+                {canSell && <button className="outline-button" type="button" disabled={Boolean(quote.orderCreated)} onClick={() => void createOrderFromQuote(quote._id).then(() => { notifyToast("Đã tạo đơn từ báo giá."); invalidateCache(`lead:${id}`); return load(); }).catch((cause) => setError(messageErrorText(cause)))}>Tạo đơn từ báo giá</button>}
+                {canSell && <button className="outline-button" type="button" onClick={() => void markQuoteSent(id, quote._id).then(() => { notifyToast(`Đã ghi nhận gửi ${quote.quoteNumber}.`); invalidateCache(`lead:${id}`); invalidateCache("leads"); return load(); }).catch((cause) => setError(messageErrorText(cause)))}>Đánh dấu đã gửi</button>}
+              </div>
+            </div>)}
             {quotes.length === 0 && <p className="subtle">Chưa có báo giá.</p>}
           </section>
           <section className="screen-card">
             <h2>Đơn hàng</h2>
-            {orders.map((order) => <p className="history-line" key={order._id}><span style={order.cancelled ? { textDecoration: "line-through", opacity: 0.65 } : undefined}>{order.lines.map((line) => line.product).join(", ")} · {formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</span>{order.cancelled ? <> · <strong>Đã hủy</strong>{order.cancelReason ? `: ${order.cancelReason}` : ""}</> : admin && <><button className="outline-button" type="button" onClick={() => void editLeadOrder(order)}>Sửa đơn</button> <button className="outline-button" type="button" onClick={() => void cancelLeadOrder(order)}>Hủy đơn</button></>}</p>)}
+            {orders.map((order) => <div className="history-row" key={order._id}><span style={order.cancelled ? { textDecoration: "line-through", opacity: 0.65 } : undefined}>{order.lines.map((line) => `${line.product} · ${line.quantity} ${line.unit ?? ""} × ${formatMoney(line.unitPrice, order.currency)} = ${formatMoney(line.lineTotal ?? line.quantity * line.unitPrice, order.currency)}`).join("; ")} · {order.discount ? `Giảm giá ${formatMoney(order.discount, order.currency)} · ` : ""}{formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</span>{order.cancelled ? <> · <strong>Đã hủy</strong>{order.cancelReason ? `: ${order.cancelReason}` : ""}</> : admin && <><button className="outline-button" type="button" onClick={() => void editLeadOrder(order)}>Sửa đơn</button> <button className="outline-button" type="button" onClick={() => void cancelLeadOrder(order)}>Hủy đơn</button></>}</div>)}
             {orders.length === 0 && <p className="subtle">Chưa ghi nhận đơn hàng.</p>}
             {canSell && <div className="reason-form">
               <input value={orderProduct} onChange={(event) => setOrderProduct(event.target.value)} placeholder="Sản phẩm / đơn hàng" aria-label="Sản phẩm trong đơn" />
@@ -2162,7 +2177,7 @@ export function SystemSettings() {
           <SettingEditor
             title="Giới hạn liên hệ lần đầu"
             settingKey="firstContactLimit"
-            value={settings.firstContactLimit || { value: 20 }}
+            value={settings.firstContactLimit || { value: 50 }}
             onSave={save}
             fields={["value"]}
           />

@@ -102,6 +102,8 @@ export class Quote {
   @Prop() leadId?: string;
   @Prop() orderId?: string;
   @Prop() orderState?: 'creating' | 'created';
+  @Prop() sentAt?: Date;
+  @Prop() sentBy?: string;
   @Prop({ required: true }) validUntil: Date;
   @Prop({ type: MongooseSchema.Types.Mixed, required: true }) snapshot: Record<
     string,

@@ -23,6 +23,7 @@ import { UpdateLeadNoteDto } from './dto/update-lead-note.dto';
 import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 import { hasUsableChannel } from './contact-presence';
 import { firstContactLimit, isFirstContactChannel } from './first-contact';
+import { normalizeCountry } from './country.util';
 import { normalizeLeadPage } from './lead-list-query';
 import { DEFAULT_DUPLICATE_RULES, DEFAULT_SCORE_WEIGHTS, isSuitableCustomerType, normalizeMatchName, scoreInputFromRecord, scoreLead, type ScoreInput } from '../system-record/rules';
 import { CommercialDocumentRecord } from './schemas/commercial.schema';
@@ -475,7 +476,8 @@ export class LeadsService implements OnModuleInit {
     }
     const result = await this.presentListWithDuplicates(leads, actor);
     const queueIds = new Set((await this.currentQueue(actor)).leads.map((lead) => String(lead._id)));
-    return result.map((lead) => { const row = lead as Record<string, unknown>; const eligibleAdmin = actor.role === 'admin' && row.status === 'new' && row.doNotContact !== true && !row.ownerId && !row.holdBy && row.hiddenAsDuplicate !== true; const inQueue = queueIds.has(String(row._id)); return { ...row, inQueue, canClaim: eligibleAdmin || inQueue }; });
+    const claimable = result.map((lead) => { const row = lead as Record<string, unknown>; const eligibleAdmin = actor.role === 'admin' && row.status === 'new' && row.doNotContact !== true && !row.ownerId && !row.holdBy && row.hiddenAsDuplicate !== true; const inQueue = queueIds.has(String(row._id)); return { ...row, inQueue, canClaim: eligibleAdmin || inQueue }; });
+    return this.decorateLeadRows(claimable as any[]);
   }
 
   async findMissingPage(actor: Actor, missing: string[], options: { page?: number; limit?: number; search?: string; status?: string } = {}) {
@@ -519,7 +521,7 @@ export class LeadsService implements OnModuleInit {
         { $or: [{ holdBy: { $exists: false } }, { holdBy: null }, { holdBy: '' }, { holdUntil: { $lte: now } }] },
       ],
     }, limit) : [];
-    const queueLeads = leads.map((lead) => ({ ...lead, rating: lead.rating ?? null, reviewsCount: lead.reviewsCount ?? lead.reviewCount ?? null }));
+    const queueLeads = await this.decorateLeadRows(leads.map((lead) => ({ ...lead, rating: lead.rating ?? null, reviewsCount: lead.reviewsCount ?? lead.reviewCount ?? null })));
     return { leads: queueLeads, quota: { remaining: admin ? null : usage.remaining, limit: admin ? null : usage.limit, used: admin ? null : usage.used }, remaining: admin ? null : usage.remaining, limit: admin ? null : usage.limit, used: admin ? null : usage.used };
   }
 
@@ -546,9 +548,10 @@ export class LeadsService implements OnModuleInit {
       const queue = await this.currentQueue(actor);
       visibility = { $or: [{ ownerId: { $in: ids } }, { holdBy: { $in: ids } }, { contacted_by: { $in: ids } }, { _id: { $in: queue.leads.map((lead) => lead._id) } }] };
     }
-    const heldFilter = actor?.role === 'sales_lead'
-      ? { $and: [visibility, { $or: [{ ownerId: { $in: await this.actorIdentityIds(actor) } }, { holdBy: { $in: await this.actorIdentityIds(actor) } }] }] }
-      : { $or: [{ ownerId: { $exists: true } }, { holdBy: { $exists: true } }] };
+    const heldFilter: Record<string, unknown> = { status: 'new', firstContactAt: { $exists: false }, holdBy: { $exists: true, $nin: [null, ''] }, holdUntil: { $gt: this.now() }, doNotContact: { $ne: true }, hiddenAsDuplicate: { $ne: true } };
+    if (actor?.role === 'sales_lead') {
+      heldFilter.holdBy = { $in: await this.actorIdentityIds(actor) };
+    }
     const [rows, total, held, replied] = await Promise.all([
       this.leadModel.aggregate([{ $match: visibility }, { $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
       this.leadModel.countDocuments(visibility).exec(),
@@ -614,6 +617,7 @@ export class LeadsService implements OnModuleInit {
     presented.canClaim = actor.role === 'admin'
       ? lead.status === 'new' && !lead.doNotContact && !lead.ownerId && !lead.holdBy && !lead.hiddenAsDuplicate
       : queueIds.has(id);
+    Object.assign(presented, (await this.decorateLeadRows([presented] as any[]))[0]);
     return presented;
   }
 
@@ -664,7 +668,8 @@ export class LeadsService implements OnModuleInit {
 
   async releaseLead(id: string, actor: Actor) {
     const lead = await this.findOne(id);
-    if (actor.role !== 'admin' && !(await this.actorIdentityIds(actor)).includes(lead.holdBy ?? '')) throw new ForbiddenException('Chỉ người đang giữ khách hoặc Admin được thả khách');
+    if (!lead.holdBy || lead.status !== 'new' || lead.ownerId || await this.messageModel.exists({ leadId: id, direction: { $in: ['sent', 'outbound'] } })) throw new ConflictException('Khách này không ở trạng thái đang giữ');
+    if (actor.role !== 'admin' && !(await this.actorIdentityIds(actor)).includes(lead.holdBy)) throw new ForbiddenException('Chỉ người đang giữ khách hoặc Admin được thả khách');
     lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined;
     this.markUpdated(lead, actor);
     await lead.save();
@@ -937,6 +942,8 @@ export class LeadsService implements OnModuleInit {
     }
     const direction = canonicalDirection(input.direction);
     if (!direction) throw new BadRequestException('Chiều tin nhắn không hợp lệ');
+    const templateId = input.templateId ?? input.template_id;
+    if (templateId && (!Types.ObjectId.isValid(templateId) || !(await this.templateModel.exists({ _id: templateId })))) throw new BadRequestException('Mẫu tin không tồn tại');
     if (lead.doNotContact) throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
     if (lead.status === 'lost' && direction === 'outbound') throw new ConflictException('Khách đã Không thành, chỉ Admin mở lại mới nhắn tiếp được');
     if (actor.role === 'sales_lead') await this.assertSalesReadAccess(lead, actor);
@@ -979,7 +986,7 @@ export class LeadsService implements OnModuleInit {
       await this.assets.assertCanSend(item.folder, item.filename, leadKey);
     }
     const messageText = text || undefined;
-    let replyTemplateId = input.templateId;
+    let replyTemplateId = templateId;
     if (direction === 'inbound' && !replyTemplateId) {
       const previousTemplateMessage = await this.messageModel.findOne({
         leadId: leadKey,
@@ -1041,7 +1048,7 @@ export class LeadsService implements OnModuleInit {
       lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined;
       if (replyTemplateId) await this.templateModel.updateOne({ _id: replyTemplateId }, { $inc: { replyCount: 1 } }).exec();
     }
-    if (direction === 'outbound' && input.templateId) await this.templateModel.updateOne({ _id: input.templateId }, { $inc: { usageCount: 1 } }).exec();
+    if (direction === 'outbound' && templateId) await this.templateModel.updateOne({ _id: templateId }, { $inc: { usageCount: 1 } }).exec();
     await lead.save();
     await this.rememberStatus(id, previous, lead.status, actor, { via: 'message', direction });
     if (firstContact && limit) limit = { ...limit, used: limit.used + 1, remaining: Math.max(limit.remaining - 1, 0) };
@@ -1056,9 +1063,10 @@ export class LeadsService implements OnModuleInit {
     if (input.doNotContact && !input.reason?.trim()) {
       throw new BadRequestException('Cần nhập lý do Không liên hệ');
     }
-    if (input.doNotContact && input.reason?.trim()) {
-      const reasons = await this.settingList('dncReasons', []);
-      if (reasons.length && !reasons.includes(input.reason.trim())) throw new BadRequestException('Lý do Không liên hệ không nằm trong danh mục Cài đặt');
+    if (input.doNotContact) {
+      const allowed = ['Khách yêu cầu không liên hệ', 'Thông tin không phù hợp', 'Khác'];
+      if (!input.reason?.trim() || !allowed.includes(input.reason.trim())) throw new BadRequestException('Lý do Không liên hệ không nằm trong danh mục');
+      if (input.reason.trim() === 'Khác' && !input.note?.trim()) throw new BadRequestException('Vui lòng ghi chú khi chọn lý do Khác');
     }
     const reason = input.reason?.trim();
     if (input.doNotContact) {
@@ -1068,8 +1076,8 @@ export class LeadsService implements OnModuleInit {
     await this.leadModel.updateOne(
       { _id: lead._id },
       input.doNotContact
-        ? { $set: { doNotContact: true, doNotContactReason: reason, doNotContactAt: new Date(), dncBy: actor.id, ...(lead.droppedBeforeMessage ? { droppedBeforeMessage: lead.droppedBeforeMessage } : {}) }, $unset: { holdBy: 1, holdByLabel: 1, holdUntil: 1, holdClaimedAt: 1 } }
-        : { $set: { doNotContact: false }, $unset: { doNotContactReason: 1, doNotContactAt: 1, dncBy: 1 } },
+        ? { $set: { doNotContact: true, doNotContactReason: reason, ...(reason === 'Khác' ? { doNotContactNote: input.note!.trim() } : {}), doNotContactAt: new Date(), dncBy: actor.id, ...(lead.droppedBeforeMessage ? { droppedBeforeMessage: lead.droppedBeforeMessage } : {}) }, $unset: { holdBy: 1, holdByLabel: 1, holdUntil: 1, holdClaimedAt: 1, ...(reason !== 'Khác' ? { doNotContactNote: 1 } : {}) } }
+        : { $set: { doNotContact: false }, $unset: { doNotContactReason: 1, doNotContactNote: 1, doNotContactAt: 1, dncBy: 1 } },
     ).exec();
     await this.audit.record({
       action: 'lead.do_not_contact',
@@ -1081,7 +1089,7 @@ export class LeadsService implements OnModuleInit {
     return this.view(id, actor);
   }
 
-  async addCommercial(id: string, kind: 'quote' | 'order', input: CreateCommercialDto, actor: Actor) {
+  async addCommercial(id: string, kind: 'quote' | 'order', input: CreateCommercialDto, actor: Actor, options?: { preserveQuoteLines?: boolean }) {
     const lead = await this.findOne(id);
     await this.assertOwner(lead, actor);
     if (kind === 'order' && input.lines.some((line) => Number(line.unitPrice) <= 0)) throw new BadRequestException('Đơn giá phải lớn hơn 0');
@@ -1089,6 +1097,8 @@ export class LeadsService implements OnModuleInit {
       product: line.product.trim(),
       quantity: line.quantity,
       unitPrice: line.unitPrice,
+      unit: line.unit,
+      lineTotal: options?.preserveQuoteLines ? line.lineTotal : undefined,
     }));
     if (lines.some((line) => !line.product)) throw new BadRequestException('Mỗi dòng đơn hàng cần có tên sản phẩm');
     const created = await this.commercialModel.create({
@@ -1096,7 +1106,8 @@ export class LeadsService implements OnModuleInit {
       kind,
       currency: input.currency.toUpperCase(),
       lines,
-      total: commercialTotal(lines),
+      total: Math.max(0, Math.round((commercialTotal(lines) - Number(input.discount ?? 0)) * 100) / 100),
+      discount: input.discount ?? 0,
       note: input.note?.trim() || undefined,
       shipping: input.shipping,
       actorType: actor.kind,
@@ -1111,11 +1122,11 @@ export class LeadsService implements OnModuleInit {
     if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được sửa đơn hàng');
     const lead = await this.findOne(leadId);
     if (input.lines.some((line) => Number(line.unitPrice) <= 0)) throw new BadRequestException('Đơn giá phải lớn hơn 0');
-    const lines = input.lines.map((line) => ({ product: line.product.trim(), quantity: line.quantity, unitPrice: line.unitPrice }));
+    const lines = input.lines.map((line) => ({ product: line.product.trim(), quantity: line.quantity, unitPrice: line.unitPrice, unit: line.unit }));
     if (lines.some((line) => !line.product)) throw new BadRequestException('Mỗi dòng đơn hàng cần có tên sản phẩm');
     const order = await this.commercialModel.findOneAndUpdate(
       { _id: orderId, leadId, kind: 'order', cancelled: { $ne: true } },
-      { $set: { lines, currency: input.currency.toUpperCase(), total: commercialTotal(lines), note: input.note?.trim() || undefined, shipping: input.shipping, updatedBy: actor.id } },
+      { $set: { lines, currency: input.currency.toUpperCase(), total: Math.max(0, Math.round((commercialTotal(lines) - Number(input.discount ?? 0)) * 100) / 100), discount: input.discount ?? 0, note: input.note?.trim() || undefined, shipping: input.shipping, updatedBy: actor.id } },
       { new: true },
     ).exec();
     if (!order) throw new NotFoundException('Không tìm thấy đơn hàng còn hiệu lực');
@@ -1151,14 +1162,50 @@ export class LeadsService implements OnModuleInit {
       const result: any = quote.snapshot?.result ?? {};
       const request: any = quote.snapshot?.request ?? {};
       const orderCreated = Boolean(quote.orderId || quote.orderState === 'created');
+      const customerText = [
+        'TL HAIR — ORDER QUOTATION',
+        `Quotation: ${quote.quoteNumber}`,
+        `Destination: ${result.country ?? request.country ?? ''}`,
+        '',
+        'ITEMS',
+        ...(Array.isArray(result.lines) ? result.lines.map((line: any, index: number) => `${index + 1}. ${line.productLabel ?? line.description ?? line.product ?? 'Product'} — $${Number(line.lineTotal ?? 0).toFixed(2)}`) : []),
+        '',
+        `Order value: $${Number(result.goodsAfterDiscount ?? result.goodsTotal ?? 0).toFixed(2)}`,
+      ].join('\n').replace(/price\s*group\s*[a-z]?/gi, '');
       return {
         _id: String(quote._id), kind: 'quote', quoteNumber: quote.quoteNumber,
         createdAt: quote.createdAt, validUntil: quote.validUntil, total: Number(result.goodsAfterDiscount ?? result.goodsTotal ?? 0),
-        currency: 'USD', lines: Array.isArray(request.items) ? request.items.map((item: any) => ({ product: item.productName ?? item.name ?? 'Sản phẩm', quantity: Number(item.quantity ?? item.qty ?? 1), unitPrice: Number(item.unitPrice ?? item.price ?? 0) })) : [],
-        orderCreated, orderId: quote.orderId ?? null,
+        currency: 'USD', lines: Array.isArray(request.items) ? request.items.map((item: any, index: number) => {
+          const resultLine = result.lines?.[index] ?? {};
+          const lengthInch = item.lengthInch ?? resultLine.lengthInch;
+          const grade = item.grade ?? resultLine.grade;
+          const product = [resultLine.productLabel ?? item.productName ?? item.name ?? item.product ?? 'Sản phẩm', lengthInch ? `${lengthInch}"` : undefined, grade === 'Double Drawn' ? 'DD' : grade].filter(Boolean).join(' ');
+          const quantity = Number(resultLine.quantity ?? item.quantity ?? item.qty ?? 1);
+          const unitPrice = Number(resultLine.unitPrice ?? item.unitPrice ?? item.price ?? 0);
+          const lineTotal = Number(resultLine.lineTotal ?? (unitPrice * quantity));
+          return { product, quantity, unitPrice, unit: resultLine.unit ?? item.unit, lineTotal };
+        }) : [],
+        orderCreated, orderId: quote.orderId ?? null, sentAt: quote.sentAt, sentBy: quote.sentBy,
+        customerText,
       };
     });
     return [...legacy, ...pricingQuotes].sort((a: any, b: any) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+  }
+
+  async markQuoteSent(leadId: string, quoteId: string, actor: Actor, channel?: string) {
+    if (!this.quoteModel || !Types.ObjectId.isValid(quoteId)) throw new BadRequestException('Báo giá không hợp lệ');
+    const quote: any = await this.quoteModel.findById(quoteId).lean().exec();
+    if (!quote || String(quote.leadId) !== leadId) throw new NotFoundException('Không tìm thấy báo giá');
+    if (actor.role !== 'admin' && !(await this.actorIdentityIds(actor)).includes(String(quote.createdBy))) throw new ForbiddenException('Bạn chỉ được đánh dấu báo giá của mình');
+    const lead = await this.findOne(leadId);
+    const recommendation = lead.instagramHandle || lead.instagramUrl ? 'instagram' : lead.whatsappE164 || lead.whatsapp ? 'whatsapp' : lead.email ? 'email' : 'other';
+    const selected = channel || recommendation;
+    const logChannel = ['instagram', 'whatsapp', 'email'].includes(selected) ? selected : 'other';
+    await this.logMessage(leadId, { direction: 'outbound', channel: logChannel as any, body: `Đã gửi báo giá ${quote.quoteNumber}` }, actor);
+    const sentAt = this.now();
+    const sentBy = this.ownerId(actor);
+    await this.quoteModel.updateOne({ _id: quote._id }, { $set: { sentAt, sentBy } }).exec();
+    return { quoteId, quoteNumber: quote.quoteNumber, sentAt, sentBy };
   }
 
   async statusHistory(id: string, actor?: Actor) {
@@ -1350,7 +1397,37 @@ export class LeadsService implements OnModuleInit {
     if (identityLabel && identityIds.includes(String(plain.ownerId ?? ''))) plain.ownerLabel = identityLabel;
     if (identityLabel && identityIds.includes(String(plain.holdBy ?? ''))) plain.holdByLabel = identityLabel;
     if (identityLabel && identityIds.includes(String(plain.contacted_by ?? ''))) plain.contacted_by_label = identityLabel;
+    plain.countryInfo = normalizeCountry(plain.countryCode, plain.country);
     return actor.role === 'viewer' ? maskLead(plain) : plain;
+  }
+
+  private async decorateLeadRows(rows: Array<Record<string, any>>): Promise<Array<Record<string, any>>> {
+    return Promise.all(rows.map(async (lead) => {
+      const id = String(lead._id);
+      const [messageCount, sentQuote, nonNewHistory] = await Promise.all([
+        this.messageModel?.countDocuments ? this.messageModel.countDocuments({ leadId: id }).exec() : 0,
+        this.quoteModel?.findOne ? this.quoteModel.findOne({ leadId: id, sentAt: { $exists: true } }).sort({ sentAt: -1 }).lean().exec() : null,
+        this.statusModel?.exists ? this.statusModel.exists({ leadId: id, to: { $ne: 'new' } }) : null,
+      ]);
+      const previouslyContacted = messageCount > 0 || Boolean(nonNewHistory) || Boolean(lead.contacted_at || lead.contactedAt || lead.firstContactAt || lead.lastContactedAt || (lead.status && lead.status !== 'new'));
+      let awaitingQuoteReply = false;
+      if (sentQuote?.sentAt) {
+        const sentAt = new Date(sentQuote.sentAt);
+        const [order, inbound] = await Promise.all([
+          this.commercialModel?.findOne ? this.commercialModel.findOne({ leadId: id, kind: 'order', cancelled: { $ne: true }, createdAt: { $gte: sentAt } }).select('_id').lean().exec() : null,
+          this.messageModel?.findOne ? this.messageModel.findOne({ leadId: id, direction: { $in: ['inbound', 'received', 'reply'] }, occurredAt: { $gt: sentAt } }).select('_id').lean().exec() : null,
+        ]);
+        awaitingQuoteReply = !order && !inbound;
+      }
+      return {
+        ...lead,
+        countryInfo: lead.countryInfo ?? normalizeCountry(lead.countryCode, lead.country),
+        recommendedChannel: lead.instagramHandle || lead.instagramUrl ? 'instagram' : lead.whatsappE164 || lead.whatsapp ? 'whatsapp' : lead.phoneE164 || lead.phone ? 'phone' : lead.email ? 'email' : lead.website ? 'website' : null,
+        previouslyContacted,
+        awaitingQuoteReply,
+        awaitingQuoteReplyLabel: awaitingQuoteReply ? 'Đã gửi báo giá, chờ khách' : null,
+      };
+    }));
   }
 
   private async presentWithDuplicates(lead: LeadDocument, actor: Actor) {

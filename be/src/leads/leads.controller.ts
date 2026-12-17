@@ -140,6 +140,13 @@ export class LeadsController {
     return this.leads.addCommercial(id, 'quote', body, actor);
   }
 
+  @Post(':id/quotes/:quoteId/mark-sent')
+  @Roles('admin', 'sales_lead')
+  @Scopes('messages:log', 'quotes:write')
+  markQuoteSent(@Param('id') id: string, @Param('quoteId') quoteId: string, @Body() body: { channel?: string }, @CurrentActor() actor: Actor) {
+    return this.leads.markQuoteSent(id, quoteId, actor, body?.channel);
+  }
+
   @Get(':id/orders')
   @Roles('admin', 'sales_lead', 'viewer')
   @Scopes('leads:read')
@@ -320,6 +327,11 @@ export class SalesApiController {
 
   @Post('leads/:id/orders')
   orders(@Param('id') id: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) { return this.leads.addCommercial(id, 'order', body, actor); }
+
+  @Post('leads/:id/quotes/:quoteId/mark-sent')
+  markQuoteSent(@Param('id') id: string, @Param('quoteId') quoteId: string, @Body() body: { channel?: string }, @CurrentActor() actor: Actor) {
+    return this.leads.markQuoteSent(id, quoteId, actor, body?.channel);
+  }
 
   @Patch('leads/:id/do-not-contact')
   doNotContact(@Param('id') id: string, @Body() body: DoNotContactDto, @CurrentActor() actor: Actor) { return this.leads.setDoNotContact(id, body, actor); }

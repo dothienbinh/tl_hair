@@ -230,4 +230,5 @@ test('copy text uses calculated server explanation and shipping selection', () =
   assert.match(copy, /Bulk Double Drawn 20 inch — \$578\.00 \+ \$130\.00 \(Wavy\)/);
   assert.match(copy, /Estimated total: \$888\.00/);
   assert.match(copy, /Estimated shipping \(UPS\)/);
+  assert.doesNotMatch(copy, /Price group/i);
 });

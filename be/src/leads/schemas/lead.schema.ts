@@ -129,6 +129,9 @@ export class Lead {
   doNotContactReason?: string;
 
   @Prop()
+  doNotContactNote?: string;
+
+  @Prop()
   doNotContactAt?: Date;
 
   @Prop()

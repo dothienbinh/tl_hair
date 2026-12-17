@@ -41,7 +41,7 @@ Các giá trị được lưu trong collection `settings` theo key/value. Mặc 
 
 | Key | Mặc định | Ý nghĩa |
 | --- | ---: | --- |
-| `firstContactLimit` | 20 | Số lead Mới được liên hệ lần đầu mỗi Sales mỗi ngày Việt Nam. |
+| `firstContactLimit` | 50 | Số lead Mới được liên hệ lần đầu mỗi Sales mỗi ngày Việt Nam. |
 | `holdHours` | 24 | Thời gian giữ khách trước khi tự nhả nếu chưa liên hệ. |
 | `duplicateRules` | name, phone, instagram, placeId, domain bật; tối thiểu 2 | Các tiêu chí và ngưỡng trùng. |
 | `scoreWeights` | phone/WhatsApp 30, IG 25, website 15, email 10, address 10, Facebook 5, loại khách phù hợp 5 | Trọng số Điểm tiềm năng. |
@@ -98,7 +98,15 @@ Decision: Admin claims are not quota- or queue-limited, but a lead held by anoth
 - Gỡ toàn bộ luồng follow-up khỏi nghiệp vụ: không đọc/ghi model hoặc collection FollowUp, không tự tạo reminder khi ghi tin gửi, không còn API đặt/hoàn tất/bỏ qua follow-up, và `GET /api/my-tasks` chỉ trả nhóm khách đã nhắn đến đang chờ trả lời. Schema FollowUp cũ được giữ lại nhưng không đăng ký trong module; collection và dữ liệu Mongo hiện có không bị đụng tới, không migration.
 - Không còn tự chuyển lead sang Không thành sau số lần nhắn. Trạng thái này chỉ do người dùng chuyển thủ công và vẫn bắt buộc lý do hợp lệ; DNC không hủy reminder vì không còn reminder để hủy và vẫn chặn mọi thao tác nhắn.
 - Gỡ bộ lọc/nhóm nhắc lại, trang nhắc lại, metric backlog báo cáo và các cài đặt số lần nhắc/khoảng cách nhắc. Giá trị setting cũ có thể còn trong Mongo nhưng ứng dụng bỏ qua.
-- Dashboard giữ tin cần trả lời, số khách đang giữ và KPI liên hệ lần đầu X/20.
+
+## P2 queue, quote and contact display rules
+
+- `countryInfo` is the normalized display value `{ code, name }`, derived from `countryCode` first and then `country`. The existing `country` string remains for compatibility. Country filters use the ISO-2 code when available and render the Vietnamese country name.
+- `recommendedChannel` prefers Instagram when an Instagram handle or URL exists, then WhatsApp, then phone, email and website; otherwise it is `null`. `previouslyContacted` is true when any message log exists, a contact timestamp exists, or the lead is no longer in status `new`.
+- The display label `Đã gửi báo giá, chờ khách` is derived from the latest quote with `sentAt`. It is shown only while there is no non-cancelled order created at or after that timestamp and no inbound/reply message logged after it. It is a display field, not a lead status or task group.
+- Marking a quote sent only writes quote metadata and an outbound message-log row; it never sends externally. An API caller may select a channel; otherwise it uses the recommended channel. The action passes through the normal outbound checks, including lost-lead blocking, current ownership, first-contact quota and DNC. The daily first-contact fallback is 50; existing stored settings are left intact.
+- Orders created from quotes keep the quote's item rows and quantity/unit prices. The voucher reduction is stored in the order's `discount` field, so the order total remains the post-voucher quote total.
+- Dashboard giữ tin cần trả lời, số khách đang giữ và KPI liên hệ lần đầu X/50.
 
 ## SE-fix-1 — UI audit fixes
 

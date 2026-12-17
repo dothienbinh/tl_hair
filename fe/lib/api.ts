@@ -16,6 +16,11 @@ export type Lead = {
   street?: string;
   callingCode?: string;
   countryCode?: string;
+  countryInfo?: { code: string; name: string } | null;
+  recommendedChannel?: "instagram" | "whatsapp" | "phone" | "email" | "website" | null;
+  previouslyContacted?: boolean;
+  awaitingQuoteReply?: boolean;
+  awaitingQuoteReplyLabel?: string | null;
   imageUrl?: string;
   googleMapsUrl?: string;
   website?: string;
@@ -134,6 +139,7 @@ export type StoredAsset = {
   size: number;
   folder: string;
   url: string;
+  publicUrl?: string;
   createdAt: string;
   extension: string;
   isUsed: boolean;
@@ -771,7 +777,7 @@ export type CommercialDoc = {
   kind: "quote" | "order";
   currency: string;
   total: number;
-  lines: { product: string; quantity: number; unitPrice: number }[];
+  lines: { product: string; quantity: number; unitPrice: number; unit?: string; lineTotal?: number }[];
   createdAt?: string;
   cancelled?: boolean;
   cancelledAt?: string;
@@ -780,6 +786,10 @@ export type CommercialDoc = {
   validUntil?: string;
   orderCreated?: boolean;
   orderId?: string | null;
+  sentAt?: string;
+  sentBy?: string;
+  discount?: number;
+  customerText?: string;
 };
 
 export type StatusEvent = {
@@ -828,6 +838,16 @@ export function getLeadQuotes(id: string) {
   return request<CommercialDoc[]>(`/leads/${encodeURIComponent(id)}/quotes`);
 }
 
+export function markQuoteSent(leadId: string, quoteId: string, channel?: string) {
+  return request<{ quoteId: string; quoteNumber: string; sentAt: string; sentBy: string }>(`/leads/${encodeURIComponent(leadId)}/quotes/${encodeURIComponent(quoteId)}/mark-sent`, {
+    method: "POST", body: JSON.stringify({ channel }),
+  });
+}
+
+export function createOrderFromQuote(quoteId: string) {
+  return request<CommercialDoc>(`/api/pricing/${encodeURIComponent(quoteId)}/order`, { method: "POST" });
+}
+
 export function addCommercial(
   id: string,
   kind: "quote" | "order",
@@ -864,10 +884,11 @@ export function setDoNotContact(
   id: string,
   doNotContact: boolean,
   reason?: string,
+  note?: string,
 ) {
   return request<Lead>(`/leads/${encodeURIComponent(id)}/do-not-contact`, {
     method: "PATCH",
-    body: JSON.stringify({ doNotContact, reason }),
+    body: JSON.stringify({ doNotContact, reason, note }),
   });
 }
 

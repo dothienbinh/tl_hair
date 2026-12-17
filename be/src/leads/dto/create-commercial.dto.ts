@@ -12,6 +12,15 @@ export class CommercialLineDto {
   @IsNumber({}, { message: 'Đơn giá phải là số' })
   @Min(0.000001, { message: 'Đơn giá phải lớn hơn 0' })
   unitPrice: number;
+
+  @IsOptional()
+  @IsString()
+  unit?: string;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'Thành tiền phải là số' })
+  @Min(0, { message: 'Thành tiền không được âm' })
+  lineTotal?: number;
 }
 
 export class CreateCommercialDto {
@@ -32,4 +41,9 @@ export class CreateCommercialDto {
   @IsOptional()
   @IsObject()
   shipping?: { carrier?: string; amountVnd?: number; amountUsd?: number };
+
+  @IsOptional()
+  @IsNumber({}, { message: 'Mức giảm giá phải là số' })
+  @Min(0, { message: 'Mức giảm giá không được âm' })
+  discount?: number;
 }

@@ -11,6 +11,12 @@ export class CommercialLine {
 
   @Prop({ required: true })
   unitPrice: number;
+
+  @Prop()
+  unit?: string;
+
+  @Prop({ min: 0 })
+  lineTotal?: number;
 }
 
 export const CommercialLineSchema = SchemaFactory.createForClass(CommercialLine);
@@ -33,6 +39,9 @@ export class CommercialDocumentRecord {
 
   @Prop({ required: true })
   total: number;
+
+  @Prop({ default: 0, min: 0 })
+  discount?: number;
 
   @Prop()
   note?: string;

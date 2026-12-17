@@ -90,10 +90,10 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Khi đã có tin gửi đi, lead thuộc sales đó (`owner_id`). Sales khác **không** được nhắn hay ghi nhật ký lead đó (nút bị khóa, API trả 403).
 
 ### 6.3 KPI liên hệ lần đầu (quy tắc bắt buộc)
-- Mỗi sales được **liên hệ lần đầu tối đa 20 khách Mới mỗi ngày** (mặc định 20, chỉnh trong Cài đặt). Ngày tính theo giờ Việt Nam (UTC+7), reset 00:00.
+- Mỗi sales được **liên hệ lần đầu tối đa 50 khách Mới mỗi ngày** (mặc định 50, chỉnh trong Cài đặt). Ngày tính theo giờ Việt Nam (UTC+7), reset 00:00.
 - Giới hạn chỉ áp cho vai trò Sales; **Admin không bị giới hạn** (anh Bính chốt 02/12/2026).
 - Chỉ đếm tin gửi đầu tiên tới lead Mới. Nhắn tiếp / trả lời khách cũ **không** tính.
-- Giới hạn tính theo từng API key sales (mỗi key tương đương một sales). Đạt giới hạn ⇒ API nhận khách / ghi tin gửi đầu tiên trả 403 "Đã đạt 20/20 hôm nay"; hàng đợi trả rỗng. Bộ đếm X/20 hiện ở Tổng quan.
+- Giới hạn tính theo từng API key sales (mỗi key tương đương một sales). Đạt giới hạn ⇒ API nhận khách / ghi tin gửi đầu tiên trả 403 "Đã đạt 50/50 hôm nay"; hàng đợi trả rỗng. Bộ đếm X/50 hiện ở Tổng quan.
 - **Khách tự nhắn đến trước**: bot sales ghi tin nhận qua API ⇒ lead thuộc sales đó, lên Đã phản hồi, **không tính KPI**.
 - Lead đang giữ nhưng chưa nhắn cũng tính vào giới hạn khi nhận (không cho nhận vượt số còn lại).
 - Lead đã nhận nhưng chuyển Không thành (hoặc bị gắn Không liên hệ) **khi chưa có tin gửi đi** ⇒ trả lại lượt cho hạn mức trong ngày, vì chưa liên hệ thật (chốt 06/12/2026). Để tránh nhận rồi bỏ: khi chưa có tin gửi đi chỉ được chọn lý do **"Sai đối tượng"** (hoặc "Khác" + ghi chú); "Không phản hồi" bị chặn. Không thành là trạng thái cuối, chỉ Admin mở lại. Báo cáo đếm số lead "bỏ trước khi nhắn" theo từng sales.
@@ -141,7 +141,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - (Bổ sung sau test 06/12) Import: `suspected` (Nghi trùng) là một phần của `added`; `addedClean` = dòng thêm mới không nghi trùng. `GET /leads/{id}` trả `secondaryContacts` (liên hệ phụ lưu khi enrich xung đột). Lead bị gắn Không liên hệ kiểm tra cờ trước mọi thao tác khác. Mục Báo cáo ẩn với vai trò không có quyền.
 
 ## 9. Tổng quan
-- Bỏ khối automation, thay bằng "Việc hôm nay" (tin chưa trả lời, KPI X/20).
+- Bỏ khối automation, thay bằng "Việc hôm nay" (tin chưa trả lời, KPI X/50).
 - Thẻ số liệu lấy số thật, không số giả.
 
 ## 10. Cài đặt
@@ -149,7 +149,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 2. API key cho từng bot: scope, lần dùng cuối, thu hồi, tạo lại (chỉ hiện key 1 lần lúc tạo; lưu hash).
 3. Quy tắc trùng: bật/tắt tiêu chí, ngưỡng.
 4. Trọng số điểm tiềm năng.
-5. Quy tắc tiếp cận: thời gian giữ khách (24h), **giới hạn liên hệ lần đầu/ngày (mặc định 20)**.
+5. Quy tắc tiếp cận: thời gian giữ khách (24h), **giới hạn liên hệ lần đầu/ngày (mặc định 50)**.
 6. Danh mục: mẫu tin, thị trường, nguồn, loại khách, lý do Không thành, lý do Không liên hệ.
 7. Ghi chú hệ thống (ghi chú dùng chung cho bot, bot đọc qua API).
 
