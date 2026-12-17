@@ -320,6 +320,11 @@ export class SalesApiController {
   @ScopesAny('outreach:write', 'leads:enrich')
   detail(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.salesView(id, actor); }
 
+  @Get('leads/:id/full')
+  @Roles('admin', 'sales_lead')
+  @Scopes('outreach:write', 'leads:read', 'quotes:read')
+  full(@Param('id') id: string, @CurrentActor() actor: Actor) { return this.leads.salesFullView(id, actor); }
+
   @Get('leads/:id/conversations')
   @Roles('admin', 'sales_lead')
   @Scopes('outreach:write')

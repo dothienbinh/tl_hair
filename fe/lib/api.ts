@@ -768,6 +768,9 @@ export type LeadMessage = {
   body?: string;
   summary?: string;
   occurredAt: string;
+  loggedAt?: string;
+  loggedBy?: string;
+  loggedByKeyId?: string;
   actorLabel?: string;
   actorType?: string;
 };
@@ -818,6 +821,7 @@ export function logLeadMessage(
     text?: string;
     summary?: string;
     templateId?: string;
+    occurredAt?: string;
   },
 ) {
   return request<{ lead: Lead; warning?: string }>(`/leads/${encodeURIComponent(id)}/messages`, {

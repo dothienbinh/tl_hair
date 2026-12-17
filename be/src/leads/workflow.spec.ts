@@ -70,6 +70,35 @@ describe('sales lead workflow', () => {
     expect(result.message.actorLabel).toBe('Sales A');
   });
 
+  it('stores backfilled occurrence time separately from server log time and key identity', async () => {
+    const now = new Date('2026-12-17T10:00:00.000Z');
+    jest.useFakeTimers().setSystemTime(now);
+    try {
+      const lead: any = { _id: { toString: () => 'lead-backfill' }, createdAt: new Date('2026-12-01T00:00:00Z'), status: 'new', ownerId: 'sales-a', save: jest.fn().mockResolvedValue(undefined) };
+      const service = createService(lead);
+      const keyActor = { kind: 'bot', id: 'key-1', keyId: 'key-1', linkedUserId: 'sales-a', linkedUserLabel: 'Sales A', role: 'sales_lead', scopes: ['outreach:write'], label: 'Bot sales' } as any;
+      const result = await service.logMessage('lead-backfill', { direction: 'outbound', channel: 'instagram', text: 'Đã nhắn', occurredAt: '2026-12-16T09:00:00.000Z' }, keyActor);
+      expect(result.message).toMatchObject({ occurredAt: new Date('2026-12-16T09:00:00.000Z'), loggedAt: now, loggedBy: 'sales-a', loggedByKeyId: 'key-1' });
+      expect(lead.contacted_at).toEqual(new Date('2026-12-16T09:00:00.000Z'));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('rejects future and too-old occurrence times with Vietnamese 400 errors', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-17T10:00:00.000Z'));
+    try {
+      const lead = { _id: { toString: () => 'lead-bad-time' }, createdAt: new Date('2026-01-01T00:00:00Z'), status: 'contacted', ownerId: actor.id };
+      const service = createService(lead);
+      await expect(service.logMessage('lead-bad-time', { direction: 'outbound', channel: 'instagram', text: 'x', occurredAt: '2026-12-17T10:03:00.000Z' }, actor))
+        .rejects.toMatchObject({ status: 400, response: { message: 'Thời điểm tin nhắn không được ở tương lai' } });
+      await expect(service.logMessage('lead-bad-time', { direction: 'outbound', channel: 'instagram', text: 'x', occurredAt: '2025-12-31T23:59:59.000Z' }, actor))
+        .rejects.toMatchObject({ status: 400 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('rejects zero or negative order unit prices with the accepted Vietnamese message', async () => {
     const lead = { _id: { toString: () => 'lead-order-price' }, status: 'contacted', ownerId: admin.id };
     const service = createService(lead);
@@ -575,10 +604,11 @@ describe('sales lead workflow', () => {
   it('routes the web and sales API mark-DM actions through the same message service rules', async () => {
     const service = createService({});
     service.logMessage = jest.fn().mockResolvedValue({ firstContact: true, message: { direction: 'outbound' } });
-    const web = await LeadsController.prototype.logMessage.call({ leads: service } as any, 'lead-1', { direction: 'outbound', channel: 'instagram' } as any, actor as any);
-    const api = await SalesApiController.prototype.conversations.call({ leads: service } as any, 'lead-1', { direction: 'sent', channel: 'instagram' } as any, actor as any);
-    expect(service.logMessage).toHaveBeenNthCalledWith(1, 'lead-1', expect.objectContaining({ direction: 'outbound' }), actor);
-    expect(service.logMessage).toHaveBeenNthCalledWith(2, 'lead-1', expect.objectContaining({ direction: 'outbound' }), actor);
+    const occurredAt = '2026-12-16T09:00:00.000Z';
+    const web = await LeadsController.prototype.logMessage.call({ leads: service } as any, 'lead-1', { direction: 'outbound', channel: 'instagram', occurredAt } as any, actor as any);
+    const api = await SalesApiController.prototype.conversations.call({ leads: service } as any, 'lead-1', { direction: 'sent', channel: 'instagram', occurredAt } as any, actor as any);
+    expect(service.logMessage).toHaveBeenNthCalledWith(1, 'lead-1', expect.objectContaining({ direction: 'outbound', occurredAt }), actor);
+    expect(service.logMessage).toHaveBeenNthCalledWith(2, 'lead-1', expect.objectContaining({ direction: 'outbound', occurredAt }), actor);
     expect(api).toEqual(web);
   });
 
@@ -651,6 +681,21 @@ describe('sales lead workflow', () => {
     await expect(service.salesView(lead._id.toString(), searchBot)).resolves.toEqual({ id: 'lead' });
     await expect(service.salesView(lead._id.toString(), actor)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.salesConversations(lead._id.toString(), actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('returns all full-view sections to the owner and blocks another sales user', async () => {
+    const lead = { _id: { toString: () => 'lead-full' }, status: 'contacted', ownerId: actor.id };
+    const service = createService(lead);
+    service.view = jest.fn().mockResolvedValue({ _id: 'lead-full', country: { code: 'US', name: 'Hoa Kỳ' } });
+    service.listMessages = jest.fn().mockResolvedValue([{ body: 'Xin chào' }]);
+    service.listCommercial = jest.fn(async (_id, kind) => kind === 'order' ? [{ total: 20, cancelled: true }] : [{ quoteNumber: 'BG-1' }]);
+    service.statusHistory = jest.fn().mockResolvedValue([{ to: 'contacted' }]);
+    await expect(service.salesFullView('lead-full', actor)).resolves.toEqual({
+      lead: { _id: 'lead-full', country: { code: 'US', name: 'Hoa Kỳ' } }, messages: [{ body: 'Xin chào' }],
+      orders: [{ total: 20, cancelled: true }], quotes: [{ quoteNumber: 'BG-1' }], statusHistory: [{ to: 'contacted' }],
+    });
+    service.currentQueue.mockResolvedValue({ leads: [] });
+    await expect(service.salesFullView('lead-full', { ...actor, id: 'sales-b' })).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('limits lost reasons before outbound, records the dropped reservation, and keeps lost status', async () => {

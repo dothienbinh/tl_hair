@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 
 export class MessageMediaDto {
   @IsString({ message: 'Thư mục media không hợp lệ' })
@@ -51,4 +51,8 @@ export class LogMessageDto {
   @ValidateNested({ each: true })
   @Type(() => MessageMediaDto)
   media?: MessageMediaDto[];
+
+  @IsOptional()
+  @IsDateString({}, { message: 'Thời điểm tin nhắn không hợp lệ' })
+  occurredAt?: string;
 }

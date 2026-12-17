@@ -8,6 +8,19 @@
 
 ## Backend
 
+### Task C — giờ tin nhắn và API hồ sơ đầy đủ
+
+- Hai đường ghi nhật ký (`POST /leads/:id/messages` cho web và `POST /api/leads/:id/conversations` cho bot) nhận `occurredAt` ISO tùy chọn. Thiếu trường này thì dùng giờ hiện tại. Từ chối giờ quá 2 phút trong tương lai (`400`, `Thời điểm tin nhắn không được ở tương lai`) và giờ trước ngày tạo lead hoặc quá một năm (`400`). Mỗi dòng lưu `occurredAt`, `loggedAt` (giờ máy chủ), `loggedBy` (user đã liên kết nếu dùng key), `loggedByKeyId` (nếu ghi qua key) cùng actor hiện hữu. Danh sách sắp theo `occurredAt`; giao diện hiện “ghi lúc …” khi chênh trên một phút.
+- Ngày liên hệ, `contacted_at` và thống kê/sales-tracking theo ngày dùng `occurredAt`. Hạn mức liên hệ lần đầu theo ngày Việt Nam dùng `loggedAt` để không thể đổi ngày quota bằng cách ghi bù; bản ghi cũ thiếu `loggedAt` dùng `occurredAt` làm tương thích. Giữ lượt đang nhận khách vẫn tính theo `holdClaimedAt`.
+- `GET /api/leads/:id/full` trả `{ lead, messages, orders, quotes, statusHistory }`. Quyền xem lead giống `GET /api/leads/:id`; Sales chỉ xem lead của mình/đang giữ/đã liên hệ hoặc trong hàng đợi cá nhân; quote lọc theo chủ sở hữu. Bot cần đồng thời `outreach:write`, `leads:read`, `quotes:read`; phiên người dùng cần vai trò Admin hoặc Sales. Không thêm quyền sửa dữ liệu.
+
+### Bot Sales — thay đổi Tasks A–C
+
+- `GET /api/queue` trả hàng đợi, quota, `recommendedChannel` và `previouslyContacted`; `POST /api/leads/:id/claim` nhận lead trong hàng đợi; `POST /api/leads/:id/release` thả lead đang giữ. Key cần `outreach:write`.
+- `GET /api/leads/:id` đọc hồ sơ; `GET /api/leads/:id/conversations` đọc nhật ký; `GET /api/leads/:id/full` trả hồ sơ, nhật ký, đơn (có cờ `cancelled`), báo giá được phép xem và lịch sử trạng thái. Full cần `outreach:write`, `leads:read`, `quotes:read` cùng vai trò Sales/Admin. Lead ngoài phạm vi trả `403` (lead không tồn tại trả `404`); thiếu xác thực trả `401`.
+- `POST /api/leads/:id/conversations` nhận `direction`, `channel`, nội dung qua `content`/`body`/`text`, `template_id`/`templateId`, và `occurredAt` ISO tùy chọn. Đây chỉ là ghi DB, không gửi DM hay gọi tích hợp ngoài. `400` cho thời gian sai/quá cũ, `400` cho nội dung trống, `403` nếu không có quyền/lead bị Không liên hệ, `409` nếu gửi trên lead Không thành hoặc vượt quy tắc trạng thái. Thời gian tương lai quá 2 phút trả `400` với thông báo nêu trên.
+- Các thay đổi Task A/B giữ nguyên các luồng bot liên quan: quote chỉ tạo một đơn (`409` nếu đã tạo), đơn yêu cầu đơn giá dương và hủy đơn chỉ Admin; báo giá lọc theo danh tính Sales đã liên kết; Sales khác không đọc được lead. Các lỗi xác thực DTO là `400`, thiếu/không đủ scope là `401`/`403`.
+
 ### API hiện có cho hệ thống và bot
 
 Các endpoint bot dùng tiền tố `/api`. Bot gửi `Authorization: Bearer <key>`; key chỉ lưu dạng hash, chỉ trả chuỗi bí mật khi tạo. Mỗi lần xác thực key cập nhật `lastUsedAt` và ghi `api_key.use` vào AuditLog.

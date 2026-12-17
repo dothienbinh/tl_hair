@@ -633,6 +633,16 @@ export class LeadsService implements OnModuleInit {
     return this.listMessages(id);
   }
 
+  async salesFullView(id: string, actor: Actor) {
+    const lead = await this.findOne(id);
+    await this.assertSalesReadAccess(lead, actor);
+    const [profile, messages, orders, quotes, statusHistory] = await Promise.all([
+      this.view(id, actor), this.listMessages(id), this.listCommercial(id, 'order', actor),
+      this.listCommercial(id, 'quote', actor), this.statusHistory(id, actor),
+    ]);
+    return { lead: profile, messages, orders, quotes, statusHistory };
+  }
+
   private async assertSalesReadAccess(lead: LeadDocument, actor: Actor) {
     const ids = await this.actorIdentityIds(actor);
     if (actor.role === 'admin' || (actor.kind === 'bot' && actor.role === 'lead_finder' && actor.scopes.includes('leads:enrich')) || ids.includes(lead.ownerId ?? '') || ids.includes(lead.holdBy ?? '') || ids.includes((lead as any).contacted_by ?? '')) return;
@@ -921,7 +931,16 @@ export class LeadsService implements OnModuleInit {
   async logMessage(id: string, input: LogMessageDto, actor: Actor) {
     await this.expireHolds();
     const lead = await this.findOne(id);
-    const occurredAt = this.now();
+    const loggedAt = this.now();
+    const occurredAt = input.occurredAt ? new Date(input.occurredAt) : loggedAt;
+    if (occurredAt.getTime() > loggedAt.getTime() + 2 * 60 * 1000) {
+      throw new BadRequestException('Thời điểm tin nhắn không được ở tương lai');
+    }
+    const leadCreatedAt = (lead as LeadDocument & { createdAt?: Date }).createdAt;
+    const earliestAllowed = Math.max(new Date(loggedAt.getTime() - 365 * 24 * 60 * 60 * 1000).getTime(), leadCreatedAt ? new Date(leadCreatedAt).getTime() : Number.NEGATIVE_INFINITY);
+    if (occurredAt.getTime() < earliestAllowed) {
+      throw new BadRequestException('Thời điểm tin nhắn không được trước ngày tạo khách hoặc quá một năm');
+    }
     const actorLabel = await this.displayActorLabel(actor);
     if (input.direction === 'note') {
       const text = input.body?.trim() || input.text?.trim() || input.summary?.trim();
@@ -932,6 +951,9 @@ export class LeadsService implements OnModuleInit {
         channel: 'other',
         body: text,
         occurredAt,
+        loggedAt,
+        loggedBy: actor.linkedUserId ?? actor.id,
+        ...(actor.keyId ? { loggedByKeyId: actor.keyId } : {}),
         actorType: actor.kind,
         actorId: actor.id,
         actorLabel,
@@ -1003,6 +1025,9 @@ export class LeadsService implements OnModuleInit {
       summary: input.summary?.trim() || undefined,
       templateId: replyTemplateId,
       occurredAt,
+      loggedAt,
+      loggedBy: actor.linkedUserId ?? actor.id,
+      ...(actor.keyId ? { loggedByKeyId: actor.keyId } : {}),
       firstContact,
       media: input.media,
       actorType: actor.kind,
@@ -1768,7 +1793,10 @@ export class LeadsService implements OnModuleInit {
     const sent = await this.messageModel.countDocuments({
       firstContact: true,
       ...(userIds ? { actorId: { $in: userIds } } : {}),
-      occurredAt: { $gte: start, $lt: end },
+      $or: [
+        { loggedAt: { $gte: start, $lt: end } },
+        { loggedAt: { $exists: false }, occurredAt: { $gte: start, $lt: end } },
+      ],
     }).exec();
     const reserved = await this.leadModel.countDocuments({
       holdBy: userIds ? { $in: userIds } : userId,

@@ -760,6 +760,7 @@ export function SystemLeadDetail() {
     "instagram" | "whatsapp" | "other"
   >("instagram");
   const [entryText, setEntryText] = useState("");
+  const [entryOccurredAt, setEntryOccurredAt] = useState("");
   const [limits, setLimits] = useState<{ used: number; limit: number }>();
   const [contactEditorOpen, setContactEditorOpen] = useState(false);
   const [contactSaving, setContactSaving] = useState(false);
@@ -883,10 +884,12 @@ export function SystemLeadDetail() {
         direction: entryDirection,
         channel: entryChannel,
         text: entryText.trim(),
+        ...(entryOccurredAt ? { occurredAt: new Date(entryOccurredAt).toISOString() } : {}),
       });
       notifyToast(result.warning ?? "Đã ghi nhận trao đổi.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setEntryText("");
+      setEntryOccurredAt("");
       setError("");
       await load();
     } catch (cause) {
@@ -1133,6 +1136,7 @@ export function SystemLeadDetail() {
                   <p>{m.body || m.summary || "—"}</p>
                   <small>
                     {dateText(m.occurredAt)} · {conversationActorLabel(m.actorType, m.actorLabel)}
+                    {m.loggedAt && Math.abs(new Date(m.loggedAt).getTime() - new Date(m.occurredAt).getTime()) > 60_000 && <> · ghi lúc {dateText(m.loggedAt)}</>}
                   </small>
                 </div>
               </div>
@@ -1173,6 +1177,14 @@ export function SystemLeadDetail() {
                 disabled={!canLog}
                 onChange={(e) => setEntryText(e.target.value)}
                 placeholder="Ghi nội dung trao đổi đã diễn ra"
+              />
+              <label className="field-label" htmlFor="message-occurred-at">Thời điểm thực tế</label>
+              <input
+                id="message-occurred-at"
+                type="datetime-local"
+                value={entryOccurredAt}
+                disabled={!canLog}
+                onChange={(e) => setEntryOccurredAt(e.target.value)}
               />
               <button
                 className="outline-button"

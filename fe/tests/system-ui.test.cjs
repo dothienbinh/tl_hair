@@ -29,6 +29,14 @@ test("renders customer notes after all detail sections", () => {
   assert.ok(source.lastIndexOf("<h2>Khách trùng</h2>") < note);
 });
 
+test("lead conversation UI accepts actual occurrence time and labels later logging time", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  assert.match(source, /Thời điểm thực tế/);
+  assert.match(source, /type="datetime-local"/);
+  assert.match(source, /occurredAt: new Date\(entryOccurredAt\)\.toISOString\(\)/);
+  assert.match(source, /ghi lúc \{dateText\(m\.loggedAt\)\}/);
+});
+
 test("maps duplicate modes from legacy and canonical URL params", () => {
   const source = fs.readFileSync(path.join(__dirname, "../lib/duplicate-mode.ts"), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;

@@ -7,7 +7,7 @@ function resolvedQuery<T>(value: T) {
 describe('daily first-contact capacity', () => {
   it('reserves claims made during the Vietnam calendar day', async () => {
     const service = Object.create(LeadsService.prototype) as LeadsService;
-    const messages = { countDocuments: jest.fn(() => resolvedQuery(19)) };
+    const messages = { countDocuments: jest.fn((_filter: Record<string, unknown>) => resolvedQuery(19)) };
     const leads = { countDocuments: jest.fn((_query: Record<string, unknown>) => resolvedQuery(1)) };
     const settings = { findOne: jest.fn(() => resolvedQuery({ value: { value: 20 } })) };
     Object.assign(service, { messageModel: messages, leadModel: leads, settingsModel: settings });
@@ -19,6 +19,9 @@ describe('daily first-contact capacity', () => {
     const reservationQuery = leads.countDocuments.mock.calls[0][0] as any;
     expect(reservationQuery.holdClaimedAt.$gte.toISOString()).toBe('2026-12-01T17:00:00.000Z');
     expect(reservationQuery.holdClaimedAt.$lt.toISOString()).toBe('2026-12-02T17:00:00.000Z');
+    const quotaQuery = messages.countDocuments.mock.calls[0][0] as any;
+    expect(quotaQuery.$or[0].loggedAt.$gte.toISOString()).toBe('2026-12-01T17:00:00.000Z');
+    expect(quotaQuery.$or[1]).toEqual({ loggedAt: { $exists: false }, occurredAt: { $gte: expect.any(Date), $lt: expect.any(Date) } });
   });
 
   it('does not count the current lead reservation again when recording its first message', async () => {
