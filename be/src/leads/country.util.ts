@@ -1,3 +1,5 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
+
 const regions = new Intl.DisplayNames(['vi'], { type: 'region' });
 const englishRegions = new Intl.DisplayNames(['en'], { type: 'region' });
 const countryCodesByName = new Map<string, string>();
@@ -17,7 +19,7 @@ Object.entries({
 
 export type NormalizedCountry = { code: string; name: string };
 
-export function normalizeCountry(countryCode?: unknown, country?: unknown): NormalizedCountry | null {
+export function normalizeCountry(countryCode?: unknown, country?: unknown, phone?: unknown, callingCode?: unknown): NormalizedCountry | null {
   const codeValue = typeof countryCode === 'string' ? countryCode.trim().toUpperCase() : '';
   const countryValue = typeof country === 'string' ? country.trim() : '';
   let code = /^[A-Z]{2}$/.test(codeValue) && codeValue !== 'ZZ' ? codeValue : '';
@@ -33,6 +35,18 @@ export function normalizeCountry(countryCode?: unknown, country?: unknown): Norm
     let name = code;
     try { name = code === 'US' ? 'Mỹ' : regions.of(code) || code; } catch { /* Keep ISO code. */ }
     return { code, name };
+  }
+  const phoneValue = typeof phone === 'string' ? phone.trim() : '';
+  if (phoneValue) {
+    try {
+      const rawCallingCode = typeof callingCode === 'string' || typeof callingCode === 'number' ? String(callingCode).replace(/\D/g, '') : '';
+      const internationalPhone = /^\+|^00/.test(phoneValue) || !rawCallingCode
+        ? phoneValue
+        : `+${rawCallingCode}${phoneValue.replace(/\D/g, '')}`;
+      const parsed = parsePhoneNumberFromString(internationalPhone);
+      const phoneCode = parsed?.country;
+      if (phoneCode) return { code: phoneCode, name: phoneCode === 'US' ? 'Mỹ' : regions.of(phoneCode) || phoneCode };
+    } catch { /* Ignore malformed phone values. */ }
   }
   return null;
 }

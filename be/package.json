@@ -18,6 +18,7 @@
     "backfill-contacted-by": "node dist/scripts/backfill-contacted-by.js",
     "backfill-linked-sales-identity": "node dist/scripts/backfill-linked-sales-identity.js",
     "backfill-quote-order-links": "node dist/scripts/backfill-quote-order-links.js",
+    "backfill-countries": "node dist/scripts/backfill-countries.js",
     "migrate-system-record": "node dist/scripts/migrate-system-record.js",
     "hide-duplicate-leads": "node dist/scripts/hide-duplicate-leads.js",
     "rescore-leads": "node dist/scripts/rescore-leads.js"

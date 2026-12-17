@@ -70,6 +70,21 @@ describe('sales lead workflow', () => {
     expect(result.message.actorLabel).toBe('Sales A');
   });
 
+  it('lets an admin log inbound on an owned lead and never copies a prior template id', async () => {
+    const lead: any = { _id: { toString: () => 'lead-owned' }, status: 'contacted', ownerId: 'sales-b', save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    const result = await service.logMessage('lead-owned', { direction: 'inbound', channel: 'whatsapp', text: 'Khách phản hồi' }, admin);
+    expect(result.message).not.toHaveProperty('templateId');
+    expect(service.messageModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('allows owned-lead notes while keeping notes blocked for another sales owner', async () => {
+    const owned = createService({ _id: { toString: () => 'lead-note-owned' }, status: 'lost', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) });
+    await expect(owned.logMessage('lead-note-owned', { direction: 'note', channel: 'other', text: 'Ghi chú nội bộ' }, actor)).resolves.toMatchObject({ message: { direction: 'note', body: 'Ghi chú nội bộ' } });
+    const other = createService({ _id: { toString: () => 'lead-note-other' }, status: 'contacted', ownerId: 'sales-b' });
+    await expect(other.logMessage('lead-note-other', { direction: 'note', channel: 'other', text: 'Không được ghi' }, actor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('stores backfilled occurrence time separately from server log time and key identity', async () => {
     const now = new Date('2026-12-17T10:00:00.000Z');
     jest.useFakeTimers().setSystemTime(now);
@@ -626,6 +641,20 @@ describe('sales lead workflow', () => {
 
     expect(lead.status).toBe('replied');
     expect(lead.save).toHaveBeenCalled();
+  });
+
+  it('uses the actual message time for first-contact dates and logged time for quota dates', async () => {
+    const now = new Date('2026-12-17T10:00:00.000Z');
+    jest.useFakeTimers().setSystemTime(now);
+    try {
+      const lead: any = { _id: { toString: () => 'lead-backfilled-quota' }, createdAt: new Date('2026-12-01T00:00:00Z'), status: 'new', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+      const service = createService(lead);
+      const occurredAt = '2026-12-16T09:00:00.000Z';
+      await service.logMessage('lead-backfilled-quota', { direction: 'outbound', channel: 'instagram', text: 'Xin chào', occurredAt }, actor);
+      expect(service.firstContactUsage).toHaveBeenCalledWith('instagram', now, actor.id, 'lead-backfilled-quota');
+      expect(lead.contacted_at).toEqual(new Date(occurredAt));
+      expect(lead.firstContactAt).toEqual(new Date(occurredAt));
+    } finally { jest.useRealTimers(); }
   });
 
   it('blocks web mark-DM on an unclaimed lead with 403', async () => {

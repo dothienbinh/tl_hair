@@ -494,15 +494,13 @@ export function SystemLeads() {
     restore();
     return () => cancelAnimationFrame(frame);
   }, [filterUrl, loaded, leads.length]);
-  const countries = [
-    ...new Set(leads.map((lead) => lead.country).filter(Boolean)),
-  ] as string[];
+  const countries = [...new Set(leads.map((lead) => lead.countryInfo?.code).filter(Boolean))] as string[];
   const markets = [...new Set(leads.map((lead) => lead.market).filter(Boolean))] as string[];
   const filtered = leads
     .filter(
       (lead) =>
         (status === "all" || lead.status === status) &&
-        (country === "all" || lead.country === country) &&
+        (country === "all" || lead.countryInfo?.code === country) &&
         (market === "all" || lead.market === market) &&
         (!phoneReview || lead.phoneNeedsReview) &&
         (duplicates !== "only" || lead.hiddenAsDuplicate || lead.suspectedDuplicate) &&
@@ -595,7 +593,7 @@ export function SystemLeads() {
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
           </div>
         <div className="quick-filter-chips" role="group" aria-label="Lọc nhanh">
-          {([["new", "Lead mới"], ["mine", "Của tôi"], ["reply", "Cần trả lời"]] as const).map(([value, label]) => <button key={value} className={`filter-chip ${quickFilter === value ? "is-active" : ""}`} type="button" aria-pressed={quickFilter === value} onClick={() => { const next = quickFilter === value ? "all" : value; setQuickFilter(next); updateFilterParam("quick", next === "all" ? "" : next); }}>{label}</button>)}
+          {([["new", "Khách mới"], ["mine", "Của tôi"], ["reply", "Cần trả lời"]] as const).map(([value, label]) => <button key={value} className={`filter-chip ${quickFilter === value ? "is-active" : ""}`} type="button" aria-pressed={quickFilter === value} onClick={() => { const next = quickFilter === value ? "all" : value; setQuickFilter(next); updateFilterParam("quick", next === "all" ? "" : next); }}>{label}</button>)}
           <button className={`filter-chip ${notMessaged ? "is-active" : ""}`} type="button" aria-pressed={notMessaged} onClick={() => {
             if (!notMessaged) {
               previousSortRef.current = sort;
@@ -655,8 +653,8 @@ export function SystemLeads() {
                     </div>
                     {lead.hiddenAsDuplicate && lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Khách chính</Link>}
                   </td>
-                  <td title={[lead.city, countryName(lead.country)].filter(Boolean).join(", ") || "—"}>
-                    {[lead.city, countryName(lead.country)].filter(Boolean).join(", ") || "—"}
+                  <td title={[lead.city, lead.countryInfo?.name || countryName(lead.countryCode || lead.country)].filter(Boolean).join(", ") || "—"}>
+                    {[lead.city, lead.countryInfo?.name || countryName(lead.countryCode || lead.country)].filter(Boolean).join(", ") || "—"}
                   </td>
                   <td>
                     <LeadListScore lead={lead} />
@@ -676,6 +674,7 @@ export function SystemLeads() {
                   </td>
                   <td>
                     <StatusBadge lead={lead} />
+                    {lead.awaitingQuoteReply && <span className="status-pill status-quoted">Đã gửi báo giá, chờ khách</span>}
                     {session?.role === 'admin' && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}
                     {lead.hiddenAsDuplicate && <span className="badge badge--muted">Bản trùng</span>}
                     {lead.doNotContact && (
@@ -745,6 +744,7 @@ export function SystemLeadDetail() {
   >(() => detailCache?.history ?? []);
   const [orders, setOrders] = useState<CommercialDoc[]>(detailCache?.orders ?? []);
   const [quotes, setQuotes] = useState<CommercialDoc[]>(detailCache?.quotes ?? []);
+  const [quoteMessageBody, setQuoteMessageBody] = useState("");
   const [orderProduct, setOrderProduct] = useState("");
   const [orderTotal, setOrderTotal] = useState("");
   const [orderCurrency, setOrderCurrency] = useState("USD");
@@ -786,7 +786,7 @@ export function SystemLeadDetail() {
         if (first) setLimits({ used: first.used, limit: first.limit });
       },
     })
-      .catch(() => setError("Không tải được hồ sơ khách hàng."));
+      .catch((cause) => setError(cause instanceof ApiError && cause.status === 403 ? "Bạn không có quyền xem khách này." : "Không tải được hồ sơ khách hàng."));
   useEffect(() => {
     void load();
   }, [id]);
@@ -960,13 +960,17 @@ export function SystemLeadDetail() {
   const currentHolder = lead.ownerId ?? lead.holdBy;
   const heldByOther = Boolean(currentHolder && currentHolder !== session?.id);
   const readonly = !canSell;
-  const inboundAvailable = !lead.doNotContact && !lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id) && !readonly;
+  const ownsLead = Boolean(lead.ownerId && lead.ownerId === session?.id);
+  const inboundAvailable = !lead.doNotContact && !readonly && (admin || ownsLead || (!lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id)));
   const outboundDisabledReason = disabledContactReason({ doNotContact: lead.doNotContact, canSell: !readonly, heldByOther, holderLabel: lead.ownerLabel || lead.holdByLabel });
-  const canSendOutbound = !lead.doNotContact && (admin || (canSell && !heldByOther && currentHolder === session?.id));
+  const canSendOutbound = !lead.doNotContact && lead.status !== "lost" && (admin || (canSell && !heldByOther && currentHolder === session?.id));
   const firstContactLocked = Boolean(!admin && lead.status === "new" && entryDirection === "outbound" && limits && limits.used >= limits.limit);
-  const hasRecordPermission = !lead.doNotContact && (entryDirection === "inbound"
-    ? inboundAvailable
-    : canSendOutbound);
+  const hasRecordPermission = entryDirection === "inbound" ? inboundAvailable : canSendOutbound;
+  const anyDirectionAllowed = inboundAvailable || canSendOutbound;
+  useEffect(() => {
+    if (entryDirection === "inbound" && !inboundAvailable && canSendOutbound) setEntryDirection("outbound");
+    else if (entryDirection === "outbound" && !canSendOutbound && inboundAvailable) setEntryDirection("inbound");
+  }, [entryDirection, inboundAvailable, canSendOutbound]);
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
     <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
@@ -1012,7 +1016,7 @@ export function SystemLeadDetail() {
           <div className="action-row lead-message-actions">
             <select aria-label="Chọn mẫu tin" value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
               <option value="">Chọn mẫu tin</option>
-              {templates.map((template) => <option key={template._id} value={template._id}>{template.name} · {template.channel}</option>)}
+              {templates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}
             </select>
             <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId} title={!canSendOutbound ? outboundDisabledReason : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void copyTemplate()}>Sao chép mẫu tin</button>
             <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId || firstContactLocked} title={!canSendOutbound ? outboundDisabledReason : firstContactLocked ? kpiCounterText(limits?.used ?? 0, limits?.limit ?? 20) : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void markDirectMessage()}>Đánh dấu đã DM</button>
@@ -1148,7 +1152,7 @@ export function SystemLeadDetail() {
               <div className="action-row">
                 <select
                   value={entryDirection}
-                  disabled={!hasRecordPermission}
+                  disabled={!anyDirectionAllowed}
                   onChange={(e) =>
                     setEntryDirection(e.target.value as "outbound" | "inbound")
                   }
@@ -1178,6 +1182,7 @@ export function SystemLeadDetail() {
                 onChange={(e) => setEntryText(e.target.value)}
                 placeholder="Ghi nội dung trao đổi đã diễn ra"
               />
+              {entryText.match(/\[[^\]]+\]/) && <small className="disabled-reason">Nội dung còn chỗ giữ trong ngoặc vuông; hãy thay bằng thông tin khách trước khi gửi.</small>}
               <label className="field-label" htmlFor="message-occurred-at">Thời điểm thực tế</label>
               <input
                 id="message-occurred-at"
@@ -1216,10 +1221,11 @@ export function SystemLeadDetail() {
             {quotes.map((quote) => <div className="history-row" key={quote._id}>
               <div><strong>{quote.quoteNumber ?? quote.lines.map((line) => line.product).join(", ") ?? "Báo giá"}</strong> · {formatMoney(quote.total, quote.currency)} · {dateText(quote.createdAt)} · Hạn {dateText(quote.validUntil)} · {quote.orderCreated ? "Đã tạo đơn" : "Chưa tạo đơn"}{quote.sentAt && <small className="history-line"> · Đã gửi {dateText(quote.sentAt)}</small>}</div>
               {quote.customerText && <details><summary>Xem nội dung báo giá</summary><pre className="quote-copy-preview">{quote.customerText}</pre></details>}
+              {!quote.sentAt && canSell && <details><summary>Thêm nội dung tin báo giá (không bắt buộc)</summary><textarea aria-label={`Nội dung gửi ${quote.quoteNumber}`} value={quoteMessageBody} onChange={(event) => setQuoteMessageBody(event.target.value)} placeholder="Nhập lời nhắn gửi kèm báo giá" maxLength={4000} />{quoteMessageBody.match(/\[[^\]]+\]/) && <small className="disabled-reason">Nội dung còn chỗ giữ trong ngoặc vuông; hãy thay bằng thông tin khách.</small>}</details>}
               <div className="action-row">
                 <button className="outline-button" type="button" onClick={() => void navigator.clipboard.writeText(quote.customerText ?? "").then(() => notifyToast("Đã sao chép nội dung báo giá.")).catch(() => setError("Không thể sao chép nội dung báo giá."))} disabled={!quote.customerText}>Sao chép nội dung báo giá</button>
                 {canSell && <button className="outline-button" type="button" disabled={Boolean(quote.orderCreated)} onClick={() => void createOrderFromQuote(quote._id).then(() => { notifyToast("Đã tạo đơn từ báo giá."); invalidateCache(`lead:${id}`); return load(); }).catch((cause) => setError(messageErrorText(cause)))}>Tạo đơn từ báo giá</button>}
-                {canSell && <button className="outline-button" type="button" onClick={() => void markQuoteSent(id, quote._id).then(() => { notifyToast(`Đã ghi nhận gửi ${quote.quoteNumber}.`); invalidateCache(`lead:${id}`); invalidateCache("leads"); return load(); }).catch((cause) => setError(messageErrorText(cause)))}>Đánh dấu đã gửi</button>}
+                {canSell && <button className="outline-button" type="button" disabled={Boolean(quote.sentAt || quote.orderCreated)} onClick={() => void markQuoteSent(id, quote._id, { body: quoteMessageBody.trim() || undefined }).then(() => { setQuoteMessageBody(""); notifyToast(`Đã ghi nhận gửi ${quote.quoteNumber}.`); invalidateCache(`lead:${id}`); invalidateCache("leads"); return load(); }).catch((cause) => setError(messageErrorText(cause)))}>Đánh dấu đã gửi</button>}
               </div>
             </div>)}
             {quotes.length === 0 && <p className="subtle">Chưa có báo giá.</p>}

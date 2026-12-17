@@ -66,7 +66,7 @@ export function LeadsBoard() {
     if (params.get('chip')) setChip(readChip(params.get('chip')));
   }, [params, isAdmin]);
 
-  const countries = useMemo(() => [...new Set(leads.map((lead) => lead.countryInfo?.code || lead.countryCode || lead.country).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
+  const countries = useMemo(() => [...new Set(leads.map((lead) => lead.countryInfo?.code).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
   const sources = useMemo(() => [...new Set(leads.map((lead) => sourceLabel(lead.source)))].sort((a, b) => a.localeCompare(b, 'vi')), [leads]);
 
   const narrowed = useMemo(() => leads.filter((lead) => {
@@ -74,7 +74,7 @@ export function LeadsBoard() {
     if (query && !haystack.includes(query.toLowerCase())) return false;
     if (status !== 'all' && lead.status !== status) return false;
     if (source !== 'all' && sourceLabel(lead.source) !== source) return false;
-    if (country !== 'all' && (lead.countryInfo?.code || lead.countryCode || lead.country) !== country) return false;
+    if (country !== 'all' && lead.countryInfo?.code !== country) return false;
     return true;
   }), [leads, query, status, source, country]);
 

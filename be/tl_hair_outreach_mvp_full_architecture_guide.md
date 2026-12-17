@@ -1076,6 +1076,8 @@ PATCH /outreach/:id/approve
 PATCH /outreach/:id/mark-sent
 ```
 
+`POST /leads/:id/quotes/:quoteId/mark-sent` (and `/api/leads/:id/quotes/:quoteId/mark-sent`) is idempotent: repeated or concurrent calls return the existing sent state with HTTP 200 and create at most one conversation log row. Optional `body`/`content` and `templateId` values are saved with that outbound log entry; an omitted message keeps the existing default text.
+
 ---
 
 ## Posts

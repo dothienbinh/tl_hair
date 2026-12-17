@@ -842,9 +842,9 @@ export function getLeadQuotes(id: string) {
   return request<CommercialDoc[]>(`/leads/${encodeURIComponent(id)}/quotes`);
 }
 
-export function markQuoteSent(leadId: string, quoteId: string, channel?: string) {
+export function markQuoteSent(leadId: string, quoteId: string, input: { channel?: string; body?: string; content?: string; templateId?: string } = {}) {
   return request<{ quoteId: string; quoteNumber: string; sentAt: string; sentBy: string }>(`/leads/${encodeURIComponent(leadId)}/quotes/${encodeURIComponent(quoteId)}/mark-sent`, {
-    method: "POST", body: JSON.stringify({ channel }),
+    method: "POST", body: JSON.stringify(input),
   });
 }
 

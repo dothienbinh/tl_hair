@@ -370,7 +370,7 @@ export class AuthService implements OnModuleInit {
       id: user._id.toString(),
       role: user.role,
       scopes: [],
-      label: user.email,
+      label: user.name?.trim() || user.email,
       mustChangePassword: Boolean(user.mustChangePassword),
     };
   }

@@ -147,7 +147,7 @@ test("lead detail renders saved pricing quotes, inbound warnings and cancelled o
 
 test("lead list filters by ISO code and displays Vietnamese country names", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/leads-board.tsx"), "utf8");
-  assert.match(source, /lead\.countryInfo\?\.code \|\| lead\.countryCode/);
+  assert.match(source, /lead\.countryInfo\?\.code !== country/);
   assert.match(source, /countryName\(item\)/);
   assert.match(source, /Đã gửi báo giá, chờ khách/);
 });
@@ -156,8 +156,23 @@ test("customer country filter keeps ISO values and displays localized labels", (
   const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
   assert.match(source, /<option key=\{c\} value=\{c\}>\{countryName\(c\)\}<\/option>/);
   assert.match(source, /<option value="all">Tất cả quốc gia<\/option>/);
+  assert.match(source, /Bạn không có quyền xem khách này\./);
+  assert.match(source, /disabled=\{Boolean\(quote\.sentAt \|\| quote\.orderCreated\)\}/);
+  assert.match(source, /Nội dung còn chỗ giữ trong ngoặc vuông/);
+  assert.match(source, /const ownsLead = Boolean\(lead\.ownerId && lead\.ownerId === session\?\.id\)/);
+  assert.match(source, /admin \|\| ownsLead/);
+  assert.match(source, /disabled=\{!anyDirectionAllowed\}/);
+  assert.match(source, /setEntryDirection\("outbound"\)/);
   assert.equal(presentationExports.countryName("US"), "Mỹ");
   assert.notEqual(presentationExports.countryName("MX"), "MX");
+});
+
+test("saved quote totals disclose shipping and the lead list uses the Vietnamese country label", () => {
+  const quotes = fs.readFileSync(path.join(__dirname, "../components/pricing-screens.tsx"), "utf8");
+  const leads = fs.readFileSync(path.join(__dirname, "../components/leads-board.tsx"), "utf8");
+  assert.match(quotes, /Tổng \(gồm ship\)/);
+  assert.match(quotes, /displayVietnamese\.of\(q\.snapshot\?\.result\?\.country/);
+  assert.match(leads, /lead\.countryInfo\?\.code !== country/);
 });
 
 test("asset previews use relative URLs while Instagram image publishing keeps the absolute public URL", () => {

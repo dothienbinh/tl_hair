@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CurrentActor } from '../auth/current-actor.decorator';
@@ -141,10 +141,11 @@ export class LeadsController {
   }
 
   @Post(':id/quotes/:quoteId/mark-sent')
+  @HttpCode(HttpStatus.OK)
   @Roles('admin', 'sales_lead')
   @Scopes('messages:log', 'quotes:write')
-  markQuoteSent(@Param('id') id: string, @Param('quoteId') quoteId: string, @Body() body: { channel?: string }, @CurrentActor() actor: Actor) {
-    return this.leads.markQuoteSent(id, quoteId, actor, body?.channel);
+  markQuoteSent(@Param('id') id: string, @Param('quoteId') quoteId: string, @Body() body: { channel?: string; body?: string; content?: string; templateId?: string }, @CurrentActor() actor: Actor) {
+    return this.leads.markQuoteSent(id, quoteId, actor, body ?? {});
   }
 
   @Get(':id/orders')
@@ -312,7 +313,7 @@ export class SalesApiController {
   myTasks(@CurrentActor() actor: Actor) { return this.leads.myTasks(actor); }
 
   @Get('templates')
-  templates() { return this.leads.listTemplates().then((rows) => rows.map((row) => ({ id: String(row._id), name: row.name, channel: row.channel, body: row.body }))); }
+  templates() { return this.leads.listTemplates().then((rows) => rows.map((row) => ({ id: String(row._id), name: row.name, channel: row.channel, body: row.body, usageCount: row.usageCount, replyCount: row.replyCount }))); }
 
   @Get('leads/:id')
   @Roles('admin', 'sales_lead', 'lead_finder')
@@ -334,8 +335,9 @@ export class SalesApiController {
   orders(@Param('id') id: string, @Body() body: CreateCommercialDto, @CurrentActor() actor: Actor) { return this.leads.addCommercial(id, 'order', body, actor); }
 
   @Post('leads/:id/quotes/:quoteId/mark-sent')
-  markQuoteSent(@Param('id') id: string, @Param('quoteId') quoteId: string, @Body() body: { channel?: string }, @CurrentActor() actor: Actor) {
-    return this.leads.markQuoteSent(id, quoteId, actor, body?.channel);
+  @HttpCode(HttpStatus.OK)
+  markQuoteSent(@Param('id') id: string, @Param('quoteId') quoteId: string, @Body() body: { channel?: string; body?: string; content?: string; templateId?: string }, @CurrentActor() actor: Actor) {
+    return this.leads.markQuoteSent(id, quoteId, actor, body ?? {});
   }
 
   @Patch('leads/:id/do-not-contact')

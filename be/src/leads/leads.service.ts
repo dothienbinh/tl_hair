@@ -456,7 +456,7 @@ export class LeadsService implements OnModuleInit {
     if (andFilters.length) query.$and = andFilters;
     const { limit, skip: normalizedSkip } = normalizeLeadPage(filter.limit, filter.skip ?? (filter.page ? (filter.page - 1) * (filter.limit ?? 100) : 0));
     const skip = normalizedSkip;
-    const fields = '_id businessName nameMatchKey country city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source rating reviewsCount reviewCount hiddenAsDuplicate duplicateOf suspectedDuplicate suspectedDuplicateOf suspectedDuplicateCriteria firstContactAt lastContactedAt';
+    const fields = '_id businessName nameMatchKey country countryCode city state type customerType phone whatsapp instagramUrl instagramHandle whatsappE164 phoneE164 phoneNeedsReview potentialScore score status duplicateMatches doNotContact ownerId ownerLabel holdBy holdByLabel holdUntil createdAt updatedAt contactedChannels website email source rating reviewsCount reviewCount hiddenAsDuplicate duplicateOf suspectedDuplicate suspectedDuplicateOf suspectedDuplicateCriteria firstContactAt lastContactedAt';
     let leads: any[];
     if (notMessaged || sort === 'score_desc') {
       const lookup = notMessaged ? [{ $lookup: { from: this.messageModel.collection.name, let: { leadId: { $toString: '$_id' } }, pipeline: [
@@ -673,7 +673,29 @@ export class LeadsService implements OnModuleInit {
   }
 
   async listTemplates() {
-    return this.templateModel.find({ active: true }).sort({ channel: 1, name: 1 }).lean().exec();
+    const templates = await this.templateModel.find({ active: true }).sort({ channel: 1, name: 1 }).lean().exec();
+    const outbound = await this.messageModel.find({ direction: { $in: ['sent', 'outbound'] } }).select('leadId templateId occurredAt').sort({ occurredAt: 1 }).lean().exec();
+    const inbound = await this.messageModel.find({ direction: { $in: ['inbound', 'received', 'reply'] } }).select('leadId occurredAt').sort({ occurredAt: 1 }).lean().exec();
+    const usage = new Map<string, number>(); const replies = new Map<string, number>();
+    const events = [
+      ...outbound.map((message) => ({ leadId: String(message.leadId), templateId: message.templateId ? String(message.templateId) : undefined, direction: 'outbound' as const, at: new Date(message.occurredAt).getTime() })),
+      ...inbound.map((message) => ({ leadId: String(message.leadId), templateId: undefined, direction: 'inbound' as const, at: new Date(message.occurredAt).getTime() })),
+    ].sort((a, b) => a.at - b.at);
+    const pendingReply = new Map<string, { templateId: string; replied: boolean }>();
+    for (const event of events) {
+      if (event.direction === 'outbound') {
+        if (event.templateId) usage.set(event.templateId, (usage.get(event.templateId) ?? 0) + 1);
+        if (event.templateId) pendingReply.set(event.leadId, { templateId: event.templateId, replied: false });
+        else pendingReply.delete(event.leadId);
+      } else {
+        const previous = pendingReply.get(event.leadId);
+        if (previous && !previous.replied) {
+          replies.set(previous.templateId, (replies.get(previous.templateId) ?? 0) + 1);
+          previous.replied = true;
+        }
+      }
+    }
+    return templates.map((template) => ({ ...template, usageCount: usage.get(String(template._id)) ?? 0, replyCount: replies.get(String(template._id)) ?? 0 }));
   }
 
   async releaseLead(id: string, actor: Actor) {
@@ -942,7 +964,10 @@ export class LeadsService implements OnModuleInit {
       throw new BadRequestException('Thời điểm tin nhắn không được trước ngày tạo khách hoặc quá một năm');
     }
     const actorLabel = await this.displayActorLabel(actor);
+    const templateId = input.templateId ?? input.template_id;
+    if (templateId && (!Types.ObjectId.isValid(templateId) || !(await this.templateModel.exists({ _id: templateId })))) throw new BadRequestException('Mẫu tin không tồn tại');
     if (input.direction === 'note') {
+      await this.assertOwner(lead, actor);
       const text = input.body?.trim() || input.text?.trim() || input.summary?.trim();
       if (!text) throw new BadRequestException('Cần nhập nội dung ghi chú');
       const message = await this.messageModel.create({
@@ -964,14 +989,12 @@ export class LeadsService implements OnModuleInit {
     }
     const direction = canonicalDirection(input.direction);
     if (!direction) throw new BadRequestException('Chiều tin nhắn không hợp lệ');
-    const templateId = input.templateId ?? input.template_id;
-    if (templateId && (!Types.ObjectId.isValid(templateId) || !(await this.templateModel.exists({ _id: templateId })))) throw new BadRequestException('Mẫu tin không tồn tại');
     if (lead.doNotContact) throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
     if (lead.status === 'lost' && direction === 'outbound') throw new ConflictException('Khách đã Không thành, chỉ Admin mở lại mới nhắn tiếp được');
     if (actor.role === 'sales_lead') await this.assertSalesReadAccess(lead, actor);
     if (direction === 'inbound') {
       const holder = lead.ownerId ?? (lead.holdUntil && lead.holdUntil > occurredAt ? lead.holdBy : undefined);
-      if (holder && !(await this.actorIdentityIds(actor)).includes(holder)) throw new ForbiddenException('Khách đang được giữ bởi nhân viên khác');
+      if (holder && actor.role !== 'admin' && !(await this.actorIdentityIds(actor)).includes(holder)) throw new ForbiddenException('Khách đang được giữ bởi nhân viên khác');
       if (!holder) {
         lead.ownerId = this.ownerId(actor);
         lead.ownerLabel = actorLabel;
@@ -992,7 +1015,7 @@ export class LeadsService implements OnModuleInit {
     const firstContact = direction === 'outbound' && lead.status === 'new' && priorOutbound === 0 && isFirstContactChannel(input.channel);
     let limit: { channel: string; limit: number; used: number; remaining: number; date: string } | undefined;
     if (firstContact && actor.role !== 'admin') {
-      limit = await this.firstContactUsage(input.channel, occurredAt, this.ownerId(actor), leadKey);
+      limit = await this.firstContactUsage(input.channel, loggedAt, this.ownerId(actor), leadKey);
       if (limit.remaining <= 0) {
         throw new HttpException({
           message: 'Daily first-contact limit reached',
@@ -1008,22 +1031,13 @@ export class LeadsService implements OnModuleInit {
       await this.assets.assertCanSend(item.folder, item.filename, leadKey);
     }
     const messageText = text || undefined;
-    let replyTemplateId = templateId;
-    if (direction === 'inbound' && !replyTemplateId) {
-      const previousTemplateMessage = await this.messageModel.findOne({
-        leadId: leadKey,
-        direction: { $in: ['sent', 'outbound'] },
-        templateId: { $exists: true },
-      }).sort({ occurredAt: -1 }).lean().exec();
-      replyTemplateId = previousTemplateMessage?.templateId;
-    }
     const message = await this.messageModel.create({
       leadId: leadKey,
       direction,
       channel: input.channel,
       body: messageText,
       summary: input.summary?.trim() || undefined,
-      templateId: replyTemplateId,
+      ...(direction === 'outbound' && templateId ? { templateId } : {}),
       occurredAt,
       loggedAt,
       loggedBy: actor.linkedUserId ?? actor.id,
@@ -1071,7 +1085,6 @@ export class LeadsService implements OnModuleInit {
     if (direction === 'inbound' && ['new', 'assigned', 'contacted'].includes(lead.status)) lead.status = 'replied';
     if (direction === 'inbound') {
       lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined;
-      if (replyTemplateId) await this.templateModel.updateOne({ _id: replyTemplateId }, { $inc: { replyCount: 1 } }).exec();
     }
     if (direction === 'outbound' && templateId) await this.templateModel.updateOne({ _id: templateId }, { $inc: { usageCount: 1 } }).exec();
     await lead.save();
@@ -1239,19 +1252,37 @@ export class LeadsService implements OnModuleInit {
     }).sort({ createdAt: 1, _id: 1 }).lean().exec();
   }
 
-  async markQuoteSent(leadId: string, quoteId: string, actor: Actor, channel?: string) {
+  async markQuoteSent(leadId: string, quoteId: string, actor: Actor, input: { channel?: string; body?: string; content?: string; templateId?: string } = {}) {
     if (!this.quoteModel || !Types.ObjectId.isValid(quoteId)) throw new BadRequestException('Báo giá không hợp lệ');
     const quote: any = await this.quoteModel.findById(quoteId).lean().exec();
     if (!quote || String(quote.leadId) !== leadId) throw new NotFoundException('Không tìm thấy báo giá');
     if (actor.role !== 'admin' && !(await this.actorIdentityIds(actor)).includes(String(quote.createdBy))) throw new ForbiddenException('Bạn chỉ được đánh dấu báo giá của mình');
+    if (quote.sentAt) return { quoteId, quoteNumber: quote.quoteNumber, sentAt: quote.sentAt, sentBy: quote.sentBy };
+    const templateId = input.templateId;
+    if (templateId && (!Types.ObjectId.isValid(templateId) || !(await this.templateModel.exists({ _id: templateId })))) throw new BadRequestException('Mẫu tin không tồn tại');
     const lead = await this.findOne(leadId);
-    const recommendation = lead.instagramHandle || lead.instagramUrl ? 'instagram' : lead.whatsappE164 || lead.whatsapp ? 'whatsapp' : lead.email ? 'email' : 'other';
-    const selected = channel || recommendation;
+    if (lead.doNotContact) throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
+    if (lead.status === 'lost') throw new ConflictException('Khách đã Không thành, chỉ Admin mở lại mới nhắn tiếp được');
+    await this.assertOwner(lead, actor);
+    const recommendation = lead.whatsappE164 || lead.whatsapp ? 'whatsapp' : lead.instagramHandle || lead.instagramUrl ? 'instagram' : lead.email ? 'email' : 'other';
+    const selected = input.channel || recommendation;
     const logChannel = ['instagram', 'whatsapp', 'email'].includes(selected) ? selected : 'other';
-    await this.logMessage(leadId, { direction: 'outbound', channel: logChannel as any, body: `Đã gửi báo giá ${quote.quoteNumber}` }, actor);
+    if (lead.status === 'new' && actor.role !== 'admin' && isFirstContactChannel(logChannel)) {
+      const priorOutbound = await this.messageModel.countDocuments({ leadId, direction: { $in: ['sent', 'outbound'] } }).exec();
+      if (!priorOutbound) {
+        const quota = await this.firstContactUsage(logChannel, this.now(), this.ownerId(actor), leadId);
+        if (quota.remaining <= 0) throw new HttpException({ message: 'Daily first-contact limit reached', channel: logChannel, limit: quota.limit, used: quota.used, remaining: 0, date: quota.date }, HttpStatus.TOO_MANY_REQUESTS);
+      }
+    }
     const sentAt = this.now();
     const sentBy = this.ownerId(actor);
-    await this.quoteModel.updateOne({ _id: quote._id }, { $set: { sentAt, sentBy } }).exec();
+    const claimed = await this.quoteModel.updateOne({ _id: quote._id, sentAt: null }, { $set: { sentAt, sentBy } }).exec();
+    if (!claimed.modifiedCount) {
+      const current: any = await this.quoteModel.findById(quote._id).lean().exec();
+      return { quoteId, quoteNumber: quote.quoteNumber, sentAt: current.sentAt, sentBy: current.sentBy };
+    }
+    const content = (input.body ?? input.content)?.trim();
+    await this.logMessage(leadId, { direction: 'outbound', channel: logChannel as any, body: `Đã gửi báo giá ${quote.quoteNumber}${content ? `: ${content}` : ''}`, ...(templateId ? { templateId } : {}) }, actor);
     return { quoteId, quoteNumber: quote.quoteNumber, sentAt, sentBy };
   }
 
@@ -1447,7 +1478,7 @@ export class LeadsService implements OnModuleInit {
     if (identityLabel && identityIds.includes(String(plain.ownerId ?? ''))) plain.ownerLabel = identityLabel;
     if (identityLabel && identityIds.includes(String(plain.holdBy ?? ''))) plain.holdByLabel = identityLabel;
     if (identityLabel && identityIds.includes(String(plain.contacted_by ?? ''))) plain.contacted_by_label = identityLabel;
-    plain.countryInfo = normalizeCountry(plain.countryCode, plain.country);
+    plain.countryInfo = normalizeCountry(plain.countryCode, plain.country, String(plain.phoneE164 ?? plain.whatsappE164 ?? plain.phone ?? plain.whatsapp ?? ''), plain.callingCode);
     return actor.role === 'viewer' ? maskLead(plain) : plain;
   }
 
@@ -1467,12 +1498,12 @@ export class LeadsService implements OnModuleInit {
           this.commercialModel?.findOne ? this.commercialModel.findOne({ leadId: id, kind: 'order', cancelled: { $ne: true }, createdAt: { $gte: sentAt } }).select('_id').lean().exec() : null,
           this.messageModel?.findOne ? this.messageModel.findOne({ leadId: id, direction: { $in: ['inbound', 'received', 'reply'] }, occurredAt: { $gt: sentAt } }).select('_id').lean().exec() : null,
         ]);
-        awaitingQuoteReply = !order && !inbound;
+        awaitingQuoteReply = !order && !inbound && lead.status !== 'lost' && lead.status !== 'do_not_contact' && !lead.doNotContact;
       }
       return {
         ...lead,
-        countryInfo: lead.countryInfo ?? normalizeCountry(lead.countryCode, lead.country),
-        recommendedChannel: lead.instagramHandle || lead.instagramUrl ? 'instagram' : lead.whatsappE164 || lead.whatsapp ? 'whatsapp' : lead.phoneE164 || lead.phone ? 'phone' : lead.email ? 'email' : lead.website ? 'website' : null,
+        countryInfo: lead.countryInfo ?? normalizeCountry(lead.countryCode, lead.country, lead.phoneE164 || lead.whatsappE164 || lead.phone || lead.whatsapp, lead.callingCode),
+        recommendedChannel: lead.whatsappE164 || lead.whatsapp ? 'whatsapp' : lead.instagramHandle || lead.instagramUrl ? 'instagram' : lead.phoneE164 || lead.phone ? 'phone' : lead.email ? 'email' : lead.website ? 'website' : null,
         previouslyContacted,
         awaitingQuoteReply,
         awaitingQuoteReplyLabel: awaitingQuoteReply ? 'Đã gửi báo giá, chờ khách' : null,

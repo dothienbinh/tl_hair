@@ -310,7 +310,7 @@ test('live lead detail shows message actions and score history, and saves SE-fix
 
   await page.goto('/leads');
   await expect(page.getByRole('group', { name: 'Lọc nhanh' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Lead mới' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Khách mới' })).toBeVisible();
   await page.getByRole('button', { name: 'Chưa DM' }).click();
   await expect(page).toHaveURL(/notMessaged=true/);
   await expect(page).toHaveURL(/sort=oldest/);

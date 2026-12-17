@@ -11,4 +11,9 @@ describe('normalized country display', () => {
     expect(normalizeCountry(undefined, 'Canada')).toEqual({ code: 'CA', name: 'Canada' });
     expect(normalizeCountry(undefined, null)).toBeNull();
   });
+
+  it('derives country from an international phone when country values are missing', () => {
+    expect(normalizeCountry(undefined, undefined, '+52 55 1234 5678')).toEqual({ code: 'MX', name: 'Mexico' });
+    expect(normalizeCountry(undefined, undefined, '2025550123', '+1')).toEqual({ code: 'US', name: 'Mỹ' });
+  });
 });

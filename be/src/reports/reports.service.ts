@@ -83,7 +83,10 @@ export class ReportsService {
         { $match: { occurredAt: { $gte: start, $lt: end }, direction: { $in: ['sent', 'outbound', 'reply', 'inbound'] } } },
         { $group: { _id: '$leadId', contacted: { $max: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, 1, 0] } }, replied: { $max: { $cond: [{ $in: ['$direction', ['reply', 'inbound']] }, 1, 0] } } } },
       ]).exec(),
-      this.messages.countDocuments({ firstContact: true, occurredAt: { $gte: start, $lt: end } }).exec(),
+      this.messages.countDocuments({ firstContact: true, $or: [
+        { loggedAt: { $gte: start, $lt: end } },
+        { loggedAt: { $exists: false }, occurredAt: { $gte: start, $lt: end } },
+      ] }).exec(),
       this.leads.countDocuments({ holdClaimedAt: { $gte: start, $lt: end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec(),
       this.settings.findOne({ key: 'firstContactLimit' }).lean().exec(),
       this.notMessagedWaitCounts(),
@@ -127,7 +130,10 @@ export class ReportsService {
         { $sort: { _id: 1 } },
       ]).exec(),
       this.messages.aggregate([{ $match: { firstContact: true, occurredAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$actorId', count: { $sum: 1 }, name: { $first: '$actorLabel' } } }]).exec(),
-      this.messages.aggregate([{ $match: { firstContact: true, occurredAt: { $gte: day.start, $lt: day.end } } }, { $group: { _id: '$actorId', count: { $sum: 1 }, name: { $first: '$actorLabel' } } }]).exec(),
+      this.messages.aggregate([{ $match: { firstContact: true, $or: [
+        { loggedAt: { $gte: day.start, $lt: day.end } },
+        { loggedAt: { $exists: false }, occurredAt: { $gte: day.start, $lt: day.end } },
+      ] } }, { $group: { _id: '$actorId', count: { $sum: 1 }, name: { $first: '$actorLabel' } } }]).exec(),
       this.messages.aggregate([{ $match: { direction: { $in: ['reply', 'inbound'] }, occurredAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$actorId', count: { $sum: 1 } } }]).exec(),
       this.leads.aggregate([{ $match: { status: 'won', updatedAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$ownerId', count: { $sum: 1 }, orderValue: { $sum: { $ifNull: ['$orderValue', 0] } } } }]).exec(),
       this.leads.aggregate([{ $match: { 'droppedBeforeMessage.at': { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$droppedBeforeMessage.actor', count: { $sum: 1 }, name: { $first: '$droppedBeforeMessage.actorLabel' } } }]).exec(),
@@ -159,7 +165,10 @@ export class ReportsService {
     const snapshot = new Map(report.statusCounts.map((row) => [row.status, row.count]));
     const funnel = statuses.map((status) => ({ status, count: snapshot.get(status) ?? 0 }));
     const funnelInRange = statuses.map((status) => ({ status, count: counts.get(status) ?? 0 }));
-    const quotaUsed = (await this.messages.countDocuments({ firstContact: true, occurredAt: { $gte: day.start, $lt: day.end } }).exec())
+    const quotaUsed = (await this.messages.countDocuments({ firstContact: true, $or: [
+      { loggedAt: { $gte: day.start, $lt: day.end } },
+      { loggedAt: { $exists: false }, occurredAt: { $gte: day.start, $lt: day.end } },
+    ] }).exec())
       + (await this.leads.countDocuments({ holdBy: { $exists: true }, holdClaimedAt: { $gte: day.start, $lt: day.end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec());
     return {
       ...report,
