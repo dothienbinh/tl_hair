@@ -1,3 +1,3 @@
-import { ContentHub } from '../../components/content-hub';
+import { redirect } from 'next/navigation';
 
-export default function ContentPage() { return <ContentHub />; }
+export default function ContentPage() { redirect('/assets'); }

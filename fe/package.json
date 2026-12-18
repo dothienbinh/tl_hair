@@ -6,15 +6,23 @@
     "dev": "next dev --turbopack -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
-    "lint": "next lint"
+    "lint": "tsc --noEmit",
+    "test": "node --test tests/*.test.cjs",
+    "test:sidebar": "playwright test tests/sidebar-stability.spec.ts",
+    "test:quote-render": "playwright test tests/quote-render.spec.ts"
   },
   "dependencies": {
     "@types/node": "^22.15.21",
     "@types/react": "^19.1.6",
     "@types/react-dom": "^19.1.5",
+    "lucide-react": "^1.85.0",
     "next": "^15.3.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "recharts": "^3.11.3",
     "typescript": "^5.8.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }

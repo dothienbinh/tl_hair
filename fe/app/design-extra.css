@@ -1,0 +1,30 @@
+/* Bridges the design system over the previous stylesheet. */
+.sidebar { flex: none !important; width: var(--sidebar-w) !important; min-height: 100vh; background: var(--brand-teal) !important; color: #e6eded !important; }
+.app, .app button, .app input, .app select, .app textarea, .login-screen, .login-screen button, .login-screen input { font-family: Arial, sans-serif; }
+.menu { position: absolute; z-index: 30; }
+.sidebar__footer .menu { left: 0; right: 0; bottom: calc(100% + 8px); top: auto; }
+.menu__item { width: 100%; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.badge--archived, .badge--posted, .badge--completed { color: var(--st-new-fg); background: var(--st-new-bg); }
+.badge--failed, .badge--running { color: var(--st-lost-fg); background: var(--st-lost-bg); }
+.dialog { width: min(440px, 100%); padding: var(--sp-6); display: grid; gap: var(--sp-3); }
+.dialog h2 { margin: 0; font-size: var(--fs-lg); }
+.login-screen { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-6); background: var(--bg); }
+.login-card { width: min(380px, 100%); display: grid; gap: var(--sp-3); padding: var(--sp-8); }
+.login-card h1 { margin: 0 0 var(--sp-2); text-align: center; font-size: 22px; letter-spacing: 0; }
+.table td.cell-wrap { white-space: normal; }
+.table.table--plain th:first-child, .table.table--plain td:first-child { width: auto; }
+.scope-badges { display: flex; flex-wrap: wrap; gap: 4px; max-width: 320px; }
+.badge--scope { height: 20px; padding: 0 6px; background: var(--brand-teal-soft); color: var(--brand-teal); }
+.badge--scope::before { display: none; }
+.page-header .page-subtitle { margin-left: var(--sp-2); }
+.page-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.page-heading .page-subtitle { margin-left: 0; font-size: 13px; }
+.skeleton { position: relative; overflow: hidden; min-height: 92px; background: var(--surface-muted); }
+.skeleton--line { min-height: 14px; border-radius: 6px; }
+.skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.75), transparent); animation: skeleton-shimmer 1.2s infinite; }
+@keyframes skeleton-shimmer { to { transform: translateX(100%); } }
+.tech-details { color: var(--text-muted); font-size: var(--fs-sm); }
+.tech-details summary { cursor: pointer; }
+@media (max-width: 860px) {
+  .sidebar { width: 64px !important; }
+}

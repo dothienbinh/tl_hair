@@ -1,5 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { RequiresAutomation, Roles, Scopes } from '../auth/decorators';
+import { CurrentActor } from '../auth/current-actor.decorator';
+import type { Actor } from '../auth/roles';
 import { OutreachService } from './outreach.service';
 import { UpdateMessageDraftDto } from './dto/update-message-draft.dto';
 
@@ -38,14 +40,14 @@ export class OutreachController {
   @Patch(':id/approve')
   @Scopes()
   @RequiresAutomation()
-  approve(@Param('id') id: string) {
-    return this.outreach.approve(id);
+  approve(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.outreach.approve(id, actor);
   }
 
   @Patch(':id/mark-sent')
   @Scopes()
   @RequiresAutomation()
-  markSent(@Param('id') id: string) {
-    return this.outreach.markSent(id);
+  markSent(@Param('id') id: string, @CurrentActor() actor: Actor) {
+    return this.outreach.markSent(id, actor);
   }
 }

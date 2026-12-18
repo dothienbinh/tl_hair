@@ -1,5 +1,5 @@
-import { AssetLibrary } from '../../components/asset-library';
+import { SystemAssets } from "../../components/system-screens";
 
 export default function AssetsPage() {
-  return <AssetLibrary />;
+  return <SystemAssets />;
 }

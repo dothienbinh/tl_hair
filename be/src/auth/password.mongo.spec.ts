@@ -150,6 +150,22 @@ describe('password change and login rate limit on MongoDB 7', () => {
     await expect(resetStoredPassword(memory.getUri('tl-hair'), 'missing@tl.test', '123456')).rejects.toThrow(/No user found/);
   });
 
+  it('rejects a wrong password with 401 and does not create a session', async () => {
+    await createUser('admin@tl.test');
+    const rejected = await request(server())
+      .post('/auth/login')
+      .send({ email: 'admin@tl.test', password: 'wrong-password' })
+      .expect(401);
+    expect(rejected.body.message).toBeDefined();
+    expect(await sessions.countDocuments({})).toBe(0);
+    expect(await attempts.countDocuments({ email: 'admin@tl.test' })).toBe(1);
+    await request(server())
+      .post('/auth/login')
+      .send({ email: 'admin@tl.test', password: PASSWORD })
+      .expect(201);
+    expect(await sessions.countDocuments({})).toBe(1);
+  });
+
   it('stops login after 5 failures for the same email and IP inside 15 minutes', async () => {
     await createUser('admin@tl.test');
     await createUser('other@tl.test');

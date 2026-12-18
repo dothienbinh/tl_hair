@@ -1,4 +1,4 @@
-import { ArrayNotEmpty, IsArray, IsIn, IsString, MinLength } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 import { ROLES, SCOPES, type Role, type Scope } from '../roles';
 
 export class CreateApiKeyDto {
@@ -13,4 +13,8 @@ export class CreateApiKeyDto {
   @ArrayNotEmpty()
   @IsIn(SCOPES, { each: true })
   scopes: Scope[];
+
+  @IsOptional()
+  @IsString()
+  linkedUserId?: string;
 }

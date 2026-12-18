@@ -25,6 +25,9 @@ export class ApiKey {
   createdBy: string;
 
   @Prop()
+  linkedUserId?: string;
+
+  @Prop()
   revokedAt?: Date;
 
   @Prop()

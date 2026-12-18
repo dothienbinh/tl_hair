@@ -11,8 +11,20 @@ export class MediaFlag {
   @Prop({ required: true })
   filename: string;
 
+  @Prop({ enum: ['social', 'gui_khach'], default: 'social', index: true })
+  library: 'social' | 'gui_khach';
+
+  @Prop()
+  uploadedBy?: string;
+
+  @Prop()
+  uploadedByLabel?: string;
+
   @Prop({ default: false })
   posted: boolean;
+
+  @Prop({ default: false })
+  allowRepost: boolean;
 
   @Prop()
   postedAt?: Date;
@@ -28,6 +40,9 @@ export class MediaFlag {
 
   @Prop()
   actorId?: string;
+
+  @Prop()
+  actorLabel?: string;
 }
 
 export const MediaFlagSchema = SchemaFactory.createForClass(MediaFlag);
