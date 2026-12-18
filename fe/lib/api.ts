@@ -190,6 +190,7 @@ export type MessageTemplate = {
   name: string;
   channel: "instagram" | "whatsapp";
   body: string;
+  bodyVi?: string;
   active: boolean;
   usageCount: number;
   replyCount: number;
@@ -400,7 +401,7 @@ export const getMessageTemplates = (includeInactive = false) =>
     `/api/message-templates${includeInactive ? "?includeInactive=true" : ""}`,
   );
 export const createMessageTemplate = (
-  body: Pick<MessageTemplate, "name" | "channel" | "body">,
+  body: Pick<MessageTemplate, "name" | "channel" | "body"> & { bodyVi?: string },
 ) =>
   request<MessageTemplate>("/api/message-templates", {
     method: "POST",
@@ -408,7 +409,7 @@ export const createMessageTemplate = (
   });
 export const updateMessageTemplate = (
   id: string,
-  body: Partial<Pick<MessageTemplate, "name" | "channel" | "body" | "active">>,
+  body: Partial<Pick<MessageTemplate, "name" | "channel" | "body" | "bodyVi" | "active">>,
 ) =>
   request<MessageTemplate>(`/api/message-templates/${encodeURIComponent(id)}`, {
     method: "PATCH",

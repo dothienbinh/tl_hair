@@ -175,19 +175,22 @@ export class SystemRecordService implements OnModuleInit {
     return this.templatesModel.find(includeInactive ? {} : { active: true }).sort({ name: 1 }).lean().exec();
   }
 
-  async createTemplate(input: { name: string; channel: string; body: string; active?: boolean }, actor: Actor) {
+  async createTemplate(input: { name: string; channel: string; body: string; bodyVi?: string; active?: boolean }, actor: Actor) {
+    if (input.bodyVi !== undefined && (actor.kind !== 'user' || actor.role !== 'admin')) throw new BadRequestException('Chỉ Admin được cập nhật bản dịch tiếng Việt');
     if (!['instagram', 'whatsapp'].includes(input.channel)) throw new BadRequestException('Kênh mẫu tin không hợp lệ');
-    const template = await this.templatesModel.create({ name: input.name.trim(), channel: input.channel, body: input.body.trim(), active: input.active ?? true });
+    const template = await this.templatesModel.create({ name: input.name.trim(), channel: input.channel, body: input.body.trim(), ...(input.bodyVi !== undefined ? { bodyVi: input.bodyVi.trim() } : {}), active: input.active ?? true });
     await this.audit.record({ action: 'message_template.create', actor, targetType: 'message_template', targetId: template._id.toString() });
     return template;
   }
 
-  async updateTemplate(id: string, input: { name?: string; channel?: string; body?: string; active?: boolean }, actor: Actor) {
+  async updateTemplate(id: string, input: { name?: string; channel?: string; body?: string; bodyVi?: string; active?: boolean }, actor: Actor) {
+    if (input.bodyVi !== undefined && (actor.kind !== 'user' || actor.role !== 'admin')) throw new BadRequestException('Chỉ Admin được cập nhật bản dịch tiếng Việt');
     if (input.channel && !['instagram', 'whatsapp'].includes(input.channel)) throw new BadRequestException('Kênh mẫu tin không hợp lệ');
     const template = await this.templatesModel.findByIdAndUpdate(id, { $set: {
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
       ...(input.channel !== undefined ? { channel: input.channel } : {}),
       ...(input.body !== undefined ? { body: input.body.trim() } : {}),
+      ...(input.bodyVi !== undefined ? { bodyVi: input.bodyVi.trim() } : {}),
       ...(input.active !== undefined ? { active: input.active } : {}),
     } }, { new: true, runValidators: true }).exec();
     if (!template) throw new NotFoundException('Không tìm thấy mẫu tin');

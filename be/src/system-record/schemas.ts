@@ -73,6 +73,7 @@ export class MessageTemplate {
   @Prop({ required: true }) name: string;
   @Prop({ required: true, enum: ['instagram', 'whatsapp'] }) channel: string;
   @Prop({ required: true }) body: string;
+  @Prop() bodyVi?: string;
   @Prop({ default: true, index: true }) active: boolean;
   @Prop({ default: 0 }) usageCount: number;
   @Prop({ default: 0 }) replyCount: number;

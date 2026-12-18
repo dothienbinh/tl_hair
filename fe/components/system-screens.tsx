@@ -2487,6 +2487,16 @@ function TemplateSettings({
   const [name, setName] = useState("");
   const [channel, setChannel] = useState<"instagram" | "whatsapp">("instagram");
   const [body, setBody] = useState("");
+  const [bodyVi, setBodyVi] = useState("");
+  const [preview, setPreview] = useState<MessageTemplate | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({ name: "", channel: "instagram" as "instagram" | "whatsapp", body: "", bodyVi: "" });
+  useEffect(() => {
+    if (!preview) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setPreview(null); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [preview]);
   return (
     <section className="screen-card template-settings-card">
       <h2>Danh mục · Mẫu tin</h2>
@@ -2494,9 +2504,10 @@ function TemplateSettings({
         className="template-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void runGlobalMutation(() => createMessageTemplate({ name, channel, body }), { success: "Đã tạo mẫu tin." }).then(() => {
+          void runGlobalMutation(() => createMessageTemplate({ name, channel, body, ...(bodyVi.trim() ? { bodyVi } : {}) }), { success: "Đã tạo mẫu tin." }).then(() => {
             setName("");
             setBody("");
+            setBodyVi("");
             refresh();
           }).catch(() => undefined);
         }}
@@ -2522,18 +2533,31 @@ function TemplateSettings({
           onChange={(e) => setBody(e.target.value)}
           required
         />
+        <textarea placeholder="Bản dịch tiếng Việt (chỉ admin)" value={bodyVi} maxLength={4000} onChange={(e) => setBodyVi(e.target.value)} />
         <button className="primary-button">Thêm mẫu</button>
       </form>
       {templates.map((t) => (
         <div className="settings-row" key={t._id}>
-          <div>
+          {editing === t._id ? <form className="template-edit-form" onSubmit={(event) => {
+            event.preventDefault();
+            void runGlobalMutation(() => updateMessageTemplate(t._id, { ...editDraft, bodyVi: editDraft.bodyVi }), { success: "Đã cập nhật mẫu tin." }).then(() => { setEditing(null); refresh(); }).catch(() => undefined);
+          }}>
+            <input aria-label="Tên mẫu sửa" value={editDraft.name} onChange={(event) => setEditDraft({ ...editDraft, name: event.target.value })} required />
+            <select aria-label="Kênh mẫu sửa" value={editDraft.channel} onChange={(event) => setEditDraft({ ...editDraft, channel: event.target.value as "instagram" | "whatsapp" })}><option value="instagram">Instagram</option><option value="whatsapp">WhatsApp</option></select>
+            <textarea aria-label="Nội dung mẫu sửa" value={editDraft.body} onChange={(event) => setEditDraft({ ...editDraft, body: event.target.value })} required />
+            <textarea aria-label="Bản dịch tiếng Việt sửa (chỉ admin)" value={editDraft.bodyVi} maxLength={4000} onChange={(event) => setEditDraft({ ...editDraft, bodyVi: event.target.value })} />
+            <div><button className="primary-button">Lưu sửa</button><button type="button" className="outline-button" onClick={() => setEditing(null)}>Hủy</button></div>
+          </form> : <div>
             <strong>
               {t.name} · {t.channel === "instagram" ? "Instagram" : "WhatsApp"}
             </strong>
             <small>
               {t.body} · Dùng {t.usageCount} · Phản hồi {t.replyCount}
             </small>
-          </div>
+          </div>}
+          <div className="template-row-actions">
+            <button className="outline-button" onClick={() => setPreview(t)}>Xem</button>
+            <button className="outline-button" onClick={() => { setEditing(t._id); setEditDraft({ name: t.name, channel: t.channel, body: t.body, bodyVi: t.bodyVi ?? "" }); }}>Sửa</button>
           <button
             className="outline-button"
             onClick={() =>
@@ -2544,8 +2568,15 @@ function TemplateSettings({
           >
             {t.active ? "Tắt mẫu" : "Bật mẫu"}
           </button>
+          </div>
         </div>
       ))}
+      {preview && <div className="template-preview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}>
+        <section className="template-preview-modal" role="dialog" aria-modal="true" aria-labelledby="template-preview-title">
+          <header className="template-preview-header"><div><h2 id="template-preview-title">{preview.name}</h2><p>{preview.channel === "instagram" ? "Instagram" : "WhatsApp"} · {preview.active ? "Đang bật" : "Đang tắt"}</p></div><button type="button" className="outline-button" onClick={() => setPreview(null)}>Đóng</button></header>
+          <div className="template-preview-content"><h3>Nội dung tiếng Anh</h3><p>{preview.body}</p><h3>Bản dịch tiếng Việt (chỉ admin)</h3><p>{preview.bodyVi?.trim() || "Chưa có bản dịch"}</p></div>
+        </section>
+      </div>}
     </section>
   );
 }

@@ -28,6 +28,7 @@ class TemplateDto {
   @IsString() @MaxLength(120) name: string;
   @IsIn(['instagram', 'whatsapp']) channel: string;
   @IsString() @MaxLength(4000) body: string;
+  @IsOptional() @IsString() @MaxLength(4000) bodyVi?: string;
   @IsOptional() @IsBoolean() active?: boolean;
 }
 
@@ -35,6 +36,7 @@ class UpdateTemplateDto {
   @IsOptional() @IsString() @MaxLength(120) name?: string;
   @IsOptional() @IsIn(['instagram', 'whatsapp']) channel?: string;
   @IsOptional() @IsString() @MaxLength(4000) body?: string;
+  @IsOptional() @IsString() @MaxLength(4000) bodyVi?: string;
   @IsOptional() @IsBoolean() active?: boolean;
 }
 
@@ -138,15 +140,33 @@ export class SystemRecordController {
   @Get('message-templates')
   @Roles('admin', 'sales_lead', 'viewer')
   @Scopes('leads:read')
-  templates(@Query('includeInactive') includeInactive?: string) { return this.records.templates(includeInactive === 'true'); }
+  templates(@Query('includeInactive') includeInactive: string | undefined, @CurrentActor() actor: Actor) {
+    return this.records.templates(includeInactive === 'true').then((rows) => rows.map((row) => actor.kind === 'user' && actor.role === 'admin' ? row : withoutBodyVi(row)));
+  }
 
   @Post('message-templates')
   @Roles('admin')
   @Scopes('users:manage')
-  createTemplate(@Body() body: TemplateDto, @CurrentActor() actor: Actor) { return this.records.createTemplate(body, actor); }
+  createTemplate(@Body() body: TemplateDto, @CurrentActor() actor: Actor) {
+    assertBodyViWriteAccess(body, actor);
+    return this.records.createTemplate(body, actor).then((row) => isSessionAdmin(actor) ? row : withoutBodyVi(row));
+  }
 
   @Patch('message-templates/:id')
   @Roles('admin')
   @Scopes('users:manage')
-  updateTemplate(@Param('id') id: string, @Body() body: UpdateTemplateDto, @CurrentActor() actor: Actor) { return this.records.updateTemplate(id, body, actor); }
+  updateTemplate(@Param('id') id: string, @Body() body: UpdateTemplateDto, @CurrentActor() actor: Actor) {
+    assertBodyViWriteAccess(body, actor);
+    return this.records.updateTemplate(id, body, actor).then((row) => isSessionAdmin(actor) ? row : withoutBodyVi(row));
+  }
+}
+
+function isSessionAdmin(actor: Actor) { return actor.kind === 'user' && actor.role === 'admin'; }
+function assertBodyViWriteAccess(body: { bodyVi?: string }, actor: Actor) {
+  if (body.bodyVi !== undefined && !isSessionAdmin(actor)) throw new ForbiddenException('Chỉ Admin được cập nhật bản dịch tiếng Việt');
+}
+function withoutBodyVi<T extends object>(row: T): Omit<T, 'bodyVi'> {
+  const plain = (row as T & { toObject?: () => Record<string, unknown> }).toObject?.() ?? row as Record<string, unknown>;
+  const { bodyVi: _bodyVi, ...safe } = plain;
+  return safe as Omit<T, 'bodyVi'>;
 }
