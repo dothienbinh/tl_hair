@@ -212,3 +212,11 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .modal-list-region{width:100%;flex:1;min-height:0}
 .list-page>.content-grid{flex:1;min-height:0}
 .content-grid>.content-column{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+
+/* Give the long catalog tab its own page scroll without changing other list pages. */
+.app{height:100vh;height:100dvh}
+.main:has(.settings-page--catalog){overflow-x:hidden;overflow-y:auto}
+.main:has(.settings-page--catalog)>.settings-page--catalog{flex:0 0 auto;min-height:max-content;overflow:visible}
+.settings-page--catalog>.template-settings-card,.settings-page--catalog>.catalog-settings{flex:0 0 auto;min-height:auto;overflow:visible}
+.template-settings-card .template-form textarea{max-height:35vh;overflow-y:auto;resize:vertical}
+.template-settings-card .settings-row small{white-space:pre-wrap;overflow-wrap:anywhere}

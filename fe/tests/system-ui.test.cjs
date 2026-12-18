@@ -145,6 +145,38 @@ test("lead detail renders saved pricing quotes, inbound warnings and cancelled o
   assert.match(source, /lead\.canClaim \|\| lead\.inQueue/);
 });
 
+test("catalog settings use the main page scroll and keep both cards at natural height", () => {
+  const componentSource = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  const phaseTwoCss = fs.readFileSync(path.join(__dirname, "../app/phase-two.css"), "utf8");
+  const templateSettings = componentSource.slice(componentSource.indexOf("function TemplateSettings("), componentSource.indexOf("function CatalogSettings("));
+
+  assert.match(templateSettings, /className="screen-card template-settings-card"/);
+  assert.match(componentSource, /className=\{`page-body list-page settings-page\$\{tab === "catalog" \? " settings-page--catalog" : ""\}`\}/);
+  assert.match(phaseTwoCss, /\.main:has\(\.settings-page--catalog\)\{[^}]*overflow-x:hidden;overflow-y:auto/);
+  assert.match(phaseTwoCss, /\.main:has\(\.settings-page--catalog\)>\.settings-page--catalog\{[^}]*flex:0 0 auto;min-height:max-content;overflow:visible/);
+  assert.match(phaseTwoCss, /\.settings-page--catalog>\.template-settings-card,\.settings-page--catalog>\.catalog-settings\{[^}]*flex:0 0 auto;min-height:auto;overflow:visible/);
+  assert.match(phaseTwoCss, /\.template-settings-card \.template-form textarea\{[^}]*max-height:35vh;overflow-y:auto/);
+  assert.match(phaseTwoCss, /\.app\{height:100vh;height:100dvh\}/);
+  assert.match(phaseTwoCss, /\.main:has\(\.list-page\)\{[^}]*overflow:hidden/);
+  assert.match(templateSettings, /<button className="primary-button">Thêm mẫu<\/button>/);
+  assert.match(templateSettings, /t\.active \? "Tắt mẫu" : "Bật mẫu"/);
+});
+
+test("lead detail has template actions in normal flow and no template preview or modal", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  const phaseTwoCss = fs.readFileSync(path.join(__dirname, "../app/phase-two.css"), "utf8");
+  const detailStart = source.indexOf("export function SystemLeadDetail()");
+  const detailEnd = source.indexOf("\nexport function ", detailStart + 1);
+  const leadDetail = source.slice(detailStart, detailEnd);
+
+  assert.match(leadDetail, /<div className="action-row lead-message-actions">[\s\S]*?aria-label="Chọn mẫu tin"[\s\S]*?Sao chép mẫu tin[\s\S]*?Đánh dấu đã DM/);
+  assert.match(leadDetail, /<div className="page-body detail-page">/);
+  assert.doesNotMatch(leadDetail, /template[^\n]*(preview|modal)|(preview|modal)[^\n]*template/i);
+  assert.doesNotMatch(leadDetail, /className="[^"]*(?:modal-card|template-preview)[^"]*"/);
+  assert.match(phaseTwoCss, /\.screen-card>\.history-row p\{[^}]*overflow-wrap:anywhere/);
+  assert.match(phaseTwoCss, /\.main\{[^}]*overflow-y:auto/);
+});
+
 test("lead detail prevents outbound logs on lost leads and exposes recommended channel and quote message text", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "../app/phase-two.css"), "utf8");

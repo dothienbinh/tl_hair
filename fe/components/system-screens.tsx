@@ -2071,7 +2071,7 @@ export function SystemSettings() {
   };
   return (
     <AppShell title="Cài đặt">
-      <div className="page-body list-page">
+      <div className={`page-body list-page settings-page${tab === "catalog" ? " settings-page--catalog" : ""}`}>
         {error && <p className="notice">{error}</p>}
         <div className="tabs settings-tabs">
           {SETTING_TABS.map(([id, label]) => (
@@ -2488,7 +2488,7 @@ function TemplateSettings({
   const [channel, setChannel] = useState<"instagram" | "whatsapp">("instagram");
   const [body, setBody] = useState("");
   return (
-    <section className="screen-card">
+    <section className="screen-card template-settings-card">
       <h2>Danh mục · Mẫu tin</h2>
       <form
         className="template-form"
