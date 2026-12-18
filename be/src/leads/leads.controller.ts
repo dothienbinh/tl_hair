@@ -313,7 +313,7 @@ export class SalesApiController {
   myTasks(@CurrentActor() actor: Actor) { return this.leads.myTasks(actor); }
 
   @Get('templates')
-  templates() { return this.leads.listTemplates().then((rows) => rows.map((row) => ({ id: String(row._id), name: row.name, channel: row.channel, body: row.body, usageCount: row.usageCount, replyCount: row.replyCount }))); }
+  templates() { return this.leads.listTemplates().then((rows) => rows.map((row) => ({ id: String(row._id), name: row.name, channel: row.channel, body: row.body, renderedBody: row.renderedBody, usageCount: row.usageCount, replyCount: row.replyCount }))); }
 
   @Get('leads/:id')
   @Roles('admin', 'sales_lead', 'lead_finder')

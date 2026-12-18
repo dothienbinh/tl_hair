@@ -160,6 +160,10 @@ test("catalog settings use the main page scroll and keep both cards at natural h
   assert.match(phaseTwoCss, /\.main:has\(\.list-page\)\{[^}]*overflow:hidden/);
   assert.match(templateSettings, /<button className="primary-button">Thêm mẫu<\/button>/);
   assert.match(templateSettings, /t\.active \? "Tắt mẫu" : "Bật mẫu"/);
+  assert.match(templateSettings, /preview\.renderedBody \?\? preview\.body/);
+  assert.match(componentSource, /function ContactInfoSettings\(/);
+  assert.match(componentSource, /\["contact", "Thông tin liên hệ"\]/);
+  assert.match(phaseTwoCss, /\.contact-info-form\{display:grid;gap:12px;max-width:620px/);
 });
 
 test("lead detail has template actions in normal flow and no template preview or modal", () => {

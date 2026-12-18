@@ -35,6 +35,7 @@ import {
   getStatusHistory,
   getSystemNotes,
   getSystemSettings,
+  updateContactInfo,
   updateLeadContactDetails,
   updateLeadNote,
   getUsers,
@@ -914,7 +915,7 @@ export function SystemLeadDetail() {
     const template = templates.find((item) => item._id === selectedTemplateId);
     if (!template) return;
     try {
-      await navigator.clipboard.writeText(template.body);
+      await navigator.clipboard.writeText(template.renderedBody ?? template.body);
       setError("Đã sao chép mẫu tin.");
     } catch {
       setError("Không thể sao chép mẫu tin trên trình duyệt này.");
@@ -927,7 +928,7 @@ export function SystemLeadDetail() {
       return;
     }
     try {
-      await logLeadMessage(id, { direction: "outbound", channel: template.channel, text: template.body, templateId: template._id });
+      await logLeadMessage(id, { direction: "outbound", channel: template.channel, text: template.renderedBody ?? template.body, templateId: template._id });
       notifyToast("Đã đánh dấu đã DM.");
       invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
       setError("");
@@ -2003,6 +2004,7 @@ const SETTING_TABS = [
   ["scores", "Điểm tiềm năng"],
   ["care", "Chăm sóc"],
   ["catalog", "Danh mục"],
+  ["contact", "Thông tin liên hệ"],
   ["kpi", "KPI"],
   ["notes", "Ghi chú hệ thống"],
 ] as const;
@@ -2214,6 +2216,20 @@ export function SystemSettings() {
             <CatalogSettings settings={settings} onSave={save} />
           </>
         )}
+        {tab === "contact" && <ContactInfoSettings
+          value={(settings.contactInfo as { websiteUrl?: string; instagramUrl?: string; whatsappNumber?: string } | undefined) ?? {}}
+          canEdit={session?.role === "admin"}
+          onSave={async (value) => {
+            try {
+              const saved = await updateContactInfo(value);
+              setSettings((current) => ({ ...current, contactInfo: saved }));
+              setError("");
+              notifyToast("Đã lưu thông tin liên hệ.");
+            } catch {
+              setError("Không lưu được thông tin liên hệ.");
+            }
+          }}
+        />}
         {tab === "notes" && (
           <section className="screen-card">
             <h2>Ghi chú hệ thống dùng chung</h2>
@@ -2574,11 +2590,30 @@ function TemplateSettings({
       {preview && <div className="template-preview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}>
         <section className="template-preview-modal" role="dialog" aria-modal="true" aria-labelledby="template-preview-title">
           <header className="template-preview-header"><div><h2 id="template-preview-title">{preview.name}</h2><p>{preview.channel === "instagram" ? "Instagram" : "WhatsApp"} · {preview.active ? "Đang bật" : "Đang tắt"}</p></div><button type="button" className="outline-button" onClick={() => setPreview(null)}>Đóng</button></header>
-          <div className="template-preview-content"><h3>Nội dung tiếng Anh</h3><p>{preview.body}</p><h3>Bản dịch tiếng Việt (chỉ admin)</h3><p>{preview.bodyVi?.trim() || "Chưa có bản dịch"}</p></div>
+          <div className="template-preview-content"><h3>Nội dung tiếng Anh</h3><p>{preview.renderedBody ?? preview.body}</p><h3>Bản dịch tiếng Việt (chỉ admin)</h3><p>{preview.bodyVi?.trim() || "Chưa có bản dịch"}</p></div>
         </section>
       </div>}
     </section>
   );
+}
+
+function ContactInfoSettings({ value, canEdit, onSave }: {
+  value: { websiteUrl?: string; instagramUrl?: string; whatsappNumber?: string };
+  canEdit: boolean;
+  onSave: (value: { websiteUrl: string; instagramUrl: string; whatsappNumber: string }) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState({ websiteUrl: value.websiteUrl ?? "", instagramUrl: value.instagramUrl ?? "", whatsappNumber: value.whatsappNumber ?? "" });
+  useEffect(() => setDraft({ websiteUrl: value.websiteUrl ?? "", instagramUrl: value.instagramUrl ?? "", whatsappNumber: value.whatsappNumber ?? "" }), [value.websiteUrl, value.instagramUrl, value.whatsappNumber]);
+  return <section className="screen-card contact-info-settings">
+    <h2>Thông tin liên hệ</h2>
+    <p className="subtle">Thông tin này tự gắn vào cuối nội dung tiếng Anh của mọi mẫu tin.</p>
+    <form className="contact-info-form" onSubmit={(event) => { event.preventDefault(); void onSave({ websiteUrl: draft.websiteUrl.trim(), instagramUrl: draft.instagramUrl.trim(), whatsappNumber: draft.whatsappNumber.trim() }); }}>
+      <label>Website<input type="url" value={draft.websiteUrl} readOnly={!canEdit} maxLength={500} placeholder="https://example.com" onChange={(event) => setDraft({ ...draft, websiteUrl: event.target.value })} /></label>
+      <label>Instagram<input type="url" value={draft.instagramUrl} readOnly={!canEdit} maxLength={500} placeholder="https://instagram.com/yourbrand" onChange={(event) => setDraft({ ...draft, instagramUrl: event.target.value })} /></label>
+      <label>WhatsApp<input type="tel" value={draft.whatsappNumber} readOnly={!canEdit} maxLength={40} placeholder="+1 555 123 4567" onChange={(event) => setDraft({ ...draft, whatsappNumber: event.target.value })} /></label>
+      {canEdit ? <button className="primary-button" type="submit">Lưu</button> : <p className="subtle">Chỉ admin được chỉnh sửa.</p>}
+    </form>
+  </section>;
 }
 
 function CatalogSettings({

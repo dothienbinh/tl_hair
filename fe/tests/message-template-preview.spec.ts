@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 const longBody = Array.from({ length: 35 }, (_, index) => `English paragraph ${index + 1}: ${'This is a long template preview sentence. '.repeat(5)}`).join('\n\n');
-const template = { _id: 'template-preview', name: 'Welcome Salon', channel: 'instagram', body: longBody, bodyVi: 'Xin chào salon', active: true, usageCount: 3, replyCount: 1 };
+const renderedBody = `${longBody}\n\nWebsite: https://example.com\nInstagram: https://instagram.com/example\nWhatsApp: +1 555 123 4567`;
+const template = { _id: 'template-preview', name: 'Welcome Salon', channel: 'instagram', body: longBody, renderedBody, bodyVi: 'Xin chào salon', active: true, usageCount: 3, replyCount: 1 };
 
 test('admin can preview a long template in a scrollable modal at 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -23,6 +24,9 @@ test('admin can preview a long template in a scrollable modal at 390px', async (
   await expect(dialog).toContainText('Instagram');
   await expect(dialog).toContainText('Đang bật');
   await expect(dialog).toContainText('Nội dung tiếng Anh');
+  await expect(dialog).toContainText('Website: https://example.com');
+  await expect(dialog).toContainText('Instagram: https://instagram.com/example');
+  await expect(dialog).toContainText('WhatsApp: +1 555 123 4567');
   await expect(dialog).toContainText('English paragraph 35');
   await expect(dialog).toContainText('Bản dịch tiếng Việt (chỉ admin)');
   await expect(dialog).toContainText('Xin chào salon');
@@ -39,7 +43,7 @@ test('admin can preview a long template in a scrollable modal at 390px', async (
   await page.getByRole('dialog').getByRole('button', { name: 'Đóng' }).click();
 });
 
-test('copying a template on lead detail copies only the English body', async ({ page, context }) => {
+test('copying a template on lead detail copies the English body with contact footer', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route('**/backend/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/backend/, '');
@@ -55,5 +59,5 @@ test('copying a template on lead detail copies only the English body', async ({ 
   await expect(page.getByRole('heading', { name: 'Copy Test Salon' })).toBeVisible();
   await page.getByLabel('Chọn mẫu tin').selectOption('template-preview');
   await page.getByRole('button', { name: 'Sao chép mẫu tin' }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(longBody);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(renderedBody);
 });

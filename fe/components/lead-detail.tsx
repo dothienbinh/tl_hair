@@ -183,7 +183,7 @@ export function LeadDetail({ id }: { id: string }) {
   async function copyTemplate() {
     const selected = templates.find((item) => item._id === templateId) ?? templates[0];
     if (!selected) { setNotice('Chưa có mẫu tin để sao chép.'); return; }
-    try { await navigator.clipboard.writeText(selected.body); setNotice('Đã sao chép mẫu tin.'); }
+    try { await navigator.clipboard.writeText(selected.renderedBody ?? selected.body); setNotice('Đã sao chép mẫu tin.'); }
     catch { setNotice('Không sao chép được mẫu tin.'); }
   }
 
@@ -289,7 +289,7 @@ export function LeadDetail({ id }: { id: string }) {
                               <option value="other">Khác</option>
                             </select>
                           )}
-                          {kind === 'outbound' && templates.length > 0 && <select className="select select--auto" aria-label="Mẫu tin" value={templateId} onChange={(event) => { setTemplateId(event.target.value); const selected = templates.find((item) => item._id === event.target.value); if (selected) { setText(selected.body); setChannel(selected.channel); } }}><option value="">Không dùng mẫu</option>{templates.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select>}
+                          {kind === 'outbound' && templates.length > 0 && <select className="select select--auto" aria-label="Mẫu tin" value={templateId} onChange={(event) => { setTemplateId(event.target.value); const selected = templates.find((item) => item._id === event.target.value); if (selected) { setText(selected.renderedBody ?? selected.body); setChannel(selected.channel); } }}><option value="">Không dùng mẫu</option>{templates.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select>}
                           <div className="segmented">
                             <button className={kind === 'outbound' ? 'is-active' : ''} type="button" onClick={() => setKind('outbound')}><ArrowUpRight size={14} />Đã gửi</button>
                             <button className={kind === 'inbound' ? 'is-active' : ''} type="button" onClick={() => setKind('inbound')}><ArrowDownLeft size={14} />Khách trả lời</button>

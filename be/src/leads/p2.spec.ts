@@ -118,13 +118,14 @@ describe('P2 lead behavior', () => {
 
   it('returns live usage and reply counts without attaching reply templates to inbound messages', async () => {
     const service = Object.create(LeadsService.prototype) as any;
-    const templates = [{ _id: 'template-1', active: true }];
+    const templates = [{ _id: 'template-1', active: true, body: 'Hello', bodyVi: 'Xin chào' }];
     const outbound = [{ leadId: 'lead-1', templateId: 'template-1', occurredAt: new Date('2026-12-17T10:00:00Z') }];
     const inbound = [{ leadId: 'lead-1', occurredAt: new Date('2026-12-17T11:00:00Z') }];
     const selected = (rows: any[]) => ({ select() { return this; }, sort() { return this; }, lean() { return this; }, exec: async () => rows });
     service.templateModel = { find: jest.fn(() => ({ sort() { return this; }, lean() { return this; }, exec: async () => templates })) };
+    service.settingsModel = { findOne: jest.fn(() => ({ lean() { return this; }, exec: async () => null })) };
     service.messageModel = { find: jest.fn((filter: any) => selected(filter.direction.$in.includes('outbound') ? outbound : inbound)) };
-    await expect(service.listTemplates()).resolves.toEqual([{ ...templates[0], usageCount: 1, replyCount: 1 }]);
+    await expect(service.listTemplates()).resolves.toEqual([{ _id: 'template-1', active: true, body: 'Hello', renderedBody: 'Hello', usageCount: 1, replyCount: 1 }]);
   });
 
   it('requires catalog DNC reasons and a note for Khác', async () => {

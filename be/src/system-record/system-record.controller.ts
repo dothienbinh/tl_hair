@@ -1,9 +1,10 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import { IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, IsUrl, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { CurrentActor } from '../auth/current-actor.decorator';
-import { Roles, Scopes } from '../auth/decorators';
+import { Authenticated, Roles, Scopes } from '../auth/decorators';
 import type { Actor } from '../auth/roles';
 import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
 import { SystemRecordService } from './system-record.service';
@@ -38,6 +39,12 @@ class UpdateTemplateDto {
   @IsOptional() @IsString() @MaxLength(4000) body?: string;
   @IsOptional() @IsString() @MaxLength(4000) bodyVi?: string;
   @IsOptional() @IsBoolean() active?: boolean;
+}
+
+export class ContactInfoDto {
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value) @IsString() @MaxLength(500) @ValidateIf((_object, value) => value !== '') @IsUrl({ protocols: ['http', 'https'], require_protocol: true }) websiteUrl: string;
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value) @IsString() @MaxLength(500) @ValidateIf((_object, value) => value !== '') @IsUrl({ protocols: ['http', 'https'], require_protocol: true }) instagramUrl: string;
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value) @IsString() @MaxLength(40) @ValidateIf((_object, value) => value !== '') @Matches(/^\+?[0-9](?:[0-9 ]*[0-9])?$/, { message: 'whatsappNumber chỉ gồm chữ số, dấu cách và dấu + ở đầu' }) whatsappNumber: string;
 }
 
 @Controller('api')
@@ -130,10 +137,25 @@ export class SystemRecordController {
   @Scopes('leads:read')
   settings() { return this.records.settings(); }
 
+  @Get('settings/contact-info')
+  @Authenticated()
+  contactInfo() { return this.records.contactInfo(); }
+
+  @Patch('settings/contact-info')
+  @Authenticated()
+  updateContactInfo(@Body() body: ContactInfoDto, @CurrentActor() actor: Actor) {
+    if (!isSessionAdmin(actor)) throw new ForbiddenException('Chỉ Admin đăng nhập bằng tài khoản mới được cập nhật thông tin liên hệ');
+    return this.records.updateContactInfo(body, actor);
+  }
+
   @Patch('settings/:key')
   @Roles('admin')
   @Scopes('users:manage')
   updateSetting(@Param('key') key: string, @Body() body: SettingsInputDto, @CurrentActor() actor: Actor) {
+    if (key === 'contactInfo') {
+      if (!isSessionAdmin(actor)) throw new ForbiddenException('Chỉ Admin đăng nhập bằng tài khoản mới được cập nhật thông tin liên hệ');
+      throw new BadRequestException('Dùng /api/settings/contact-info để cập nhật thông tin liên hệ');
+    }
     return this.records.updateSetting(key, body.value, actor);
   }
 

@@ -190,11 +190,13 @@ export type MessageTemplate = {
   name: string;
   channel: "instagram" | "whatsapp";
   body: string;
+  renderedBody?: string;
   bodyVi?: string;
   active: boolean;
   usageCount: number;
   replyCount: number;
 };
+export type ContactInfo = { websiteUrl: string; instagramUrl: string; whatsappNumber: string };
 export type SystemSetting = Record<string, Record<string, unknown>>;
 export type CrawlRecord = {
   _id: string;
@@ -373,6 +375,8 @@ export async function getCrawlHistory(): Promise<ApiResult<CrawlHistory[]>> {
 }
 
 export const getSystemSettings = () => request<SystemSetting>("/api/settings");
+export const updateContactInfo = (value: ContactInfo) =>
+  request<ContactInfo>("/api/settings/contact-info", { method: "PATCH", body: JSON.stringify(value) });
 export const updateSystemSetting = (
   key: string,
   value: Record<string, unknown>,

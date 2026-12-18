@@ -779,9 +779,11 @@ describe('sales lead workflow', () => {
     service.listMessages = jest.fn().mockResolvedValue([{ body: 'Xin chào' }]);
     service.listCommercial = jest.fn(async (_id, kind) => kind === 'order' ? [{ total: 20, cancelled: true }] : [{ quoteNumber: 'BG-1' }]);
     service.statusHistory = jest.fn().mockResolvedValue([{ to: 'contacted' }]);
+    service.listTemplates = jest.fn().mockResolvedValue([{ _id: 'template-1', body: 'Hello', renderedBody: 'Hello\n\nWebsite: https://example.com' }]);
     await expect(service.salesFullView('lead-full', actor)).resolves.toEqual({
       lead: { _id: 'lead-full', country: { code: 'US', name: 'Hoa Kỳ' } }, messages: [{ body: 'Xin chào' }],
       orders: [{ total: 20, cancelled: true }], quotes: [{ quoteNumber: 'BG-1' }], statusHistory: [{ to: 'contacted' }],
+      templates: [{ _id: 'template-1', body: 'Hello', renderedBody: 'Hello\n\nWebsite: https://example.com' }],
     });
     service.currentQueue.mockResolvedValue({ leads: [] });
     await expect(service.salesFullView('lead-full', { ...actor, id: 'sales-b' })).rejects.toBeInstanceOf(ForbiddenException);

@@ -38,6 +38,7 @@ import { ApiKey } from '../auth/schemas/api-key.schema';
 import { isNoOpStatusChange } from './status-history.util';
 import { SALES_TRACKING } from './sales-tracking.config';
 import { LeadContact, LeadDuplicateLink, MessageTemplate, Setting } from '../system-record/schemas';
+import { withRenderedBody } from '../system-record/contact-footer';
 import { createStartupIndexes } from '../migrations/startup-indexes';
 import { Quote } from '../pricing/pricing.schemas';
 
@@ -636,11 +637,11 @@ export class LeadsService implements OnModuleInit {
   async salesFullView(id: string, actor: Actor) {
     const lead = await this.findOne(id);
     await this.assertSalesReadAccess(lead, actor);
-    const [profile, messages, orders, quotes, statusHistory] = await Promise.all([
+    const [profile, messages, orders, quotes, statusHistory, templates] = await Promise.all([
       this.view(id, actor), this.listMessages(id), this.listCommercial(id, 'order', actor),
-      this.listCommercial(id, 'quote', actor), this.statusHistory(id, actor),
+      this.listCommercial(id, 'quote', actor), this.statusHistory(id, actor), this.listTemplates(),
     ]);
-    return { lead: profile, messages, orders, quotes, statusHistory };
+    return { lead: profile, messages, orders, quotes, statusHistory, templates };
   }
 
   private async assertSalesReadAccess(lead: LeadDocument, actor: Actor) {
@@ -673,7 +674,12 @@ export class LeadsService implements OnModuleInit {
   }
 
   async listTemplates() {
-    const templates = await this.templateModel.find({ active: true }).sort({ channel: 1, name: 1 }).lean().exec();
+    const [storedTemplates, contactSetting] = await Promise.all([
+      this.templateModel.find({ active: true }).sort({ channel: 1, name: 1 }).lean().exec(),
+      this.settingsModel.findOne({ key: 'contactInfo' }).lean().exec(),
+    ]);
+    const contact = contactSetting?.value as { websiteUrl?: string; instagramUrl?: string; whatsappNumber?: string } | undefined;
+    const templates = storedTemplates.map((template) => withRenderedBody(template, contact));
     const outbound = await this.messageModel.find({ direction: { $in: ['sent', 'outbound'] } }).select('leadId templateId occurredAt').sort({ occurredAt: 1 }).lean().exec();
     const inbound = await this.messageModel.find({ direction: { $in: ['inbound', 'received', 'reply'] } }).select('leadId occurredAt').sort({ occurredAt: 1 }).lean().exec();
     const usage = new Map<string, number>(); const replies = new Map<string, number>();
@@ -695,7 +701,10 @@ export class LeadsService implements OnModuleInit {
         }
       }
     }
-    return templates.map((template) => ({ ...template, usageCount: usage.get(String(template._id)) ?? 0, replyCount: replies.get(String(template._id)) ?? 0 }));
+    return templates.map((template) => {
+      const { bodyVi: _bodyVi, ...salesTemplate } = template;
+      return { ...salesTemplate, usageCount: usage.get(String(template._id)) ?? 0, replyCount: replies.get(String(template._id)) ?? 0 };
+    });
   }
 
   async releaseLead(id: string, actor: Actor) {

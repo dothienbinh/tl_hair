@@ -9,6 +9,7 @@ import { UpdateLeadContactDto } from '../leads/dto/update-lead-contact.dto';
 import { parseCityStateCountry } from '../imports/mappers/sheet';
 import { selectPhoneSource } from '../identity/normalize';
 import { CrawlDuplicate, CrawlRun, MessageTemplate, Setting, SystemNote } from './schemas';
+import { withRenderedBody, type ContactInfo } from './contact-footer';
 import { createStartupIndexes } from '../migrations/startup-indexes';
 
 @Injectable()
@@ -171,8 +172,26 @@ export class SystemRecordService implements OnModuleInit {
     return setting;
   }
 
+  async contactInfo(): Promise<ContactInfo> {
+    const setting = await this.settingsModel.findOne({ key: 'contactInfo' }).lean().exec();
+    return (setting?.value as ContactInfo | undefined) ?? { websiteUrl: '', instagramUrl: '', whatsappNumber: '' };
+  }
+
+  async updateContactInfo(input: ContactInfo, actor: Actor): Promise<ContactInfo> {
+    if (actor.kind !== 'user' || actor.role !== 'admin') throw new BadRequestException('Chỉ Admin được cập nhật thông tin liên hệ');
+    const value = {
+      websiteUrl: input.websiteUrl.trim(),
+      instagramUrl: input.instagramUrl.trim(),
+      whatsappNumber: input.whatsappNumber.trim(),
+    };
+    await this.settingsModel.findOneAndUpdate({ key: 'contactInfo' }, { $set: { value } }, { upsert: true, new: true, setDefaultsOnInsert: true }).exec();
+    await this.audit.record({ action: 'setting.update', actor, targetType: 'setting', targetId: 'contactInfo' });
+    return value;
+  }
+
   templates(includeInactive = false) {
-    return this.templatesModel.find(includeInactive ? {} : { active: true }).sort({ name: 1 }).lean().exec();
+    return Promise.all([this.templatesModel.find(includeInactive ? {} : { active: true }).sort({ name: 1 }).lean().exec(), this.contactInfo()])
+      .then(([rows, contact]) => rows.map((row) => withRenderedBody(row, contact)));
   }
 
   async createTemplate(input: { name: string; channel: string; body: string; bodyVi?: string; active?: boolean }, actor: Actor) {
@@ -180,7 +199,7 @@ export class SystemRecordService implements OnModuleInit {
     if (!['instagram', 'whatsapp'].includes(input.channel)) throw new BadRequestException('Kênh mẫu tin không hợp lệ');
     const template = await this.templatesModel.create({ name: input.name.trim(), channel: input.channel, body: input.body.trim(), ...(input.bodyVi !== undefined ? { bodyVi: input.bodyVi.trim() } : {}), active: input.active ?? true });
     await this.audit.record({ action: 'message_template.create', actor, targetType: 'message_template', targetId: template._id.toString() });
-    return template;
+    return withRenderedBody(template.toObject(), await this.contactInfo());
   }
 
   async updateTemplate(id: string, input: { name?: string; channel?: string; body?: string; bodyVi?: string; active?: boolean }, actor: Actor) {
@@ -195,7 +214,7 @@ export class SystemRecordService implements OnModuleInit {
     } }, { new: true, runValidators: true }).exec();
     if (!template) throw new NotFoundException('Không tìm thấy mẫu tin');
     await this.audit.record({ action: 'message_template.update', actor, targetType: 'message_template', targetId: id });
-    return template;
+    return withRenderedBody(template.toObject(), await this.contactInfo());
   }
 
   async listMissing(missing: string | undefined, actor: Actor, options: { page?: number; limit?: number; search?: string; status?: string } = {}) {

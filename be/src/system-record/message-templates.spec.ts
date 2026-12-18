@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { SystemRecordController } from './system-record.controller';
 import { MessageTemplateSchema } from './schemas';
 import { SalesApiController } from '../leads/leads.controller';
@@ -20,9 +20,11 @@ describe('message template private translation', () => {
     templates: jest.fn().mockResolvedValue([row]),
     createTemplate: jest.fn().mockResolvedValue(row),
     updateTemplate: jest.fn().mockResolvedValue(row),
+  contactInfo: jest.fn(),
+  updateContactInfo: jest.fn(),
   };
   const system = new SystemRecordController(records as any);
-  const leads = { listTemplates: jest.fn().mockResolvedValue([row]) };
+  const leads = { listTemplates: jest.fn().mockResolvedValue([{ ...row, renderedBody: 'Hello salon\n\nWebsite: https://example.com' }]) };
   const salesApi = new SalesApiController(leads as any);
 
   beforeEach(() => jest.clearAllMocks());
@@ -36,7 +38,7 @@ describe('message template private translation', () => {
       expect(hasBodyVi(response)).toBe(false);
     }
     const salesList = await salesApi.templates();
-    expect(salesList).toEqual([{ id: 'template-1', name: 'Hello', channel: 'instagram', body: 'Hello salon', usageCount: undefined, replyCount: undefined }]);
+    expect(salesList).toEqual([{ id: 'template-1', name: 'Hello', channel: 'instagram', body: 'Hello salon', renderedBody: 'Hello salon\n\nWebsite: https://example.com', usageCount: undefined, replyCount: undefined }]);
     expect(hasBodyVi(salesList)).toBe(false);
     const keyPatchResponse = await system.updateTemplate('template-1', { active: false }, adminKey);
     expect(hasBodyVi(keyPatchResponse)).toBe(false);
@@ -56,6 +58,20 @@ describe('message template private translation', () => {
   it('does not permit API key callers to write bodyVi through the controller', () => {
     expect(() => system.createTemplate({ bodyVi: 'translation' } as any, adminKey)).toThrow(ForbiddenException);
     expect(() => system.updateTemplate('template-1', { bodyVi: 'translation' }, sales)).toThrow(ForbiddenException);
+  });
+
+  it('returns renderedBody from message templates and rejects contact settings writes except from a session admin', async () => {
+    records.contactInfo = jest.fn().mockResolvedValue({ websiteUrl: 'https://example.com', instagramUrl: '', whatsappNumber: '' });
+    records.updateContactInfo = jest.fn().mockResolvedValue({ websiteUrl: '', instagramUrl: '', whatsappNumber: '' });
+    records.templates.mockResolvedValue([{ ...row, renderedBody: 'Hello salon\n\nWebsite: https://example.com' }]);
+    expect(await system.templates(undefined, sales)).toEqual([{ ...row, renderedBody: 'Hello salon\n\nWebsite: https://example.com' }].map(({ bodyVi: _bodyVi, ...item }) => item));
+    await expect(system.contactInfo()).resolves.toEqual({ websiteUrl: 'https://example.com', instagramUrl: '', whatsappNumber: '' });
+    await expect(system.updateContactInfo({ websiteUrl: '', instagramUrl: '', whatsappNumber: '' } as any, admin)).resolves.toEqual({ websiteUrl: '', instagramUrl: '', whatsappNumber: '' });
+    for (const actor of [sales, salesKey, adminKey]) {
+      expect(() => system.updateContactInfo({ websiteUrl: '', instagramUrl: '', whatsappNumber: '' } as any, actor)).toThrow(ForbiddenException);
+    }
+    expect(() => system.updateSetting('contactInfo', { value: {} } as any, admin)).toThrow(BadRequestException);
+    expect(() => system.updateSetting('contactInfo', { value: {} } as any, adminKey)).toThrow(ForbiddenException);
   });
 
   it('has no template document nested in the lead message, history, full or report response shapes', () => {
