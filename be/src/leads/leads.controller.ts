@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CurrentActor } from '../auth/current-actor.decorator';
@@ -19,6 +19,14 @@ import { LeadsService } from './leads.service';
 @Controller('leads')
 export class LeadsController {
   constructor(private readonly leads: LeadsService) {}
+
+  @Post('release-all-sales')
+  @Roles('admin')
+  @Scopes('leads:update_status')
+  releaseAllSales(@CurrentActor() actor: Actor) {
+    if (actor.kind !== 'user' || actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin đăng nhập bằng tài khoản mới được thu hồi khách Sales');
+    return this.leads.releaseAllSales(actor);
+  }
 
   @Post()
   @Roles('admin', 'lead_finder')

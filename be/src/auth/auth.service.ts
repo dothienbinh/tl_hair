@@ -405,7 +405,7 @@ export class AuthService implements OnModuleInit {
       targetId: key._id.toString(),
       metadata: { scopes: key.scopes },
     });
-    const linkedUser = key.linkedUserId ? await this.users.findById(key.linkedUserId).select('name').lean().exec() : null;
+    const linkedUser = key.linkedUserId ? await this.users.findById(key.linkedUserId).select('name role').lean().exec() : null;
     const result: Actor = {
       kind: 'bot',
       id: key._id.toString(),
@@ -415,6 +415,7 @@ export class AuthService implements OnModuleInit {
       label: key.name,
       linkedUserId: key.linkedUserId,
       linkedUserLabel: linkedUser?.name,
+      linkedUserRole: linkedUser?.role,
     };
     this.apiKeyActorCache.set(presentedHash, { actor: result, expiresAt: Date.now() + 60_000 });
     return result;

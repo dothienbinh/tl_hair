@@ -25,6 +25,10 @@ class SettingsInputDto {
   @IsObject() value: Record<string, unknown>;
 }
 
+export class SalesActiveDto {
+  @IsBoolean() salesActive: boolean;
+}
+
 class TemplateDto {
   @IsString() @MaxLength(120) name: string;
   @IsIn(['instagram', 'whatsapp']) channel: string;
@@ -148,10 +152,25 @@ export class SystemRecordController {
     return this.records.updateContactInfo(body, actor);
   }
 
+  @Get('settings/sales-active')
+  @Authenticated()
+  salesActive() { return this.records.salesActive(); }
+
+  @Patch('settings/sales-active')
+  @Authenticated()
+  updateSalesActive(@Body() body: SalesActiveDto, @CurrentActor() actor: Actor) {
+    if (!isSessionAdmin(actor)) throw new ForbiddenException('Chỉ Admin đăng nhập bằng tài khoản mới được thay đổi trạng thái Sales');
+    return this.records.updateSalesActive(body.salesActive, actor);
+  }
+
   @Patch('settings/:key')
   @Roles('admin')
   @Scopes('users:manage')
   updateSetting(@Param('key') key: string, @Body() body: SettingsInputDto, @CurrentActor() actor: Actor) {
+    if (key === 'salesActive') {
+      if (!isSessionAdmin(actor)) throw new ForbiddenException('Chỉ Admin đăng nhập bằng tài khoản mới được thay đổi trạng thái Sales');
+      throw new BadRequestException('Dùng /api/settings/sales-active để cập nhật trạng thái Sales');
+    }
     if (key === 'contactInfo') {
       if (!isSessionAdmin(actor)) throw new ForbiddenException('Chỉ Admin đăng nhập bằng tài khoản mới được cập nhật thông tin liên hệ');
       throw new BadRequestException('Dùng /api/settings/contact-info để cập nhật thông tin liên hệ');

@@ -42,7 +42,8 @@ function context(method: (...args: unknown[]) => unknown, request: Record<string
 
 describe('AccessGuard', () => {
   const authenticate = jest.fn<Promise<Actor | null>, [unknown]>();
-  const guard = new AccessGuard(new Reflector(), { authenticate } as never);
+  const settings = { findOne: () => ({ lean() { return this; }, exec: async () => null }) };
+  const guard = new AccessGuard(new Reflector(), { authenticate } as never, settings as never);
 
   beforeEach(() => authenticate.mockReset());
 

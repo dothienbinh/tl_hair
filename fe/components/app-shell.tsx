@@ -12,6 +12,7 @@ import {
   Activity,
   Calculator,
   Tag,
+  MessageSquareText,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -39,6 +40,7 @@ const nav = [
   },
   { href: "/theo-doi-sales", icon: Activity, label: "Theo dõi Sales" },
   { href: "/bao-gia", icon: Calculator, label: "Báo giá" },
+  { href: "/mau-tin", icon: MessageSquareText, label: "Mẫu tin" },
   {
     href: "/crawl-history",
     icon: History,
@@ -72,6 +74,7 @@ export function AppShell({
   children,
   heading,
   eyebrow,
+  salesTraining,
 }: {
   title: string;
   description?: string;
@@ -80,12 +83,13 @@ export function AppShell({
   actions?: ReactNode;
   eyebrow?: string;
   heading?: ReactNode;
+  salesTraining?: boolean;
 }) {
   const shellContext = useContext(ShellContext);
   if (shellContext) {
     return <NestedAppShell context={shellContext} title={title} actions={actions} heading={heading} eyebrow={eyebrow}>{children}</NestedAppShell>;
   }
-  return <ShellFrame title={title} actions={actions} heading={heading} eyebrow={eyebrow}>{children}</ShellFrame>;
+  return <ShellFrame title={title} actions={actions} heading={heading} eyebrow={eyebrow} salesTraining={salesTraining}>{children}</ShellFrame>;
 }
 
 function NestedAppShell({
@@ -107,8 +111,9 @@ function ShellFrame({
   actions: initialActions,
   heading: initialHeading,
   eyebrow: initialEyebrow,
+  salesTraining = false,
   children,
-}: PageHeader & { children: ReactNode }) {
+}: PageHeader & { children: ReactNode; salesTraining?: boolean }) {
   const pathname = usePathname();
   const session = useSession();
   const [pageHeader, setPageHeader] = useState<PageHeader>({
@@ -121,9 +126,9 @@ function ShellFrame({
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [leadsListUrl, setLeadsListUrl] = useState("/leads");
   const menuRef = useRef<HTMLDivElement>(null);
-  const links = nav.filter(
-    (item) => !session || canAccessNav(session.role, item.href as NavHref),
-  );
+  const links = nav.filter((item) => salesTraining
+    ? ["/bao-gia", "/mau-tin"].includes(item.href)
+    : !session || canAccessNav(session.role, item.href as NavHref));
   const shellContext = useMemo(() => ({ setHeader: setPageHeader }), []);
 
   useEffect(() => {

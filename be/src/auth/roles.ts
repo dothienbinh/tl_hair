@@ -65,6 +65,7 @@ export type Actor = {
   keyId?: string;
   linkedUserId?: string;
   linkedUserLabel?: string;
+  linkedUserRole?: Role;
   mustChangePassword?: boolean;
 };
 

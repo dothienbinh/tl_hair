@@ -276,6 +276,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.text();
     const parsed = parseError(body, response.status);
+    if (response.status === 423 && typeof window !== 'undefined') window.dispatchEvent(new Event('sales-paused'));
     throw new ApiError(parsed.message, response.status, parsed.code);
   }
   if (response.status === 204) return undefined as T;
@@ -375,6 +376,10 @@ export async function getCrawlHistory(): Promise<ApiResult<CrawlHistory[]>> {
 }
 
 export const getSystemSettings = () => request<SystemSetting>("/api/settings");
+export const getSalesActive = () => request<{ salesActive: boolean }>("/api/settings/sales-active");
+export const updateSalesActive = (salesActive: boolean) =>
+  request<{ salesActive: boolean }>("/api/settings/sales-active", { method: "PATCH", body: JSON.stringify({ salesActive }) });
+export const releaseAllSalesLeads = () => request<{ releasedCount: number }>("/leads/release-all-sales", { method: "POST" });
 export const updateContactInfo = (value: ContactInfo) =>
   request<ContactInfo>("/api/settings/contact-info", { method: "PATCH", body: JSON.stringify(value) });
 export const updateSystemSetting = (

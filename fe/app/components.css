@@ -304,3 +304,19 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex-shrink: 0; }
 .lost-dialog__confirm{border:1px solid var(--primary,#2F6FDE);background:var(--primary,#2F6FDE);color:#fff}
 .lost-dialog__confirm:disabled,.lost-dialog__cancel:disabled{opacity:.55;cursor:default}
 .lost-dialog__error{margin:0;color:var(--danger,#DC2626);font-size:13px}
+.sales-active-setting{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.sales-active-setting h2{margin:0 0 5px}.sales-active-setting p{margin:0;color:var(--text-muted,#64748b);font-size:13px}
+.sales-active-toggle{display:inline-flex;align-items:center;gap:9px;min-width:84px;padding:7px 12px;border:1px solid #cbd5e1;border-radius:999px;background:#f1f5f9;color:#475569;font-weight:700;cursor:pointer}
+.sales-active-toggle span{width:13px;height:13px;border-radius:50%;background:#94a3b8}.sales-active-toggle.is-on{border-color:#15803d;background:#f0fdf4;color:#166534}.sales-active-toggle.is-on span{background:#16a34a}.sales-active-toggle:disabled{opacity:.6;cursor:wait}
+.sales-paused-screen{min-height:100dvh;display:grid;place-items:center;padding:24px;background:#f5f7fb}.sales-paused-card{width:min(100%,460px);padding:32px;border:1px solid #e2e8f0;border-radius:16px;background:#fff;text-align:center;box-shadow:0 12px 40px #0f172a12}.sales-paused-card h1{margin:0 0 12px;color:#172554;font-size:24px}.sales-paused-card p{margin:0 0 22px;color:#475569;line-height:1.6}.sales-paused-card button{min-height:42px;padding:0 18px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;font-weight:700;cursor:pointer}
+@media(max-width:480px){.sales-active-setting{align-items:flex-start;flex-direction:column}.sales-active-toggle{align-self:flex-start}.sales-paused-card{padding:26px 20px}}
+.sales-training-banner { margin: 12px 18px 0; padding: 12px 16px; border: 1px solid #e6b84c; border-radius: 12px; background: #fff6d9; color: #684b00; font-weight: 700; }
+.sales-training-blocked { max-width: 620px; margin: 48px auto; padding: 24px; border: 1px solid #e5c979; border-radius: 16px; background: #fffaf0; }
+.sales-training-blocked a { display: inline-block; margin-top: 10px; }
+.training-templates { display: grid; gap: 14px; }
+.training-templates .screen-card { padding: 18px; }
+.training-templates pre { overflow-wrap: anywhere; white-space: pre-wrap; font: inherit; }
+.confirm-overlay { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(15 23 42 / 48%); }
+.confirm-dialog { width: min(100%, 480px); padding: 22px; border-radius: 16px; background: white; box-shadow: 0 20px 60px rgb(15 23 42 / 25%); }
+.confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+@media (max-width: 480px) { .sales-training-banner { margin: 8px 10px 0; padding: 11px 12px; } .confirm-dialog { padding: 18px; } }

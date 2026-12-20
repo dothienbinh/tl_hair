@@ -91,6 +91,27 @@ export class LeadsService implements OnModuleInit {
     await createStartupIndexes([this.leadModel, this.messageModel, this.crawlHistoryModel]);
   }
 
+  async releaseAllSales(actor: Actor): Promise<{ releasedCount: number }> {
+    const salesUsers = this.userModel ? await this.userModel.find({ role: 'sales_lead' }).select('_id').lean().exec() : [];
+    const userIds = salesUsers.map((user) => String(user._id));
+    const salesKeys = this.apiKeyModel ? await this.apiKeyModel.find({ $or: [{ role: 'sales_lead' }, { linkedUserId: { $in: userIds } }] }).select('_id').lean().exec() : [];
+    const actorIds = [...userIds, ...salesKeys.map((key) => String(key._id))];
+    if (!actorIds.length) {
+      await this.audit.record({ action: 'lead.release_all_sales', actor, targetType: 'lead', targetId: 'sales-assignments', metadata: { releasedCount: 0 } });
+      return { releasedCount: 0 };
+    }
+    const selector = { $or: [
+      { ownerId: { $in: actorIds } }, { assignedTo: { $in: actorIds } }, { holdBy: { $in: actorIds } },
+    ] };
+    const result = await this.leadModel.updateMany(selector, { $unset: {
+      ownerId: 1, ownerLabel: 1, assignedTo: 1, assignedToLabel: 1,
+      holdBy: 1, holdByLabel: 1, holdUntil: 1, holdClaimedAt: 1,
+    } }).exec();
+    const releasedCount = result.modifiedCount ?? 0;
+    await this.audit.record({ action: 'lead.release_all_sales', actor, targetType: 'lead', targetId: 'sales-assignments', metadata: { releasedCount } });
+    return { releasedCount };
+  }
+
   async importLeads(leads: CreateLeadDto[], actor?: Actor) {
     const results = [];
     for (const lead of leads) {

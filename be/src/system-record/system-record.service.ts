@@ -177,6 +177,17 @@ export class SystemRecordService implements OnModuleInit {
     return (setting?.value as ContactInfo | undefined) ?? { websiteUrl: '', instagramUrl: '', whatsappNumber: '' };
   }
 
+  async salesActive(): Promise<{ salesActive: boolean }> {
+    const setting = await this.settingsModel.findOne({ key: 'salesActive' }).lean().exec();
+    return { salesActive: setting ? (setting.value as { salesActive?: unknown })?.salesActive === true : true };
+  }
+
+  async updateSalesActive(salesActive: boolean, actor: Actor): Promise<{ salesActive: boolean }> {
+    await this.settingsModel.findOneAndUpdate({ key: 'salesActive' }, { $set: { value: { salesActive } } }, { upsert: true, new: true, setDefaultsOnInsert: true }).exec();
+    await this.audit.record({ action: 'setting.update', actor, targetType: 'setting', targetId: 'salesActive' });
+    return { salesActive };
+  }
+
   async updateContactInfo(input: ContactInfo, actor: Actor): Promise<ContactInfo> {
     if (actor.kind !== 'user' || actor.role !== 'admin') throw new BadRequestException('Chỉ Admin được cập nhật thông tin liên hệ');
     const value = {
