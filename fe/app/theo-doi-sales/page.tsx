@@ -599,7 +599,7 @@ export default function SalesTrackingPage() {
           </div>
         )}
 
-        {error && (
+        {tab !== "controls" && error && (
           <div className="sales-tracking__error" role="alert">
             {error}{" "}
             <button type="button" onClick={() => void load()}>
@@ -649,7 +649,7 @@ export default function SalesTrackingPage() {
         {tab === "contacted" && (
           <Rows rows={rows.items ?? []} kind="contacted" />
         )}
-        {tab !== "queue" && (
+        {tab !== "controls" && tab !== "queue" && (
           <div className="sales-tracking__pagination">
             <span>
               Hiển thị{" "}
@@ -669,7 +669,7 @@ export default function SalesTrackingPage() {
             </button>
           </div>
         )}
-        {tab !== "queue" && (rows.items?.length ?? 0) === 0 && !error && (
+        {tab !== "controls" && tab !== "queue" && (rows.items?.length ?? 0) === 0 && !error && (
           <div className="sales-tracking__empty">
             {tab === "upcoming"
               ? "Không có lead sắp vào hàng đợi."
