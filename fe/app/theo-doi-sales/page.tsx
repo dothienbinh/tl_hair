@@ -7,6 +7,7 @@ import { useSession } from "../../components/session-context";
 import { request } from "../../lib/api";
 import { categoryLabel } from "../../lib/presentation";
 import { todayInVietnam } from "../../lib/sales-tracking";
+import { SalesControls } from "../../components/sales-controls";
 
 type Stat = {
   userId: string;
@@ -45,8 +46,9 @@ type Payload = {
   note?: string;
 };
 
-type Tab = "upcoming" | "queue" | "contacted";
-type TabCounts = Record<Tab, number>;
+type Tab = "upcoming" | "queue" | "contacted" | "controls";
+type DataTab = Exclude<Tab, "controls">;
+type TabCounts = Record<DataTab, number>;
 
 const STATUSES: Record<string, string> = {
   new: "Mới",
@@ -203,6 +205,7 @@ export default function SalesTrackingPage() {
   );
 
   const load = useCallback(async () => {
+    if (tab === "controls") return;
     if (dateError || invalidRange) {
       setError(dateError || "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
       return;
@@ -406,7 +409,7 @@ export default function SalesTrackingPage() {
           </div>
         </section>
 
-        <nav className="sales-tracking__tabs" aria-label="Các danh sách sales">
+        <nav className="sales-tracking__tabs" aria-label="Các tab Theo dõi Sales">
           {(
             [
               ["upcoming", "Sắp vào hàng đợi"],
@@ -427,9 +430,22 @@ export default function SalesTrackingPage() {
               <span>{tabCounts[key]}</span>
             </button>
           ))}
+          {isAdmin && (
+            <button
+              type="button"
+              key="controls"
+              className={tab === "controls" ? "active" : ""}
+              aria-current={tab === "controls" ? "page" : undefined}
+              onClick={() => setTab("controls")}
+            >
+              <span className="sales-tracking__tab-label">Bật/tắt Sales</span>
+            </button>
+          )}
         </nav>
 
-        {tab === "contacted" && (
+        {isAdmin && tab === "controls" && <SalesControls />}
+
+        {tab !== "controls" && tab === "contacted" && (
           <>
             <div className="sales-tracking__datebar">
               <strong>Ngày tiếp cận</strong>
@@ -591,7 +607,7 @@ export default function SalesTrackingPage() {
             </button>
           </div>
         )}
-        {tab === "upcoming" && (
+        {tab !== "controls" && tab === "upcoming" && (
           <>
             <p className="sales-tracking__note">
               {rows.note ??
@@ -600,7 +616,7 @@ export default function SalesTrackingPage() {
             <Rows rows={rows.items ?? []} kind="upcoming" />
           </>
         )}
-        {tab === "queue" && (
+        {tab !== "controls" && tab === "queue" && (
           <>
             <Rows rows={rows.held ?? []} kind="held" />
             <div className="sales-tracking__queue-heading">

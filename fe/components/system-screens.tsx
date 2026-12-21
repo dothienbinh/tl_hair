@@ -35,10 +35,7 @@ import {
   getStatusHistory,
   getSystemNotes,
   getSystemSettings,
-  getSalesActive,
   updateContactInfo,
-  updateSalesActive,
-  releaseAllSalesLeads,
   updateLeadContactDetails,
   updateLeadNote,
   getUsers,
@@ -2034,10 +2031,6 @@ export function SystemSettings() {
   const [error, setError] = useState("");
   const [secret, setSecret] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [salesActive, setSalesActive] = useState(true);
-  const [salesActiveSaving, setSalesActiveSaving] = useState(false);
-  const [releaseConfirm, setReleaseConfirm] = useState(false);
-  const [releaseSaving, setReleaseSaving] = useState(false);
   const load = () =>
     Promise.all([
       getUsers(),
@@ -2045,15 +2038,13 @@ export function SystemSettings() {
       getSystemSettings(),
       getMessageTemplates(true),
       getSystemNotes(),
-      getSalesActive(),
     ])
-      .then(([u, k, s, t, n, salesStatus]) => {
+      .then(([u, k, s, t, n]) => {
         setUsers(u);
         setKeys(k);
         setSettings(s);
         setTemplates(t);
         setNotes(n);
-        setSalesActive(salesStatus.salesActive);
         setLoaded(true);
       })
       .catch(() => { setError("Không tải được dữ liệu cài đặt."); setLoaded(true); });
@@ -2084,19 +2075,6 @@ export function SystemSettings() {
     <AppShell title="Cài đặt">
       <div className={`page-body list-page settings-page${tab === "catalog" ? " settings-page--catalog" : ""}`}>
         {error && <p className="notice">{error}</p>}
-        <section className="screen-card sales-active-setting">
-          <div><h2>Sales hoạt động</h2><p>{salesActive ? "Đang bật — sales làm việc bình thường" : "Đang tắt — sales đang tạm dừng"}</p></div>
-          <button type="button" className={`sales-active-toggle${salesActive ? " is-on" : ""}`} role="switch" aria-checked={salesActive} aria-label="Sales hoạt động" disabled={!loaded || salesActiveSaving} onClick={() => {
-            const next = !salesActive;
-            setSalesActiveSaving(true);
-            updateSalesActive(next).then((result) => { setSalesActive(result.salesActive); setError(""); }).catch(() => setError("Không cập nhật được trạng thái Sales.")).finally(() => setSalesActiveSaving(false));
-          }}><span />{salesActive ? "Bật" : "Tắt"}</button>
-        </section>
-        <section className="screen-card sales-active-setting">
-          <div><h2>Thu hồi hết khách của sales</h2><p>Trả khách được giao hoặc đang giữ về kho chung. Không đổi trạng thái hay lịch sử.</p></div>
-          <button type="button" className="outline-button" disabled={!loaded || releaseSaving} onClick={() => setReleaseConfirm(true)}>Thu hồi khách</button>
-        </section>
-        {releaseConfirm && <div className="confirm-overlay" role="presentation"><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="release-sales-title"><h2 id="release-sales-title">Thu hồi hết khách của sales?</h2><p>Mọi khách đang được giao hoặc giữ bởi Sales sẽ về kho chung.</p><div className="confirm-actions"><button type="button" className="outline-button" onClick={() => setReleaseConfirm(false)}>Hủy</button><button type="button" className="danger-button" disabled={releaseSaving} onClick={() => { setReleaseSaving(true); releaseAllSalesLeads().then(({ releasedCount }) => { setError(`Đã thu hồi ${releasedCount} khách về kho chung.`); }).catch(() => setError("Không thu hồi được khách Sales.")).finally(() => { setReleaseSaving(false); setReleaseConfirm(false); }); }}>Xác nhận thu hồi</button></div></section></div>}
         <div className="tabs settings-tabs">
           {SETTING_TABS.map(([id, label]) => (
             <button

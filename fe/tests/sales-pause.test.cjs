@@ -5,14 +5,26 @@ const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
-test('admin settings expose one responsive Sales active switch', () => {
-  const source = read('components/system-screens.tsx');
+test('shared Sales controls expose a responsive switch and update its state', () => {
+  const source = read('components/sales-controls.tsx');
   const css = read('app/components.css');
-  assert.match(source, /role="switch" aria-checked=\{salesActive\} aria-label="Sales hoạt động"/);
+  assert.match(source, /role="switch"\s+aria-checked=\{salesActive\}\s+aria-label="Sales hoạt động"/);
   assert.match(source, /Đang bật — sales làm việc bình thường/);
   assert.match(source, /Đang tắt — sales đang tạm dừng/);
   assert.match(source, /updateSalesActive\(next\)/);
   assert.match(css, /@media\(max-width:480px\).*sales-active-setting/s);
+});
+
+test('Sales tracking exposes the controls tab and content only to admins', () => {
+  const page = read('app/theo-doi-sales/page.tsx');
+  assert.match(page, /\{isAdmin && \(/);
+  assert.match(page, /<span className="sales-tracking__tab-label">Bật\/tắt Sales<\/span>/);
+  assert.match(page, /\{isAdmin && tab === "controls" && <SalesControls \/>\}/);
+});
+
+test('settings no longer include Sales active or release controls', () => {
+  const settings = read('components/system-screens.tsx');
+  assert.doesNotMatch(settings, /Sales hoạt động|Thu hồi hết khách của sales|Thu hồi khách/);
 });
 
 test('sales pause keeps the shell for training, restricts direct customer pages, and polls', () => {
@@ -33,8 +45,8 @@ test('training offers read-only templates and hides customer navigation', () => 
   assert.doesNotMatch(page, /bodyVi/);
 });
 
-test('admin settings provide release action with confirmation and count', () => {
-  const source = read('components/system-screens.tsx');
+test('shared Sales controls provide release action with confirmation and count', () => {
+  const source = read('components/sales-controls.tsx');
   assert.match(source, /Thu hồi hết khách của sales/);
   assert.match(source, /role="dialog" aria-modal="true"/);
   assert.match(source, /releaseAllSalesLeads\(\)/);
