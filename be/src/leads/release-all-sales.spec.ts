@@ -38,5 +38,6 @@ describe('release all sales leads', () => {
     } });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'lead.release_all_sales', metadata: { releasedCount: 2 } }));
     expect(leadModel.updateMany.mock.calls[0][1].$unset).not.toHaveProperty('status');
+    expect(leadModel.updateMany.mock.calls[0][1].$unset).not.toHaveProperty('contacted_by');
   });
 });

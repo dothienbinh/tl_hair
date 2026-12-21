@@ -378,7 +378,7 @@ export async function getCrawlHistory(): Promise<ApiResult<CrawlHistory[]>> {
 export const getSystemSettings = () => request<SystemSetting>("/api/settings");
 export const getSalesActive = () => request<{ salesActive: boolean }>("/api/settings/sales-active");
 export const updateSalesActive = (salesActive: boolean) =>
-  request<{ salesActive: boolean }>("/api/settings/sales-active", { method: "PATCH", body: JSON.stringify({ salesActive }) });
+  request<{ salesActive: boolean; releasedCount?: number }>("/api/settings/sales-active", { method: "PATCH", body: JSON.stringify({ salesActive }) });
 export const releaseAllSalesLeads = () => request<{ releasedCount: number }>("/leads/release-all-sales", { method: "POST" });
 export const updateContactInfo = (value: ContactInfo) =>
   request<ContactInfo>("/api/settings/contact-info", { method: "PATCH", body: JSON.stringify(value) });

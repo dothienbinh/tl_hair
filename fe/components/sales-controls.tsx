@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getSalesActive, releaseAllSalesLeads, updateSalesActive } from "../lib/api";
+import { getSalesActive, updateSalesActive } from "../lib/api";
 
 export function SalesControls() {
   const [salesActive, setSalesActive] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [salesActiveSaving, setSalesActiveSaving] = useState(false);
-  const [releaseConfirm, setReleaseConfirm] = useState(false);
-  const [releaseSaving, setReleaseSaving] = useState(false);
+  const [turnOffConfirm, setTurnOffConfirm] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -21,25 +20,24 @@ export function SalesControls() {
   }, []);
 
   function toggleSales() {
-    const next = !salesActive;
-    setSalesActiveSaving(true);
-    updateSalesActive(next)
-      .then(({ salesActive: current }) => {
-        setSalesActive(current);
-        setMessage("");
-      })
-      .catch(() => setMessage("Không cập nhật được trạng thái Sales."))
-      .finally(() => setSalesActiveSaving(false));
+    if (salesActive) {
+      setTurnOffConfirm(true);
+      return;
+    }
+    saveSalesActive(true);
   }
 
-  function releaseSalesLeads() {
-    setReleaseSaving(true);
-    releaseAllSalesLeads()
-      .then(({ releasedCount }) => setMessage(`Đã thu hồi ${releasedCount} khách về kho chung.`))
-      .catch(() => setMessage("Không thu hồi được khách Sales."))
+  function saveSalesActive(next: boolean) {
+    setSalesActiveSaving(true);
+    updateSalesActive(next)
+      .then(({ salesActive: current, releasedCount }) => {
+        setSalesActive(current);
+        setMessage(next ? "" : `Đã tắt Sales và thu hồi ${releasedCount ?? 0} khách về kho chung.`);
+      })
+      .catch(() => setMessage("Không cập nhật được trạng thái Sales."))
       .finally(() => {
-        setReleaseSaving(false);
-        setReleaseConfirm(false);
+        setSalesActiveSaving(false);
+        setTurnOffConfirm(false);
       });
   }
 
@@ -49,7 +47,7 @@ export function SalesControls() {
       <section className="screen-card sales-active-setting">
         <div>
           <h2>Sales hoạt động</h2>
-          <p>{salesActive ? "Đang bật — sales làm việc bình thường" : "Đang tắt — sales đang tạm dừng"}</p>
+          <p>{salesActive ? "Đang bật — sales làm việc bình thường. Tắt Sales sẽ thu hồi khách sales đang giữ/được giao về kho chung." : "Đang tắt — sales đang tạm dừng. Khách sales đang giữ/được giao đã được thu hồi về kho chung."}</p>
         </div>
         <button
           type="button"
@@ -63,23 +61,14 @@ export function SalesControls() {
           <span />{salesActive ? "Bật" : "Tắt"}
         </button>
       </section>
-      <section className="screen-card sales-active-setting">
-        <div>
-          <h2>Thu hồi hết khách của sales</h2>
-          <p>Trả khách được giao hoặc đang giữ về kho chung. Không đổi trạng thái hay lịch sử.</p>
-        </div>
-        <button type="button" className="outline-button" disabled={!loaded || releaseSaving} onClick={() => setReleaseConfirm(true)}>
-          Thu hồi khách
-        </button>
-      </section>
-      {releaseConfirm && (
+      {turnOffConfirm && (
         <div className="confirm-overlay" role="presentation">
           <section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="release-sales-title">
-            <h2 id="release-sales-title">Thu hồi hết khách của sales?</h2>
-            <p>Mọi khách đang được giao hoặc giữ bởi Sales sẽ về kho chung.</p>
+            <h2 id="release-sales-title">Tắt Sales?</h2>
+            <p>Tắt sales sẽ thu hồi toàn bộ khách sales đang giữ/được giao về kho chung</p>
             <div className="confirm-actions">
-              <button type="button" className="outline-button" onClick={() => setReleaseConfirm(false)}>Hủy</button>
-              <button type="button" className="danger-button" disabled={releaseSaving} onClick={releaseSalesLeads}>Xác nhận thu hồi</button>
+              <button type="button" className="outline-button" onClick={() => setTurnOffConfirm(false)}>Hủy</button>
+              <button type="button" className="danger-button" disabled={salesActiveSaving} onClick={() => saveSalesActive(false)}>Xác nhận tắt Sales</button>
             </div>
           </section>
         </div>

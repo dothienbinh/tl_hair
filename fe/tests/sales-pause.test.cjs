@@ -45,12 +45,14 @@ test('training offers read-only templates and hides customer navigation', () => 
   assert.doesNotMatch(page, /bodyVi/);
 });
 
-test('shared Sales controls provide release action with confirmation and count', () => {
+test('shared Sales controls confirm pause, cancel without calling API, and report released count', () => {
   const source = read('components/sales-controls.tsx');
-  assert.match(source, /Thu hồi hết khách của sales/);
   assert.match(source, /role="dialog" aria-modal="true"/);
-  assert.match(source, /releaseAllSalesLeads\(\)/);
-  assert.match(source, /Đã thu hồi \$\{releasedCount\} khách/);
+  assert.match(source, /Tắt sales sẽ thu hồi toàn bộ khách sales đang giữ\/được giao về kho chung/);
+  assert.match(source, /onClick=\{\(\) => setTurnOffConfirm\(false\)\}>Hủy/);
+  assert.match(source, /onClick=\{\(\) => saveSalesActive\(false\)\}/);
+  assert.match(source, /Đã tắt Sales và thu hồi \$\{releasedCount \?\? 0\} khách về kho chung\./);
+  assert.doesNotMatch(source, /Thu hồi khách|releaseAllSalesLeads/);
 });
 
 test('any API 423 switches sales into the pause screen', () => {

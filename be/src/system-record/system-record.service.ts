@@ -182,9 +182,14 @@ export class SystemRecordService implements OnModuleInit {
     return { salesActive: setting ? (setting.value as { salesActive?: unknown })?.salesActive === true : true };
   }
 
-  async updateSalesActive(salesActive: boolean, actor: Actor): Promise<{ salesActive: boolean }> {
+  async updateSalesActive(salesActive: boolean, actor: Actor): Promise<{ salesActive: boolean; releasedCount?: number }> {
     await this.settingsModel.findOneAndUpdate({ key: 'salesActive' }, { $set: { value: { salesActive } } }, { upsert: true, new: true, setDefaultsOnInsert: true }).exec();
     await this.audit.record({ action: 'setting.update', actor, targetType: 'setting', targetId: 'salesActive' });
+    if (!salesActive) {
+      // Persist the pause first. If release fails, the API rejects and a repeated PATCH false retries release.
+      const { releasedCount } = await this.leads.releaseAllSales(actor);
+      return { salesActive, releasedCount };
+    }
     return { salesActive };
   }
 
