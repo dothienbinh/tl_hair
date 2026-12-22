@@ -647,3 +647,16 @@ describe('SalesTrackingService', () => {
     ]);
   });
 });
+
+describe('SalesTrackingService date range validation', () => {
+  it('accepts 366 calendar days and rejects longer ranges', () => {
+    const svc = Object.create(SalesTrackingService.prototype) as any;
+    expect(() => svc.range('2025-01-01', '2026-01-01')).not.toThrow();
+    expect(() => svc.range('2025-01-01', '2026-01-02')).toThrow(BadRequestException);
+  });
+  it('rejects impossible calendar dates and reversed ranges', () => {
+    const svc = Object.create(SalesTrackingService.prototype) as any;
+    expect(() => svc.range('2026-02-30', '2026-03-01')).toThrow(BadRequestException);
+    expect(() => svc.range('2026-03-02', '2026-03-01')).toThrow(BadRequestException);
+  });
+});

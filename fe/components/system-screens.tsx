@@ -12,6 +12,28 @@ import {
   clearDuplicateLabel,
   addCommercial,
   createApiKey,
+  createSeedingAccount,
+  createSeedingNetwork,
+  addSeedingPost,
+  deleteSeedingAccount,
+  deleteSeedingPost,
+  deleteSeedingNetwork,
+  patchSeedingAccount,
+  patchSeedingPost,
+  restoreSeedingAccount,
+  disableApiKey,
+  enableApiKey,
+  getSeedingAccounts,
+  getSeedingNetworks,
+  getSeedingPosts,
+  getSeedingPeople,
+  getSeedingTicks,
+  getSeedingSummary,
+  tickSeeding,
+  updateSeedingNetwork,
+  type SeedingAccount,
+  type SeedingNetwork,
+  type SeedingPost,
   createOrderFromQuote,
   createMessageTemplate,
   createSystemNote,
@@ -2005,12 +2027,15 @@ const SETTING_TABS = [
   ["care", "Chăm sóc"],
   ["catalog", "Danh mục"],
   ["contact", "Thông tin liên hệ"],
+  ["seeding", "Seeding"],
   ["kpi", "KPI"],
   ["notes", "Ghi chú hệ thống"],
 ] as const;
 export function SystemSettings() {
   const session = useSession();
-  const [tab, setTab] = useState<string>("users");
+  const isAdmin = session?.role === "admin";
+  const isSeedingOnly = !isAdmin;
+  const [tab, setTab] = useState<string>(isSeedingOnly ? "seeding" : "users");
   const [users, setUsers] = useState<
     Array<{
       _id: string;
@@ -2030,9 +2055,12 @@ export function SystemSettings() {
   >([]);
   const [error, setError] = useState("");
   const [secret, setSecret] = useState("");
+  const [keyAction, setKeyAction] = useState<{ key: ApiKeySummary; enabling: boolean } | null>(null);
+  const [keyReason, setKeyReason] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const load = () =>
-    Promise.all([
+  const load = () => {
+    if (isSeedingOnly) { setLoaded(true); return Promise.resolve(); }
+    return Promise.all([
       getUsers(),
       getApiKeys(),
       getSystemSettings(),
@@ -2048,6 +2076,7 @@ export function SystemSettings() {
         setLoaded(true);
       })
       .catch(() => { setError("Không tải được dữ liệu cài đặt."); setLoaded(true); });
+  };
   useEffect(() => {
     if (canAccessNav(session?.role, "/settings")) void load();
   }, [session?.role]);
@@ -2076,7 +2105,7 @@ export function SystemSettings() {
       <div className={`page-body list-page settings-page${tab === "catalog" ? " settings-page--catalog" : ""}`}>
         {error && <p className="notice">{error}</p>}
         <div className="tabs settings-tabs">
-          {SETTING_TABS.map(([id, label]) => (
+          {SETTING_TABS.filter(([id]) => isAdmin || id === "seeding").map(([id, label]) => (
             <button
               key={id}
               className={tab === id ? "is-active" : ""}
@@ -2088,6 +2117,7 @@ export function SystemSettings() {
         </div>
         {!loaded && <DetailSkeleton />}
         {loaded && <>
+        {tab === "seeding" && <SeedingSettings admin={isAdmin} role={session?.role ?? "viewer"} />}
         {tab === "users" && <UsersSettings users={users} refresh={load} />}
         {tab === "keys" && (
           <section className="screen-card list-card">
@@ -2121,11 +2151,12 @@ export function SystemSettings() {
                 <div>
                   <strong>{key.name}</strong>
                   <small>
-                    {key.prefix} · {key.scopes.map(scopeLabel).join(", ")} · Dùng gần nhất:{" "}
+                    {key.revokedAt ? "Đã thu hồi" : key.disabledAt ? "Đã tắt" : "Đang hoạt động"} · {key.prefix} · {key.scopes.map(scopeLabel).join(", ")} · Dùng gần nhất:{" "}
                     {dateText(key.lastUsedAt)}
                   </small>
                 </div>
                 <div className="action-row">
+                  {!key.revokedAt && <button className="outline-button" onClick={() => { setKeyReason(""); setKeyAction({ key, enabling: Boolean(key.disabledAt) }); }}>{key.disabledAt ? "Bật key" : "Tắt key"}</button>}
                   <button
                     className="outline-button"
                     disabled={Boolean(key.revokedAt)}
@@ -2153,6 +2184,7 @@ export function SystemSettings() {
             ))}</div>
           </section>
         )}
+        {keyAction && <div className="confirm-overlay"><section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="api-key-action-title"><h2 id="api-key-action-title">{keyAction.enabling ? `Bật lại key ${keyAction.key.name}?` : `Tắt key ${keyAction.key.name}?`}</h2>{!keyAction.enabling && <><p>Bot dùng key này sẽ bị từ chối cho đến khi bật lại. Key không bị thu hồi.</p><label>Lý do (không bắt buộc)<textarea maxLength={200} value={keyReason} onChange={(e) => setKeyReason(e.target.value)} /><small>{keyReason.length}/200</small></label></>}<div className="confirm-actions"><button type="button" className="outline-button" onClick={() => setKeyAction(null)}>Hủy</button><button type="button" className={keyAction.enabling ? "primary-button" : "danger-button"} onClick={() => { const action = keyAction.enabling ? enableApiKey(keyAction.key.id) : disableApiKey(keyAction.key.id, keyReason.trim() || undefined); void action.then(() => { setKeyAction(null); return load(); }).catch(() => setError("Không đổi được trạng thái key.")); }}>{keyAction.enabling ? "Bật key" : "Tắt key"}</button></div></section></div>}
         {tab === "duplicates" && (
           <SettingEditor
             title="Quy tắc lọc trùng"
@@ -2376,6 +2408,74 @@ function UsersSettings({
     </section>
   );
 }
+function SeedingSettings({ admin, role }: { admin: boolean; role: string }) {
+  const [networks, setNetworks] = useState<SeedingNetwork[]>([]);
+  const [accounts, setAccounts] = useState<SeedingAccount[]>([]);
+  const [selected, setSelected] = useState<SeedingAccount | null>(null);
+  const [posts, setPosts] = useState<SeedingPost[]>([]);
+  const [ticks, setTicks] = useState<Array<{ userId: string; userName: string; day: string; tickedAt: string }>>([]);
+  const [summary, setSummary] = useState<Array<{ userId: string; name: string; tickedAccounts: number; posts: number }>>([]);
+  const [people, setPeople] = useState<Array<{ userId: string; name: string }>>([]);
+  const [activityUser, setActivityUser] = useState("");
+  const [activityFrom, setActivityFrom] = useState("");
+  const [activityTo, setActivityTo] = useState("");
+  const [error, setError] = useState("");
+  const [q, setQ] = useState("");
+  const [filterNetwork, setFilterNetwork] = useState("");
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [page, setPage] = useState(1);
+  const [accountTotal, setAccountTotal] = useState(0);
+  const [accountEditor, setAccountEditor] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<string | null>(null);
+  const [accountForm, setAccountForm] = useState({ networkId: "", handle: "", profileUrl: "", displayName: "", note: "", active: true });
+  const [networkEditor, setNetworkEditor] = useState<{ id?: string; name: string } | null>(null);
+  const [postUrl, setPostUrl] = useState("");
+  const [postNote, setPostNote] = useState("");
+  const [postDay, setPostDay] = useState("");
+  const [editingPost, setEditingPost] = useState<string | null>(null);
+  const [adminTickUser, setAdminTickUser] = useState("");
+  const [adminTickDay, setAdminTickDay] = useState("");
+  const [adminTicked, setAdminTicked] = useState(true);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const writeAllowed = role === "admin" || role === "sales_lead";
+  const activityPeople = people.map((person) => [person.userId, person.name] as const);
+  const reload = async () => {
+    try {
+      const [n, a, sums, p] = await Promise.all([getSeedingNetworks(), getSeedingAccounts(new URLSearchParams({ q, page: String(page), limit: "30", ...(filterNetwork ? { networkId: filterNetwork } : {}), ...(showDeleted && admin ? { deleted: "true" } : "") }).toString()), admin ? getSeedingSummary() : Promise.resolve([]), getSeedingPeople()]);
+      setNetworks(n); setAccounts(a.items); setAccountTotal(a.total); setSummary(sums); setPeople(p);
+      if (!accountForm.networkId && n[0]) setAccountForm((v) => ({ ...v, networkId: n[0]._id }));
+    } catch { setError("Không tải được dữ liệu Seeding."); }
+  };
+  useEffect(() => { void reload(); }, [q, filterNetwork, showDeleted, page]);
+  const loadActivity = async (id: string, filters = { userId: activityUser, from: activityFrom, to: activityTo }) => {
+    const query = new URLSearchParams({ ...(filters.userId ? { userId: filters.userId } : {}), ...(filters.from ? { from: filters.from } : {}), ...(filters.to ? { to: filters.to } : {}) }).toString();
+    try { const [p, t] = await Promise.all([getSeedingPosts(id, query), getSeedingTicks(id, query)]); setPosts(p); setTicks(t); }
+    catch { setError("Không tải được hoạt động."); }
+  };
+  const open = async (account: SeedingAccount) => { setSelected(account); setActivityUser(""); setActivityFrom(""); setActivityTo(""); const [p, t] = await Promise.all([getSeedingPosts(account._id), getSeedingTicks(account._id)]); setPosts(p); setTicks(t); };
+  const beginEditAccount = (account: SeedingAccount) => { setEditingAccount(account._id); setAccountForm({ networkId: account.networkId, handle: account.handle, profileUrl: account.profileUrl ?? "", displayName: account.displayName ?? "", note: account.note ?? "", active: account.active }); setAccountEditor(true); };
+  const submitAccount = async (event: React.FormEvent) => { event.preventDefault(); try { if (editingAccount) await patchSeedingAccount(editingAccount, accountForm); else await createSeedingAccount(accountForm); setAccountEditor(false); setEditingAccount(null); setError(""); await reload(); } catch (e) { setError(e instanceof ApiError && e.status === 409 ? "Tài khoản này đã tồn tại. Nếu bản trùng đã xóa mềm, hãy bật bộ lọc ‘Đã xóa’ rồi khôi phục tài khoản đó." : "Không lưu được tài khoản. Kiểm tra handle và link trang cá nhân."); } };
+  const savePost = async (event: React.FormEvent) => { event.preventDefault(); if (!selected) return; const day = postDay || today; try { if (editingPost) await patchSeedingPost(editingPost, { url: postUrl, note: postNote, day }); else await addSeedingPost(selected._id, { url: postUrl, note: postNote, day }); setEditingPost(null); setPostUrl(""); setPostNote(""); setPostDay(today); await loadActivity(selected._id); } catch { setError("Không lưu được bài viết. Kiểm tra link, ngày không tương lai và bản ghi trùng."); } };
+  return <section className="screen-card seeding-panel">
+    <div className="section-title"><div><h2>Seeding</h2><p className="subtle">Tài khoản và hoạt động seeding theo từng sales.</p></div>{admin && <div className="action-row"><button className="outline-button" onClick={() => setNetworkEditor({ name: "" })}>Thêm phân loại</button><button className="primary-button" onClick={() => { setEditingAccount(null); setAccountForm({ networkId: networks.find((n) => n.active)?._id ?? "", handle: "", profileUrl: "", displayName: "", note: "", active: true }); setAccountEditor(true); }}>Thêm tài khoản</button></div>}</div>
+    {error && <p className="notice" role="alert">{error}</p>}
+    <div className="seeding-tools"><select aria-label="Lọc mạng xã hội" value={filterNetwork} onChange={(e) => { setFilterNetwork(e.target.value); setPage(1); }}><option value="">Mọi mạng xã hội</option>{networks.map((n) => <option key={n._id} value={n._id}>{n.name}{n.active ? "" : " · Ngừng dùng"}</option>)}</select><input aria-label="Tìm tài khoản seeding" placeholder="Tìm handle hoặc tên…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />{admin && <label><input type="checkbox" checked={showDeleted} onChange={(e) => { setShowDeleted(e.target.checked); setPage(1); }} /> Đã xóa</label>}</div>
+    {admin && <div className="seeding-networks">{networks.map((n) => <span key={n._id}>{n.name} · {n.active ? "Đang dùng" : "Ngừng dùng"} <button onClick={() => setNetworkEditor({ id: n._id, name: n.name })}>Đổi tên</button><button onClick={() => void updateSeedingNetwork(n._id, { active: !n.active }).then(reload).catch(() => setError("Không đổi được trạng thái phân loại."))}>{n.active ? "Tắt" : "Bật"}</button><button className="danger-button" onClick={() => void deleteSeedingNetwork(n._id).then(reload).catch(() => setError("Không xóa được phân loại đang có hoặc đã từng có tài khoản."))}>Xóa</button></span>)}</div>}
+    {admin && <div className="seeding-summary">{summary.map((row) => <article key={row.userId}><strong>{row.name}</strong><span>{row.tickedAccounts} lượt tick · {row.posts} bài viết</span></article>)}</div>}
+    <div className="seeding-account-grid">{accounts.map((account) => { const network = networks.find((n) => n._id === account.networkId); return <article className="seeding-account-card" key={account._id}><button className="seeding-account-open" onClick={() => { if (!showDeleted) void open(account); }}><strong>{network?.name} · @{account.handle}</strong><span>{account.displayName || ""}</span>{account.note && <small>{account.note}</small>}<small>Hôm nay: {account.tickedToday ? "Đã tương tác" : "Chưa tick"}</small>{(!account.active || !network?.active) && <em>Ngừng dùng</em>}</button>{admin && (showDeleted ? <button className="outline-button" onClick={() => void restoreSeedingAccount(account._id).then(reload).catch(() => setError("Không khôi phục được tài khoản."))}>Khôi phục</button> : <div className="action-row"><button className="outline-button" onClick={() => beginEditAccount(account)}>Sửa</button><button className="outline-button" onClick={() => void patchSeedingAccount(account._id, { active: !account.active }).then(reload)}>{account.active ? "Tắt" : "Bật"}</button><button className="outline-button danger-button" onClick={() => void deleteSeedingAccount(account._id).then(reload).catch(() => setError("Không xóa được tài khoản."))}>Xóa</button></div>)}</article>; })}</div>
+    {accountTotal > 30 && <div className="action-row"><button className="outline-button" disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))}>Trang trước</button><span>Trang {page} / {Math.ceil(accountTotal / 30)}</span><button className="outline-button" disabled={page >= Math.ceil(accountTotal / 30)} onClick={() => setPage((v) => v + 1)}>Trang sau</button></div>}
+    {networkEditor && <div className="seeding-modal-backdrop"><section className="seeding-modal seeding-form-modal" role="dialog" aria-modal="true"><header><h2>{networkEditor.id ? "Đổi tên phân loại" : "Thêm phân loại"}</h2><button className="outline-button" onClick={() => setNetworkEditor(null)}>Hủy</button></header><form className="seeding-modal-body" onSubmit={(e) => { e.preventDefault(); const action = networkEditor.id ? updateSeedingNetwork(networkEditor.id, { name: networkEditor.name }) : createSeedingNetwork(networkEditor.name); void action.then(() => { setNetworkEditor(null); return reload(); }).catch(() => setError("Tên phân loại không hợp lệ hoặc đã tồn tại.")); }}><label>Tên phân loại<input required maxLength={80} value={networkEditor.name} onChange={(e) => setNetworkEditor({ ...networkEditor, name: e.target.value })} /></label><div className="action-row"><button type="button" className="outline-button" onClick={() => setNetworkEditor(null)}>Hủy</button><button className="primary-button">Lưu</button></div></form></section></div>}
+    {accountEditor && <div className="seeding-modal-backdrop"><section className="seeding-modal seeding-form-modal" role="dialog" aria-modal="true"><header><h2>{editingAccount ? "Sửa tài khoản seeding" : "Thêm tài khoản seeding"}</h2><button className="outline-button" onClick={() => setAccountEditor(false)}>Đóng</button></header><form className="seeding-modal-body" onSubmit={submitAccount}><label>Mạng xã hội<select required value={accountForm.networkId} onChange={(e) => setAccountForm({ ...accountForm, networkId: e.target.value })}>{networks.map((n) => <option key={n._id} value={n._id} disabled={!n.active && n._id !== accountForm.networkId}>{n.name}{n.active ? "" : " · Ngừng dùng"}</option>)}</select></label><label>Handle<input required value={accountForm.handle} onChange={(e) => setAccountForm({ ...accountForm, handle: e.target.value })} placeholder="@ten_tai_khoan" /></label><label>Link trang cá nhân<input type="url" value={accountForm.profileUrl} onChange={(e) => setAccountForm({ ...accountForm, profileUrl: e.target.value })} /></label><label>Tên hiển thị<input value={accountForm.displayName} onChange={(e) => setAccountForm({ ...accountForm, displayName: e.target.value })} /></label><label>Ghi chú<textarea value={accountForm.note} onChange={(e) => setAccountForm({ ...accountForm, note: e.target.value })} /></label><label><input type="checkbox" checked={accountForm.active} onChange={(e) => setAccountForm({ ...accountForm, active: e.target.checked })} /> Đang dùng</label><div className="action-row"><button type="button" className="outline-button" onClick={() => setAccountEditor(false)}>Hủy</button><button className="primary-button">Lưu tài khoản</button></div></form></section></div>}
+    {selected && <div className="seeding-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}><section className="seeding-modal" role="dialog" aria-modal="true" aria-label={`Seeding @${selected.handle}`}><header><div><h2>@{selected.handle}</h2><p>{networks.find((n) => n._id === selected.networkId)?.name} · {selected.displayName}</p></div><button className="outline-button" onClick={() => setSelected(null)}>Đóng</button></header><div className="seeding-modal-body"><p>{selected.note}</p>{selected.profileUrl && <a href={selected.profileUrl} target="_blank" rel="noopener noreferrer">Mở trang cá nhân ↗</a>}
+      {(admin || role === "viewer") && <div className="seeding-activity-filters"><label>Sales<select aria-label="Lọc theo sales" value={activityUser} onChange={(e) => { const userId = e.target.value; setActivityUser(userId); void loadActivity(selected._id, { userId, from: activityFrom, to: activityTo }); }}><option value="">Mọi sales và key</option>{activityPeople.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label>Từ ngày<input type="date" value={activityFrom} onChange={(e) => { const from = e.target.value; setActivityFrom(from); void loadActivity(selected._id, { userId: activityUser, from, to: activityTo }); }} /></label><label>Đến ngày<input type="date" value={activityTo} onChange={(e) => { const to = e.target.value; setActivityTo(to); void loadActivity(selected._id, { userId: activityUser, from: activityFrom, to }); }} /></label></div>}
+      <h3>Lịch sử tick</h3>{ticks.map((tick) => <article className="seeding-post" key={`${tick.userId}-${tick.day}`}><strong>{tick.day}</strong><small>{tick.userName}</small>{admin && <button className="outline-button danger-button" onClick={() => void tickSeeding(selected._id, tick.day, false, tick.userId).then(() => loadActivity(selected._id))}>Bỏ tick</button>}</article>)}
+      {admin && <div className="action-row"><select aria-label="Sales để chỉnh tick" value={adminTickUser} onChange={(e) => setAdminTickUser(e.target.value)}><option value="">Chọn sales</option>{activityPeople.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><input aria-label="Ngày tick cần chỉnh" type="date" value={adminTickDay} onChange={(e) => setAdminTickDay(e.target.value)} /><label><input type="checkbox" checked={adminTicked} onChange={(e) => setAdminTicked(e.target.checked)} /> Đã tương tác</label><button className="outline-button" disabled={!adminTickUser || !adminTickDay} onClick={() => void tickSeeding(selected._id, adminTickDay, adminTicked, adminTickUser).then(() => loadActivity(selected._id)).catch(() => setError("Không cập nhật được tick."))}>Lưu tick</button></div>}
+      <label className="seeding-tick"><input type="checkbox" checked={Boolean(selected.tickedToday)} disabled={!writeAllowed} onChange={(e) => void tickSeeding(selected._id, today, e.target.checked).then(() => { setSelected({ ...selected, tickedToday: e.target.checked }); void reload(); void loadActivity(selected._id); }).catch(() => setError("Không lưu được tick."))} /> Hôm nay tôi đã tương tác</label>
+      <h3>Bài viết tương tác</h3>{posts.map((post) => <article className="seeding-post" key={post._id}><a href={post.url} target="_blank" rel="noopener noreferrer">{post.url}</a><small>{post.day} · {post.userName}{post.note ? ` · ${post.note}` : ""}</small>{writeAllowed && <div className="action-row"><button className="outline-button" onClick={() => { setEditingPost(post._id); setPostUrl(post.url); setPostNote(post.note ?? ""); setPostDay(post.day); }}>Sửa</button><button className="outline-button danger-button" onClick={() => void deleteSeedingPost(post._id).then(() => loadActivity(selected._id)).catch(() => setError("Không xóa được bài viết."))}>Xóa</button></div>}</article>)}
+      {writeAllowed && <form className="seeding-post-form" onSubmit={savePost}><input required type="url" maxLength={500} placeholder="Link bài viết http/https" value={postUrl} onChange={(e) => setPostUrl(e.target.value)} /><input type="date" required max={today} aria-label="Ngày tương tác" value={postDay || today} onChange={(e) => setPostDay(e.target.value)} /><input maxLength={500} placeholder="Ghi chú (không bắt buộc)" value={postNote} onChange={(e) => setPostNote(e.target.value)} /><button className="primary-button">{editingPost ? "Lưu chỉnh sửa" : "Lưu bài viết"}</button>{editingPost && <button type="button" className="outline-button" onClick={() => { setEditingPost(null); setPostUrl(""); setPostNote(""); setPostDay(today); }}>Hủy sửa</button>}</form>}</div></section></div>}
+  </section>;
+}
+
 function ApiKeyForm({
   onCreated,
 }: {
@@ -2384,7 +2484,7 @@ function ApiKeyForm({
   const [name, setName] = useState("");
   const [role, setRole] = useState("lead_finder");
   const [scopes, setScopes] = useState<string[]>(["crawl:write", "leads:read", "leads:enrich", "notes:read"]);
-  const available = role === "sales_lead" ? ["outreach:write", "notes:read", "media:write", "leads:enrich", "quotes:write", "orders:write"] : role === "reporter" ? ["stats:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read", "quotes:write", "pricing:write"];
+  const available = role === "sales_lead" ? ["outreach:write", "notes:read", "media:write", "leads:enrich", "quotes:write", "orders:write", "seeding:read", "seeding:write"] : role === "reporter" ? ["stats:read"] : role === "lead_finder" ? ["crawl:write", "leads:read", "leads:enrich", "notes:read", "seeding:read"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read", "quotes:write", "pricing:write"];
   return (
     <form
       className="key-form"
@@ -2401,7 +2501,7 @@ function ApiKeyForm({
         onChange={(e) => setName(e.target.value)}
         required
       />
-      <select value={role} onChange={(event) => { const nextRole = event.target.value; setRole(nextRole); setScopes(nextRole === "sales_lead" ? ["quotes:write", "orders:write"] : nextRole === "reporter" ? ["stats:read"] : nextRole === "admin" ? ["quotes:write", "pricing:write", "orders:write"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"]); }} aria-label="Vai trò API key"><option value="lead_finder">Bot tìm khách</option><option value="sales_lead">Bot kinh doanh</option><option value="admin">Bot quản trị</option><option value="reporter">Bot thống kê</option></select>
+      <select value={role} onChange={(event) => { const nextRole = event.target.value; setRole(nextRole); setScopes(nextRole === "sales_lead" ? ["quotes:write", "orders:write", "seeding:read", "seeding:write"] : nextRole === "reporter" ? ["stats:read"] : nextRole === "admin" ? ["quotes:write", "pricing:write", "orders:write"] : ["crawl:write", "leads:read", "leads:enrich", "notes:read"]); }} aria-label="Vai trò API key"><option value="lead_finder">Bot tìm khách</option><option value="sales_lead">Bot kinh doanh</option><option value="admin">Bot quản trị</option><option value="reporter">Bot thống kê</option></select>
       <div className="scope-list">
         {available.map((scope) => (
           <label key={scope}>

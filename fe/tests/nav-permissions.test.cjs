@@ -10,5 +10,5 @@ test('navigation page access matches backend role decorators', () => {
   assert.equal(canAccessNav('reporter', '/reports'), true);
   assert.deepEqual(NAV_ROLE_PERMISSIONS['/crawl-history'], ['admin', 'sales_lead', 'lead_finder', 'viewer']);
   assert.deepEqual(NAV_ROLE_PERMISSIONS['/assets'], ['admin', 'sales_lead', 'viewer']);
-  assert.deepEqual(NAV_ROLE_PERMISSIONS['/settings'], ['admin']);
+  assert.deepEqual(NAV_ROLE_PERMISSIONS['/settings'], ['admin', 'sales_lead', 'viewer']);
 });

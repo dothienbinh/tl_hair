@@ -17,8 +17,8 @@ export function generateApiKey(): { raw: string; hash: string; prefix: string } 
   return { raw, hash: sha256(raw), prefix: raw.slice(0, 12) };
 }
 
-export function isApiKeyUsable(record: { revokedAt?: Date | null } | null | undefined): boolean {
-  return Boolean(record) && !record?.revokedAt;
+export function isApiKeyUsable(record: { revokedAt?: Date | null; disabledAt?: Date | null } | null | undefined): boolean {
+  return Boolean(record) && !record?.revokedAt && !record?.disabledAt;
 }
 
 export function readPresentedApiKey(headers: Record<string, string | string[] | undefined>): string | undefined {

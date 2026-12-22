@@ -559,8 +559,8 @@ export class LeadsService implements OnModuleInit {
   async trackingQueue(actor: Actor) { return this.currentQueue(actor); }
   async getLinkedSalesKeys() {
     if (!this.apiKeyModel) return [];
-    const keys = await this.apiKeyModel.find({}).select('_id linkedUserId name role revokedAt').lean().exec();
-    return keys.map(k => ({ id: String(k._id), linkedUserId: k.linkedUserId ? String(k.linkedUserId) : undefined, name: k.name, role: k.role, active: !k.revokedAt }));
+    const keys = await this.apiKeyModel.find({}).select('_id linkedUserId name role revokedAt disabledAt').lean().exec();
+    return keys.map(k => ({ id: String(k._id), linkedUserId: k.linkedUserId ? String(k.linkedUserId) : undefined, name: k.name, role: k.role, active: !k.revokedAt, disabled: Boolean(k.disabledAt) }));
   }
 
   async statusCounts(actor?: Actor) {

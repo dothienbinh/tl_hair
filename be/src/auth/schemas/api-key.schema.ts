@@ -30,6 +30,12 @@ export class ApiKey {
   @Prop()
   revokedAt?: Date;
 
+  @Prop() disabledAt?: Date;
+  @Prop() disabledBy?: string;
+  @Prop({ maxlength: 200 }) disabledReason?: string;
+  @Prop() enabledAt?: Date;
+  @Prop() enabledBy?: string;
+
   @Prop()
   lastUsedAt?: Date;
 }

@@ -12,6 +12,8 @@ import { SalesControls } from "../../components/sales-controls";
 type Stat = {
   userId: string;
   name: string;
+  keyDisabled?: boolean;
+  allKeysDisabled?: boolean;
   quotaUsed: number;
   quotaLimit: number;
   holding: number;
@@ -176,7 +178,9 @@ export default function SalesTrackingPage() {
   const dateError = dateInputError(fromText) || dateInputError(toText);
   const draftFrom = fromInputDate(fromText);
   const draftTo = fromInputDate(toText);
-  const invalidRange = Boolean(!dateError && draftFrom > draftTo);
+  const spanDays = draftFrom && draftTo ? (Date.parse(`${draftTo}T00:00:00Z`) - Date.parse(`${draftFrom}T00:00:00Z`)) / 86400000 + 1 : 0;
+  const invalidRange = Boolean(!dateError && (draftFrom > draftTo || spanDays > 366));
+  const rangeErrorText = draftFrom > draftTo ? "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc." : spanDays > 366 ? "Khoảng thời gian tối đa 366 ngày." : "";
   const queueLeads = useMemo(
     () => [
       ...new Map(
@@ -286,14 +290,13 @@ export default function SalesTrackingPage() {
     setToText(nextToText);
     const nextFrom = fromInputDate(nextFromText);
     const nextTo = fromInputDate(nextToText);
-    if (nextFrom && nextTo && nextFrom <= nextTo) {
+    if (nextFrom && nextTo && nextFrom <= nextTo && (Date.parse(`${nextTo}T00:00:00Z`) - Date.parse(`${nextFrom}T00:00:00Z`)) / 86400000 + 1 <= 366) {
       setFrom(nextFrom);
       setTo(nextTo);
     }
     setPage(1);
-    const rangeError = nextFrom && nextTo && nextFrom > nextTo
-      ? "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc."
-      : "";
+    const days = nextFrom && nextTo ? (Date.parse(`${nextTo}T00:00:00Z`) - Date.parse(`${nextFrom}T00:00:00Z`)) / 86400000 + 1 : 0;
+    const rangeError = nextFrom && nextTo && nextFrom > nextTo ? "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc." : days > 366 ? "Khoảng thời gian tối đa 366 ngày." : "";
     setError(dateInputError(nextFromText) || dateInputError(nextToText) || rangeError);
   }
 
@@ -307,7 +310,7 @@ export default function SalesTrackingPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "sales-tracking.csv";
+    link.download = `sales-tracking_${from.replaceAll("-", "")}_${to.replaceAll("-", "")}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -349,6 +352,13 @@ export default function SalesTrackingPage() {
             {canChooseSales && (
               <small>Bấm vào thẻ để lọc 3 tab theo sales đó</small>
             )}
+          </div>
+          <div className="sales-tracking__shared-datebar">
+            <strong>Khoảng thống kê · giờ VN</strong>
+            <div className="sales-tracking__quick">{([ ["today", "Hôm nay"], ["yesterday", "Hôm qua"], ["week", "7 ngày"], ["month", "30 ngày"], ["thisMonth", "Tháng này"] ] as const).map(([value, label]) => <button type="button" key={value} onClick={() => chooseRange(value)}>{label}</button>)}</div>
+            <label>Từ ngày<input aria-label="Ngày bắt đầu thống kê" value={fromText} onChange={(event) => syncDate("from", event.target.value)} placeholder="dd/mm/yyyy" /></label>
+            <label>Đến ngày<input aria-label="Ngày kết thúc thống kê" value={toText} onChange={(event) => syncDate("to", event.target.value)} placeholder="dd/mm/yyyy" /></label>
+            {(dateError || invalidRange) && <p className="sales-tracking__date-error">{dateError || rangeErrorText}</p>}
           </div>
           <div className="sales-tracking__cards">
             {cardStats.map((stat) => (
@@ -447,52 +457,14 @@ export default function SalesTrackingPage() {
 
         {tab !== "controls" && tab === "contacted" && (
           <>
+            <div className="sales-tracking__shared-datebar" aria-label="Khoảng thống kê tab 3">
+              <strong>Khoảng thống kê · giờ VN</strong>
+              <div className="sales-tracking__quick">{([ ["today", "Hôm nay"], ["yesterday", "Hôm qua"], ["week", "7 ngày"], ["month", "30 ngày"], ["thisMonth", "Tháng này"] ] as const).map(([value, label]) => <button type="button" key={value} onClick={() => chooseRange(value)}>{label}</button>)}</div>
+              <label>Từ ngày<input aria-label="Ngày bắt đầu thống kê tab 3" value={fromText} onChange={(event) => syncDate("from", event.target.value)} placeholder="dd/mm/yyyy" /></label>
+              <label>Đến ngày<input aria-label="Ngày kết thúc thống kê tab 3" value={toText} onChange={(event) => syncDate("to", event.target.value)} placeholder="dd/mm/yyyy" /></label>
+              {(dateError || invalidRange) && <p className="sales-tracking__date-error">{dateError || rangeErrorText}</p>}
+            </div>
             <div className="sales-tracking__datebar">
-              <strong>Ngày tiếp cận</strong>
-              <div className="sales-tracking__quick">
-                {(
-                  [
-                    ["today", "Hôm nay"],
-                    ["yesterday", "Hôm qua"],
-                    ["week", "7 ngày"],
-                    ["month", "30 ngày"],
-                    ["thisMonth", "Tháng này"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    type="button"
-                    key={value}
-                    onClick={() => chooseRange(value)}
-                    className={
-                      value === "week" &&
-                      from === dayOffset(today, -6) &&
-                      to === today
-                        ? "selected"
-                        : ""
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <label>
-                Từ{" "}
-                <input
-                  aria-label="Ngày bắt đầu"
-                  value={fromText}
-                  onChange={(event) => syncDate("from", event.target.value)}
-                  placeholder="dd/mm/yyyy"
-                />
-              </label>
-              <label>
-                Đến{" "}
-                <input
-                  aria-label="Ngày kết thúc"
-                  value={toText}
-                  onChange={(event) => syncDate("to", event.target.value)}
-                  placeholder="dd/mm/yyyy"
-                />
-              </label>
               <label className="sales-tracking__search">
                 Tìm tên khách
                 <input
@@ -512,11 +484,7 @@ export default function SalesTrackingPage() {
                 Bộ lọc ({Number(Boolean(status)) + Number(Boolean(channel))})
               </button>
             </div>
-            {(dateError || invalidRange) && (
-              <p className="sales-tracking__date-error">
-                {dateError || "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc."}
-              </p>
-            )}
+
             <div
               className={`sales-tracking__filters ${filtersOpen ? "is-open" : ""}`}
             >
@@ -710,17 +678,16 @@ function StatCard({
   return (
     <Tag
       type={interactive ? "button" : undefined}
-      className={`sales-tracking__card ${selected ? "is-selected" : ""}`}
+      className={`sales-tracking__card ${selected ? "is-selected" : ""} ${stat.keyDisabled ? "is-key-disabled" : ""}`}
       onClick={interactive ? onClick : undefined}
     >
       <b>{stat.name}</b>
       <div className="sales-tracking__quota">
         <span>Hạn mức hôm nay</span>
-        <strong>
-          {stat.quotaUsed}
-          <small>/{stat.quotaLimit}</small>
-        </strong>
+        <strong>{stat.keyDisabled ? "—" : <>{stat.quotaUsed}<small>/{stat.quotaLimit}</small></>}</strong>
       </div>
+      {stat.keyDisabled && <span className="sales-tracking__disabled-badge">Đã tắt</span>}
+      {stat.allKeysDisabled && <span className="sales-tracking__disabled-note">Key bot đã tắt</span>}
       <div className="sales-tracking__quota-track" aria-hidden="true">
         <span
           style={{

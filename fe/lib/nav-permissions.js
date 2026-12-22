@@ -13,7 +13,7 @@ const NAV_ROLE_PERMISSIONS = {
   "/assets": ["admin", "sales_lead", "viewer"],
   "/reports": ["admin", "reporter"],
   "/theo-doi-sales": ["admin", "viewer", "sales_lead"],
-  "/settings": ["admin"],
+  "/settings": ["admin", "sales_lead", "viewer"],
   "/cai-dat-gia": ["admin"],
 };
 

@@ -66,6 +66,9 @@ export class SalesTrackingService {
     if (start >= end) {
       throw new BadRequestException('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');
     }
+    if (Math.round((end.getTime() - start.getTime()) / 86400000) > 366) {
+      throw new BadRequestException('Khoảng thời gian tối đa 366 ngày.');
+    }
     return { start, end };
   }
   private async salesUsers() {
@@ -85,9 +88,9 @@ export class SalesTrackingService {
       id: String(user._id),
       userId: String(user._id),
       name: String(user.name),
-      actorId:
-        keys.find((key) => key.active && key.linkedUserId === String(user._id))
-          ?.id ?? String(user._id),
+      actorId: keys.find((key) => key.active && !key.disabled && key.linkedUserId === String(user._id))?.id ?? keys.find((key) => key.active && key.linkedUserId === String(user._id))?.id ?? String(user._id),
+      disabled: false,
+      allKeysDisabled: keys.some((key) => key.active && key.linkedUserId === String(user._id)) && keys.filter((key) => key.active && key.linkedUserId === String(user._id)).every((key) => key.disabled),
     }));
     if (SALES_TRACKING.includeUnlinkedSalesKeys) {
       for (const key of keys) {
@@ -97,6 +100,8 @@ export class SalesTrackingService {
             userId: key.id,
             name: `Bot sales · ${key.name}`,
             actorId: key.id,
+            disabled: Boolean(key.disabled),
+            allKeysDisabled: false,
           });
         }
       }
@@ -137,11 +142,11 @@ export class SalesTrackingService {
       ]),
     );
   }
-  private trackingActor(userId: string, label: string) {
+  private trackingActor(actorId: string, label: string, ownerId = actorId) {
     return {
       kind: 'user' as const,
-      id: userId,
-      linkedUserId: userId,
+      id: actorId,
+      linkedUserId: ownerId,
       role: 'sales_lead' as const,
       scopes: [],
       label,
@@ -282,7 +287,7 @@ export class SalesTrackingService {
             })
             .exec(),
           this.leads.countDocuments({ ownerId: { $in: actorIds } }).exec(),
-          Promise.resolve(this.trackingActor(entity.actorId, entity.name)).then(
+          Promise.resolve(this.trackingActor(entity.actorId, entity.name, entity.userId)).then(
             (queueActor) => this.leadService.currentQueue(queueActor),
           ),
         ]);
@@ -290,9 +295,11 @@ export class SalesTrackingService {
         const values = {
           userId: id,
           name: entity.name,
+          keyDisabled: Boolean((entity as any).disabled),
+          allKeysDisabled: Boolean((entity as any).allKeysDisabled),
           contacted,
-          quotaUsed: usage.used ?? 0,
-          quotaLimit: usage.limit ?? SALES_TRACKING.fallbackDailyLimit,
+          quotaUsed: (entity as any).disabled ? 0 : usage.used ?? 0,
+          quotaLimit: (entity as any).disabled ? 0 : usage.limit ?? SALES_TRACKING.fallbackDailyLimit,
           holding,
           outbound,
           customersReplied: repliedIds.length,
@@ -336,7 +343,7 @@ export class SalesTrackingService {
     await Promise.all(
       sales.entities.map(async (entity) => {
         const q = await this.leadService.currentQueue(
-          this.trackingActor(entity.actorId, entity.name),
+          this.trackingActor(entity.actorId, entity.name, entity.userId),
         );
         q.leads.forEach((l: any) => activeQueueIds.add(String(l._id)));
       }),
@@ -411,7 +418,7 @@ export class SalesTrackingService {
       selectedUsers.map(async (entity) => {
         const userId = entity.id;
         const q = await this.leadService.currentQueue(
-          this.trackingActor(entity.actorId, entity.name),
+          this.trackingActor(entity.actorId, entity.name, entity.userId),
         );
         return {
           userId,

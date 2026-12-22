@@ -4,7 +4,10 @@ import {
   Header,
   ForbiddenException,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { zonedDateKey } from '../common/zoned-day';
 import { CurrentActor } from '../auth/current-actor.decorator';
 import { Roles, Scopes } from '../auth/decorators';
 import type { Actor } from '../auth/roles';
@@ -88,8 +91,10 @@ export class SalesTrackingController {
   @Get('contacted.csv')
   @Roles('admin')
   @Header('Content-Type', 'text/csv; charset=utf-8')
-  @Header('Content-Disposition', 'attachment; filename="sales-tracking.csv"')
-  csv(@CurrentActor() actor: Actor, @Query() query: Record<string, string>) {
+  csv(@CurrentActor() actor: Actor, @Query() query: Record<string, string>, @Res({ passthrough: true }) response: Response) {
+    const to = query.to ?? zonedDateKey();
+    const from = query.from ?? (() => { const d = new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 6); return d.toISOString().slice(0, 10); })();
+    response.setHeader('Content-Disposition', `attachment; filename="sales-tracking_${from.replaceAll('-', '')}_${to.replaceAll('-', '')}.csv"`);
     return this.tracking.csv(actor, query);
   }
 

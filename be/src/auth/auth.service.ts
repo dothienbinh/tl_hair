@@ -323,12 +323,46 @@ export class AuthService implements OnModuleInit {
     return this.toApiKeySummary(key);
   }
 
+  async disableApiKey(id: string, actor: Actor, reason?: string) {
+    const key = await this.apiKeys.findById(id).exec();
+    if (!key) throw new NotFoundException('Không tìm thấy key');
+    if (key.revokedAt) throw new ConflictException('Key đã thu hồi');
+    if (reason !== undefined && typeof reason !== 'string') throw new BadRequestException('Lý do phải là chuỗi');
+    if (reason !== undefined && reason.length > 200) throw new BadRequestException('Lý do tối đa 200 ký tự');
+    if (!key.disabledAt) {
+      key.disabledAt = new Date();
+      key.disabledBy = actor.id;
+      key.disabledReason = reason?.trim() || undefined;
+      await key.save();
+      this.apiKeyActorCache.delete(key.keyHash);
+      await this.audit.record({ action: 'api_key.disable', actor, targetType: 'api_key', targetId: key._id.toString(), metadata: { name: key.name, reason: key.disabledReason } });
+    }
+    return this.toApiKeySummary(key);
+  }
+
+  async enableApiKey(id: string, actor: Actor) {
+    const key = await this.apiKeys.findById(id).exec();
+    if (!key) throw new NotFoundException('Không tìm thấy key');
+    if (key.revokedAt) throw new ConflictException('Key đã thu hồi');
+    if (key.disabledAt) {
+      await this.apiKeys.updateOne({ _id: key._id }, { $unset: { disabledAt: 1, disabledBy: 1, disabledReason: 1 }, $set: { enabledAt: new Date(), enabledBy: actor.id } }).exec();
+      key.disabledAt = undefined;
+      key.disabledBy = undefined;
+      key.disabledReason = undefined;
+      key.enabledAt = new Date();
+      key.enabledBy = actor.id;
+      this.apiKeyActorCache.delete(key.keyHash);
+      await this.audit.record({ action: 'api_key.enable', actor, targetType: 'api_key', targetId: key._id.toString(), metadata: { name: key.name } });
+    }
+    return this.toApiKeySummary(key);
+  }
+
   async regenerateApiKey(id: string, actor: Actor) {
     const key = await this.apiKeys.findById(id).exec();
     if (!key) throw new NotFoundException('API key not found');
     if (!key.revokedAt) await this.revokeApiKey(id, actor);
     return this.createApiKey(
-      { name: key.name, role: key.role, scopes: key.scopes },
+      { name: key.name, role: key.role, scopes: key.scopes, linkedUserId: key.linkedUserId },
       actor,
     );
   }
@@ -377,6 +411,10 @@ export class AuthService implements OnModuleInit {
 
   private async authenticateApiKey(presented: string): Promise<Actor | null> {
     const presentedHash = sha256(presented);
+    // Read the persisted status even on cache hits so disable takes effect across instances.
+    const status = await this.apiKeys.findOne({ keyHash: presentedHash }).select('revokedAt disabledAt').lean().exec();
+    if (status?.disabledAt && !status.revokedAt) throw new UnauthorizedException({ statusCode: 401, code: 'KEY_DISABLED', message: 'Key đã bị tắt, vui lòng liên hệ admin' });
+    if (!status || status.revokedAt) { this.apiKeyActorCache.delete(presentedHash); return null; }
     const cached = this.apiKeyActorCache.get(presentedHash);
     if (cached && cached.expiresAt > Date.now()) return cached.actor;
     if (cached) this.apiKeyActorCache.delete(presentedHash);
@@ -458,6 +496,8 @@ export class AuthService implements OnModuleInit {
       createdAt: key.createdAt,
       revokedAt: key.revokedAt ?? null,
       lastUsedAt: key.lastUsedAt ?? null,
+      disabledAt: key.disabledAt ?? null,
+      disabledReason: key.disabledReason ?? null,
     };
   }
 

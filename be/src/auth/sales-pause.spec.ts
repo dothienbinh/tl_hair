@@ -61,6 +61,15 @@ describe('global sales pause', () => {
     await expect(guard.canActivate(makeContext('GET', '/api/leads'))).rejects.toBeInstanceOf(HttpException);
   });
 
+  it('allows Seeding routes while Sales is paused and still blocks customer routes', async () => {
+    stored = { value: { salesActive: false } };
+    currentActor = sales;
+    for (const [method, path] of [['GET', '/api/seeding/accounts'], ['PUT', '/api/seeding/accounts/a/ticks/2026-12-22'], ['POST', '/api/seeding/accounts/a/posts']]) {
+      await expect(guard.canActivate(makeContext(method, path))).resolves.toBe(true);
+    }
+    await expect(guard.canActivate(makeContext('POST', '/api/leads/a/claim'))).rejects.toMatchObject({ status: 423 });
+  });
+
   it('fails closed if the setting cannot be read', async () => {
     const brokenSettings = { findOne: () => ({ lean() { return this; }, exec: async () => { throw new Error('read failed'); } }) };
     guard = new AccessGuard({ getAllAndOverride: (key: string) => key === 'authenticatedOnly' ? true : undefined } as any, { authenticate: async () => sales } as any, brokenSettings as any);

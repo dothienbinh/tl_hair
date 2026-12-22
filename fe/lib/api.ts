@@ -182,6 +182,8 @@ export type ApiKeySummary = {
   scopes: string[];
   createdAt?: string;
   revokedAt?: string | null;
+  disabledAt?: string | null;
+  disabledReason?: string | null;
   lastUsedAt?: string | null;
 };
 
@@ -680,6 +682,35 @@ export function revokeApiKey(id: string) {
     method: "POST",
   });
 }
+
+export function disableApiKey(id: string, reason?: string) {
+  return request<ApiKeySummary>(`/api-keys/${encodeURIComponent(id)}/disable`, { method: "POST", body: JSON.stringify({ reason }) });
+}
+
+export function enableApiKey(id: string) {
+  return request<ApiKeySummary>(`/api-keys/${encodeURIComponent(id)}/enable`, { method: "POST" });
+}
+
+export type SeedingNetwork = { _id: string; code: string; name: string; active: boolean };
+export type SeedingAccount = { _id: string; networkId: string; handle: string; profileUrl?: string; displayName?: string; note?: string; active: boolean; deletedAt?: string; tickedToday?: boolean };
+export type SeedingPost = { _id: string; userId: string; userName?: string; url: string; note?: string; day: string };
+export const getSeedingNetworks = () => request<SeedingNetwork[]>("/api/seeding/networks");
+export const getSeedingPeople = () => request<Array<{ userId: string; name: string }>>("/api/seeding/people");
+export const getSeedingAccounts = (query = "") => request<{ items: SeedingAccount[]; total: number }>(`/api/seeding/accounts${query ? `?${query}` : ""}`);
+export const getSeedingPosts = (id: string, query = "") => request<SeedingPost[]>(`/api/seeding/accounts/${encodeURIComponent(id)}/posts${query ? `?${query}` : ""}`);
+export const tickSeeding = (id: string, day: string, ticked: boolean, userId?: string) => request(`/api/seeding/accounts/${encodeURIComponent(id)}/ticks/${day}${!ticked && userId ? `?userId=${encodeURIComponent(userId)}` : ""}`, { method: ticked ? "PUT" : "DELETE", body: ticked && userId ? JSON.stringify({ userId }) : undefined });
+export const getSeedingTicks = (id: string, query = "") => request<Array<{ userId: string; userName: string; day: string; tickedAt: string }>>(`/api/seeding/accounts/${encodeURIComponent(id)}/ticks${query ? `?${query}` : ""}`);
+export const getSeedingSummary = (query = "") => request<Array<{ userId: string; name: string; tickedAccounts: number; posts: number }>>(`/api/seeding/summary${query ? `?${query}` : ""}`);
+export const addSeedingPost = (id: string, body: { url: string; note?: string; day?: string }) => request<SeedingPost>(`/api/seeding/accounts/${encodeURIComponent(id)}/posts`, { method: "POST", body: JSON.stringify(body) });
+export const createSeedingAccount = (body: Partial<SeedingAccount>) => request<SeedingAccount>("/api/seeding/accounts", { method: "POST", body: JSON.stringify(body) });
+export const patchSeedingAccount = (id: string, body: Partial<SeedingAccount>) => request<SeedingAccount>(`/api/seeding/accounts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteSeedingAccount = (id: string) => request(`/api/seeding/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const restoreSeedingAccount = (id: string) => request(`/api/seeding/accounts/${encodeURIComponent(id)}/restore`, { method: "POST" });
+export const createSeedingNetwork = (name: string) => request<SeedingNetwork>("/api/seeding/networks", { method: "POST", body: JSON.stringify({ name }) });
+export const updateSeedingNetwork = (id: string, body: Partial<SeedingNetwork>) => request<SeedingNetwork>(`/api/seeding/networks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteSeedingNetwork = (id: string) => request(`/api/seeding/networks/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const patchSeedingPost = (id: string, body: Partial<SeedingPost>) => request<SeedingPost>(`/api/seeding/posts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteSeedingPost = (id: string) => request(`/api/seeding/posts/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export function markAssetPosted(
   asset: Pick<StoredAsset, "folder" | "filename">,

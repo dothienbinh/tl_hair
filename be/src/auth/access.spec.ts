@@ -63,6 +63,16 @@ describe('access decisions', () => {
     expect(decideAccess(reporter, { roles: ['admin', 'sales_lead', 'lead_finder', 'viewer'], scopes: ['leads:read'] })).toMatchObject({ ok: false, status: 403 });
   });
 
+  it('allows Sales keys to read and write seeding only with the new scopes', () => {
+    const noScope: Actor = { kind: 'bot', id: 'seed-key', role: 'sales_lead', scopes: [], label: 'Seeding bot' };
+    const read: Actor = { ...noScope, scopes: ['seeding:read'] };
+    const write: Actor = { ...noScope, scopes: ['seeding:write'] };
+    expect(decideAccess(noScope, { roles: ['sales_lead'], scopes: ['seeding:read'] })).toMatchObject({ ok: false, status: 403 });
+    expect(decideAccess(read, { roles: ['sales_lead'], scopes: ['seeding:read'] })).toEqual({ ok: true });
+    expect(decideAccess(write, { roles: ['sales_lead'], scopes: ['seeding:write'] })).toEqual({ ok: true });
+    expect(scopesAllowedForRole('sales_lead', ['seeding:read', 'seeding:write'])).toEqual([]);
+  });
+
   it('requires leads:enrich in addition to outreach:write before a sales key can edit contacts', () => {
     const outreachOnly: Actor = { kind: 'bot', id: 'sales-key', role: 'sales_lead', scopes: ['outreach:write'], label: 'Sales bot' };
     const enriched: Actor = { ...outreachOnly, scopes: ['outreach:write', 'leads:enrich'] };
@@ -83,6 +93,7 @@ describe('API key auth material', () => {
     expect(safeEqualHex(generated.hash, sha256('tlh_other'))).toBe(false);
     expect(isApiKeyUsable({ revokedAt: null })).toBe(true);
     expect(isApiKeyUsable({ revokedAt: new Date() })).toBe(false);
+    expect(isApiKeyUsable({ revokedAt: null, disabledAt: new Date() })).toBe(false);
     expect(isApiKeyUsable(null)).toBe(false);
   });
 });
