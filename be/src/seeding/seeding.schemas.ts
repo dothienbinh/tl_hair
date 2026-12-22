@@ -51,4 +51,3 @@ export class SeedingPost {
   @Prop() updatedBy?: string;
 }
 export const SeedingPostSchema = SchemaFactory.createForClass(SeedingPost);
-SeedingPostSchema.index({ accountId: 1, userId: 1, url: 1, day: 1 }, { unique: true, partialFilterExpression: { deletedAt: { $exists: false } } });
