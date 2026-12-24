@@ -90,6 +90,30 @@ test('mobile country list clears the sidebar, stays in the viewport, and selects
   expect(errors).toEqual([]);
 });
 
+test('market A keeps an unavailable stored grade visible until the user changes it', async ({ page }) => {
+  await login(page);
+  await page.goto(`${baseURL}/bao-gia`);
+  const country = page.getByRole('combobox', { name: /Quốc gia nhận/ });
+  await country.fill('Nigeria');
+  await page.getByRole('option', { name: /Nigeria · NG/ }).click();
+  await page.getByRole('button', { name: 'Thêm sản phẩm' }).first().click();
+  const line = page.locator('.quote-item').first();
+  await line.getByLabel('Sản phẩm').selectOption('3|weft');
+  await line.getByLabel('Hạng').selectOption('Double Drawn');
+  await line.getByLabel('Đơn vị').selectOption('g');
+  await line.getByLabel('Số lượng').fill('300');
+  await country.fill('US');
+  await page.getByRole('option', { name: /Hoa Kỳ · US/ }).click();
+  const grade = line.getByLabel('Hạng');
+  await expect(grade).toHaveValue('Double Drawn');
+  await expect(grade.locator('option:checked')).toHaveText('Tóc đôi (không áp dụng cho thị trường này)');
+  await expect(line.getByLabel('Đơn vị')).toHaveValue('kg');
+  await expect(line.locator('.quote-warning')).toContainText('Thị trường A chỉ dùng hạng Super Double');
+  await grade.selectOption('Super Double');
+  await expect(grade).toHaveValue('Super Double');
+  await expect.poll(() => line.locator('.quote-calculation').textContent()).toContain('/kg');
+});
+
 test('live quote prices, product payloads, and market option round trips stay correct', async ({ page }) => {
   const errors = collectErrors(page);
   const badCalculations: number[] = [];

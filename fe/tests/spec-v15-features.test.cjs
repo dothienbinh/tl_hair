@@ -51,4 +51,7 @@ test('Seeding duplicate API errors are shown under matching account fields', () 
   assert.match(screens, /e\.code === "SEEDING_DUPLICATE"/);
   assert.match(screens, /accountFieldErrors\.handle && <small role="alert">/);
   assert.match(screens, /accountFieldErrors\.profileUrl && <small role="alert">/);
+  assert.match(screens, /Handle đã được dùng ở tài khoản/);
+  assert.match(screens, /Link trang cá nhân đã được dùng ở tài khoản/);
+  assert.match(screens, /đã bị xóa mềm; hãy nhờ Admin khôi phục tài khoản đó rồi thử lại/);
 });
