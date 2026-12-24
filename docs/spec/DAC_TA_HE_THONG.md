@@ -9,6 +9,12 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Dữ liệu luôn lưu theo từng user, kể cả khi báo cáo đang hiển thị tổng hệ thống.
 - Toàn bộ chữ trên giao diện là tiếng Việt. Không hiển thị số giả (ví dụ +18%, 12%), không lộ lệnh docker/npm hay tên biến môi trường.
 
+### Kiểm tra VPN — `GET /api/vpn-check`
+- Yêu cầu đăng nhập phiên hoặc API key còn hiệu lực; không cần scope riêng. Khi sales tạm dừng, endpoint này vẫn hoạt động.
+- Backend chỉ đọc IP khách từ header `CF-Connecting-IP`; thiếu hoặc sai định dạng trả `vpn: false`. Header này chỉ đáng tin với request đi qua Cloudflare.
+- Phản hồi có `vpn` (boolean), `checkedAt` (ISO), `client` và `server` (mỗi bên gồm `ip`, `hostname`, `org`, `city`, `region`, `country`, trường chi tiết có thể là `null`). `reason` chỉ có khi `vpn` là false: `missing_client_ip`, `invalid_client_ip`, `server_ip_unavailable`, `ip_mismatch`, `internal_error`.
+- IP công khai của server và thông tin tra cứu theo IP được cache trong bộ nhớ 5 phút; lỗi xác định IP server không được cache. Mỗi lần kiểm tra ghi vào `vpnchecklogs`, tự xóa sau 90 ngày.
+
 ## 1. Vai trò
 | Vai trò | Quyền |
 |---|---|

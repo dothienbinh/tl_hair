@@ -216,6 +216,7 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -279,7 +280,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.text();
     const parsed = parseError(body, response.status);
     if (response.status === 423 && typeof window !== 'undefined') window.dispatchEvent(new Event('sales-paused'));
-    throw new ApiError(parsed.message, response.status, parsed.code);
+    throw new ApiError(parsed.message, response.status, parsed.code, parsed.details);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -287,10 +288,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 function parseError(body: string, status: number) {
   try {
-    const parsed = JSON.parse(body) as { message?: unknown; code?: unknown };
+    const parsed = JSON.parse(body) as { message?: unknown; code?: unknown; duplicates?: unknown };
     const code = typeof parsed.code === "string" ? parsed.code : undefined;
     if (typeof parsed.message === "string")
-      return { message: parsed.message, code };
+      return { message: parsed.message, code, details: parsed.duplicates };
     if (Array.isArray(parsed.message)) {
       return {
         message: parsed.message

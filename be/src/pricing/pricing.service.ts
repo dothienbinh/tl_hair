@@ -37,6 +37,7 @@ import {
   normalizeShippingSeed,
 } from './pricing.seed';
 import { LeadsService } from '../leads/leads.service';
+import { normalizeCountry } from '../leads/country.util';
 import { SHIPPING_SEED } from './verified-seed';
 import { resolve } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
@@ -68,11 +69,11 @@ const roundHalfUp = (n: number, d: number) => {
   return quotient + ((n % d) * 2 >= d ? 1 : 0);
 };
 export function groupForCountry(country: string, groups: any[]) {
-  return groups.find(
-    (g) => g.key === 'A' && g.countries?.includes(country.toUpperCase()),
-  )
-    ? 'A'
-    : 'B';
+  if (!country) throw new BadRequestException({ code: 'MARKET_UNKNOWN', message: 'Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.' });
+  if (groups.some((g) => g.key === 'A' && g.countries?.includes(country.toUpperCase()))) return 'A';
+  const fallback = groups.find((g) => g.defaultForUnlisted === true);
+  if (!fallback || !['A', 'B'].includes(fallback.key)) throw new BadRequestException({ code: 'MARKET_UNKNOWN', message: 'Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.' });
+  return fallback.key;
 }
 export function calculateVoucherDiscount(subtotalCents: number, voucher: any) {
   const raw =
@@ -412,6 +413,8 @@ export class PricingService implements OnModuleInit {
     }
     try { await this.normalizeStoredShippingZones(); }
     catch (error) { console.error('Pricing shipping zone normalization failed', error); }
+    try { await this.ensureDefaultMarketGroup(); }
+    catch (error) { console.error('Pricing default market group setup failed', error); }
     try {
       const retired = await this.surcharges.updateMany(
         { 'data.key': 'luxury' },
@@ -419,6 +422,14 @@ export class PricingService implements OnModuleInit {
       ).exec();
       if (retired.matchedCount) console.warn(`Deactivated legacy luxury surcharge row(s): matched ${retired.matchedCount}, changed ${retired.modifiedCount}`);
     } catch (error) { console.error('Legacy luxury surcharge cleanup failed', error); }
+  }
+  private async ensureDefaultMarketGroup() {
+    const group = await this.groups.findOne({ 'data.key': 'B' }).lean().exec() as any;
+    if (!group || Object.prototype.hasOwnProperty.call(group.data ?? {}, 'defaultForUnlisted')) return;
+    await this.groups.updateOne({ _id: group._id }, { $set: { 'data.defaultForUnlisted': true } }).exec();
+    const newValue = { ...group.data, defaultForUnlisted: true };
+    await this.history.create({ data: { collection: 'marketGroups', key: 'B', actorId: 'system', actorLabel: 'System', at: new Date(), oldValue: group.data, newValue } });
+    await this.audit.record({ action: 'pricing.marketGroups.defaultForUnlisted', actor: { kind: 'user', id: 'system', role: 'admin', scopes: [], label: 'System' }, targetType: 'marketGroups', targetId: 'B', metadata: { oldValue: group.data, newValue } });
   }
   private async seedIfEmpty(model: Model<any>, values: any[]) {
     if ((await model.countDocuments().exec()) === 0)
@@ -557,10 +568,13 @@ export class PricingService implements OnModuleInit {
         };
       });
     };
-    const groupsCatalog = groups.map((group: any) => ({
-      ...group,
-      products: groupProducts(group.key),
-    }));
+    const groupsCatalog = groups.map((group: any) => {
+      const priceTable = group.key === 'A' ? 1 : group.key === 'B' ? 3 : null;
+      const products = groupProducts(group.key).map((product: any) => group.key === 'A' && [1, 3].includes(product.table)
+        ? { ...product, grades: product.grades.filter((grade: string) => grade !== 'Double Drawn') }
+        : product);
+      return { ...group, priceTable, role: priceTable === null ? 'unassigned' : 'market', products };
+    });
     const regionsByCountry = new Map<string, Array<{ key: string; label: string }>>();
     for (const [iso2, definition] of Object.entries(SHIPPING_ZONE_DEFINITIONS)) {
       regionsByCountry.set(iso2, definition.regions.map(({ key, label }) => ({ key, label })));
@@ -631,15 +645,12 @@ export class PricingService implements OnModuleInit {
     return filePath;
   }
 
-  async calculate(body: any, actor?: Actor) {
-    if (
-      !body ||
-      typeof body.country !== 'string' ||
-      !Array.isArray(body.items) ||
-      !body.items.length
-    )
+  async calculate(body: any, actor?: Actor, marketSource = 'request') {
+    if (!body || typeof body.country !== 'string' || !body.country.trim())
+      throw new BadRequestException({ code: 'MARKET_UNKNOWN', message: 'Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.' });
+    if (!Array.isArray(body.items) || !body.items.length)
       throw new BadRequestException(
-        'Quốc gia và ít nhất một dòng hàng là bắt buộc',
+        'Cần có ít nhất một dòng hàng',
       );
     if (
       body.items.some(
@@ -699,6 +710,8 @@ export class PricingService implements OnModuleInit {
       throw new ForbiddenException('Chỉ Admin được đổi nhóm giá');
     if (isPriceGroupOverride && overrideReason.length < 5)
       throw new BadRequestException('Lý do đổi nhóm giá phải có ít nhất 5 ký tự');
+    if (group === 'A' && quoteItems.some((item) => [1, 3].includes(item.table) && item.grade === 'Double Drawn'))
+      throw new BadRequestException({ code: 'GRADE_NOT_ALLOWED_FOR_MARKET', message: 'Thị trường A chỉ dùng hạng Super Double. Hãy đổi hạng sang Super Double.' });
     if (body.noVoucher && !body.noVoucherReason && !body.reason)
       throw new BadRequestException('Cần nhập lý do khi bỏ voucher');
     const lines = quoteItems.map((item, index) => {
@@ -926,6 +939,9 @@ export class PricingService implements OnModuleInit {
       region: body.region ?? null,
       chinaRegion: country === 'CN' ? (body.region ?? null) : null,
       priceGroup: group,
+      marketGroupKey: group,
+      marketGroupName: String(groups.find((row: any) => row.key === group)?.name ?? '').trim() || `Nhóm ${group}`,
+      marketSource: isPriceGroupOverride ? 'admin_override' : marketSource,
       priceGroupOverride: isPriceGroupOverride
         ? { from: autoGroup, to: group, reason: overrideReason, changedBy: actor?.id ?? null, changedByRole: actor?.role ?? null }
         : null,
@@ -976,18 +992,12 @@ export class PricingService implements OnModuleInit {
       : null;
     if (!quoteInput.country && quoteInput.leadId) {
       if (!leadSnapshot) throw new NotFoundException('Không tìm thấy khách hàng');
-      quoteInput.country = leadSnapshot.countryCode || leadSnapshot.country;
-      if (quoteInput.country && !/^[A-Za-z]{2}$/.test(quoteInput.country)) {
-        const normalizedName = String(quoteInput.country).trim().toLowerCase();
-        const country = SHIPPING_SEED.services
-          .flatMap((service: any) => service.zone_countries)
-          .flatMap((zone: any) => zone.countries)
-          .find(
-            (item: any) =>
-              String(item.name_in_source).toLowerCase() === normalizedName,
-          );
-        if (country?.iso2) quoteInput.country = country.iso2;
+      const sources = [ ['countryCode', leadSnapshot.countryCode], ['country', leadSnapshot.country], ['market', leadSnapshot.market] ] as const;
+      for (const [source, value] of sources) {
+        const normalized = normalizeCountry(value, value);
+        if (normalized) { quoteInput.country = normalized.code; quoteInput.marketSource = `lead.${source}`; break; }
       }
+      if (!quoteInput.country) throw new BadRequestException({ code: 'MARKET_UNKNOWN', message: 'Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.' });
     }
     if (body.leadId && actor.kind === 'bot') {
       if (!leadSnapshot || !(await this.actorIds(actor)).includes(leadSnapshot.ownerId))
@@ -995,7 +1005,7 @@ export class PricingService implements OnModuleInit {
           'Khóa API chỉ được gắn báo giá với khách hàng của mình',
         );
     }
-    const result = await this.calculate(quoteInput, actor);
+    const result = await this.calculate(quoteInput, actor, quoteInput.marketSource ?? 'request');
     const now = new Date();
     const vietnamDate = new Date(now.getTime() + 7 * 60 * 60 * 1000);
     const stamp = `${vietnamDate.getUTCFullYear()}${String(vietnamDate.getUTCMonth() + 1).padStart(2, '0')}${String(vietnamDate.getUTCDate()).padStart(2, '0')}`;
@@ -1207,6 +1217,10 @@ export class PricingService implements OnModuleInit {
   async readCollection(name: string) {
     const model = this.model(name);
     const rows = await this.records(model);
+    if (name === 'marketGroups') return rows.map((group: any) => {
+      const priceTable = group.key === 'A' ? 1 : group.key === 'B' ? 3 : null;
+      return { ...group, priceTable, role: priceTable === null ? 'unassigned' : 'market' };
+    });
     return name === 'settings'
       ? rows.filter((row: any) => row.key !== 'allowSalesChangePriceGroup')
       : rows;
@@ -1398,6 +1412,30 @@ export class PricingService implements OnModuleInit {
     }
     if (!Array.isArray(rows))
       throw new BadRequestException('Dữ liệu phải là một danh sách');
+    if (name === 'marketGroups') {
+      for (const row of rows) if (row && typeof row === 'object') { delete row.priceTable; delete row.role; }
+      const normalized = rows.map((row: any) => ({ ...row, name: typeof row.name === 'string' ? row.name.trim() : '' }));
+      normalized.forEach((row: any, index: number) => { rows[index].name = row.name; });
+      if (normalized.some((row: any) => !row.name)) throw new BadRequestException('Tên nhóm thị trường không được để trống');
+      if (normalized.some((row: any) => row.name.length > 60)) throw new BadRequestException('Tên nhóm thị trường không được dài quá 60 ký tự');
+      const names = normalized.map((row: any) => row.name.toLocaleLowerCase());
+      if (new Set(names).size !== names.length) throw new BadRequestException('Tên nhóm thị trường bị trùng');
+      if (normalized.filter((row: any) => row.defaultForUnlisted === true).length > 1) throw new BadRequestException('Chỉ một nhóm được làm mặc định cho nước chưa liệt kê');
+      const owners = new Map<string, string>();
+      for (const row of normalized) for (const country of row.countries ?? []) {
+        if (owners.has(country)) throw new BadRequestException(`Quốc gia ${country} không được nằm trong hai nhóm`);
+        owners.set(country, row.key);
+      }
+    }
+    if (name === 'prices') {
+      const existing = await this.records(this.prices);
+      const protectedRows = existing.filter((row: any) => row.table === 1 && row.grade === 'Double Drawn');
+      const submitted = new Map(rows.map((row: any) => [row.key, row]));
+      for (const row of protectedRows) {
+        const next: any = submitted.get(row.key);
+        if (next && JSON.stringify(next) !== JSON.stringify(row)) throw new BadRequestException('Giá Double Drawn của bảng thị trường A không dùng, không sửa được');
+      }
+    }
     for (const data of rows) {
       if (!data || typeof data !== 'object' || Array.isArray(data))
         throw new BadRequestException('Mỗi dòng cài đặt phải là một đối tượng');

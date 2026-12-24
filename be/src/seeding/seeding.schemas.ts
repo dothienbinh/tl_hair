@@ -14,7 +14,9 @@ SeedingNetworkSchema.index({ name: 1 }, { unique: true, collation: { locale: 'vi
 export class SeedingAccount {
   @Prop({ required: true, index: true }) networkId: string;
   @Prop({ required: true, lowercase: true }) handle: string;
+  @Prop() handleNorm?: string;
   @Prop() profileUrl?: string;
+  @Prop() profileUrlNorm?: string;
   @Prop() displayName?: string;
   @Prop() note?: string;
   @Prop({ default: true }) active: boolean;
@@ -25,6 +27,8 @@ export class SeedingAccount {
 }
 export const SeedingAccountSchema = SchemaFactory.createForClass(SeedingAccount);
 SeedingAccountSchema.index({ networkId: 1, handle: 1 }, { unique: true });
+SeedingAccountSchema.index({ networkId: 1, handleNorm: 1 });
+SeedingAccountSchema.index({ profileUrlNorm: 1 });
 
 @Schema({ timestamps: true })
 export class SeedingTick {

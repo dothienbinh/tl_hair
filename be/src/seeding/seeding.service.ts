@@ -77,7 +77,9 @@ export class SeedingService implements OnModuleInit {
     this.admin(actor); assertId(String(body.networkId ?? ''), 'Mã phân loại'); const network = await this.networks.findById(body.networkId).lean().exec(); if (!network || !network.active) throw new BadRequestException('Chọn phân loại đang sử dụng');
     const handle = normalizeHandle(body.handle); if (!handle) throw new BadRequestException('Nhập tên tài khoản');
     const profileUrl = validOptionalUrl(body.profileUrl) ?? (network.code === 'instagram' ? `https://www.instagram.com/${handle}/` : undefined);
-    try { const row = await this.accounts.create({ networkId: String(network._id), handle, profileUrl, displayName: optional(body.displayName), note: optional(body.note), active: body.active !== false, createdBy: actor.id, updatedBy: actor.id }); await this.log('seeding.account.create', actor, 'seeding_account', String(row._id)); return row; }
+    const handleNorm = normalizeHandle(handle), profileUrlNorm = normalizeProfileUrl(profileUrl);
+    await this.assertAccountNotDuplicate(handleNorm, String(network._id), profileUrlNorm);
+    try { const row = await this.accounts.create({ networkId: String(network._id), handle, handleNorm, profileUrl, profileUrlNorm, displayName: optional(body.displayName), note: optional(body.note), active: body.active !== false, createdBy: actor.id, updatedBy: actor.id }); await this.log('seeding.account.create', actor, 'seeding_account', String(row._id)); return row; }
     catch (e: any) { if (e?.code === 11000) throw new ConflictException('Tài khoản đã tồn tại; nếu đã xóa, hãy khôi phục tài khoản'); throw e; }
   }
   async updateAccount(actor: Actor, id: string, body: any) {
@@ -85,9 +87,34 @@ export class SeedingService implements OnModuleInit {
     for (const k of ['profileUrl', 'displayName', 'note', 'active', 'networkId']) if (body[k] !== undefined) patch[k] = body[k];
     if (body.handle !== undefined) patch.handle = normalizeHandle(body.handle);
     if (patch.networkId && !await this.networks.exists({ _id: patch.networkId })) throw new BadRequestException('Phân loại không tồn tại');
-    if (patch.profileUrl) patch.profileUrl = validOptionalUrl(patch.profileUrl);
+    if (body.profileUrl !== undefined) patch.profileUrl = validOptionalUrl(body.profileUrl);
+    const current = await this.accounts.findById(id).lean().exec();
+    if (!current) throw new NotFoundException('Không tìm thấy tài khoản');
+    const nextHandle = patch.handle ?? current.handle;
+    const nextNetworkId = patch.networkId ?? current.networkId;
+    const nextProfileUrl = body.profileUrl !== undefined ? patch.profileUrl : current.profileUrl;
+    patch.handleNorm = normalizeHandle(nextHandle);
+    patch.profileUrlNorm = normalizeProfileUrl(nextProfileUrl);
+    await this.assertAccountNotDuplicate(patch.handleNorm, nextNetworkId, patch.profileUrlNorm, id);
     try { const row = await this.accounts.findByIdAndUpdate(id, { $set: patch }, { new: true, runValidators: true }).exec(); await this.log('seeding.account.update', actor, 'seeding_account', id, body); return row; }
     catch (e: any) { if (e?.code === 11000) throw new ConflictException('Tài khoản đã tồn tại; nếu bản trùng đã xóa, hãy khôi phục tài khoản đó'); throw e; }
+  }
+  private async assertAccountNotDuplicate(handleNorm: string, networkId: string, profileUrlNorm?: string, excludeId?: string) {
+    const candidates = await this.accounts.find(excludeId ? { _id: { $ne: excludeId } } : {}).lean().exec();
+    const matches = new Map<string, any>();
+    for (const row of candidates) {
+      const sameHandle = String(row.networkId) === networkId && normalizeHandle(row.handleNorm ?? row.handle) === handleNorm;
+      const rowProfileNorm = row.profileUrlNorm ?? normalizeProfileUrl(row.profileUrl);
+      const sameProfile = Boolean(profileUrlNorm && rowProfileNorm && rowProfileNorm === profileUrlNorm);
+      if (sameHandle) matches.set('handle', row);
+      if (sameProfile) matches.set('profileUrl', row);
+    }
+    if (!matches.size) return;
+    const duplicates = [...matches.entries()].map(([field, row]) => ({ field, account: { id: String(row._id), handle: String(row.handle), deleted: Boolean(row.deletedAt) } }));
+    const deleted = duplicates.some((item) => item.account.deleted);
+    const fields = duplicates.map((item) => item.field === 'handle' ? 'Handle' : 'Link trang cá nhân').join(' và ');
+    const message = `${fields} đã tồn tại${deleted ? ' ở tài khoản đã bị xóa. Hãy nhờ Admin khôi phục tài khoản đó.' : ' ở tài khoản khác.'}`;
+    throw new ConflictException({ statusCode: 409, code: 'SEEDING_DUPLICATE', message, duplicates });
   }
   async deleteAccount(actor: Actor, id: string) { this.admin(actor); await this.account(id); await this.accounts.updateOne({ _id: id }, { $set: { deletedAt: new Date(), deletedBy: actor.id } }).exec(); await this.log('seeding.account.delete', actor, 'seeding_account', id); return { deleted: true }; }
   async restoreAccount(actor: Actor, id: string) { this.admin(actor); assertId(id, 'Mã tài khoản'); const row = await this.accounts.findById(id).exec(); if (!row) throw new NotFoundException('Không tìm thấy tài khoản'); if (!row.deletedAt) return row; await this.accounts.updateOne({ _id: id }, { $unset: { deletedAt: 1, deletedBy: 1 } }).exec(); await this.log('seeding.account.restore', actor, 'seeding_account', id); return this.accounts.findById(id).exec(); }
@@ -110,6 +137,7 @@ function isSales(actor: Actor) { return actor.role === 'sales_lead' || actor.lin
 function optional(v: any) { const s = String(v ?? '').trim(); return s || undefined; }
 function assertId(id: string, label: string) { if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException(`${label} không hợp lệ`); }
 export function normalizeHandle(v: any) { let s = String(v ?? '').trim().toLowerCase().replace(/^@/, ''); try { if (/^https?:\/\//i.test(s)) s = new URL(s).pathname.split('/').filter(Boolean)[0] ?? ''; } catch { throw new BadRequestException('Link trang cá nhân không hợp lệ'); } return s.replace(/\/$/, ''); }
+export function normalizeProfileUrl(v: any) { let s = String(v ?? '').trim(); if (!s) return undefined; s = s.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split(/[?#]/, 1)[0].replace(/\/+$/, '').toLowerCase(); return s || undefined; }
 export function validUrl(v: any) { const s = String(v ?? '').trim(); if (s.length > 500) throw new BadRequestException('Link tối đa 500 ký tự'); try { const u = new URL(s); if (!['http:', 'https:'].includes(u.protocol)) throw new Error(); return s; } catch { throw new BadRequestException('Link phải là URL http hoặc https'); } }
 function validOptionalUrl(v: any) { return v ? validUrl(v) : undefined; }
 export function validateDay(day: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) throw new BadRequestException('Ngày không hợp lệ'); }

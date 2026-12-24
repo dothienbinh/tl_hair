@@ -8,6 +8,16 @@ const model = (data: any[]) => ({
 }) as any;
 
 describe('quote calculate API integration', () => {
+  it('rejects Double Drawn for group A with the stable market grade error', async () => {
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), model([]), model(DEFAULT_SETTINGS), model([]),
+      model([]), model([]), {} as any, {} as any, {} as any,
+    );
+    await expect(pricing.calculate({ country: 'MX', items: [{ table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] })).rejects.toMatchObject({ response: { code: 'GRADE_NOT_ALLOWED_FOR_MARKET', message: 'Thị trường A chỉ dùng hạng Super Double. Hãy đổi hạng sang Super Double.' } });
+    await expect(pricing.calculate({ items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] })).rejects.toMatchObject({ response: { code: 'MARKET_UNKNOWN', message: 'Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.' } });
+  });
+
   it('persists country and region zone overrides with reason and audit history', async () => {
     const settingsData: any[] = DEFAULT_SETTINGS.map((row: any) => ({ ...row }));
     const settings = {
@@ -24,7 +34,7 @@ describe('quote calculate API integration', () => {
     const saved = await pricing.setShippingZone({ carrier: 'UPS VN', countryCode: 'US', zone: '7', reason: 'Điều chỉnh theo hãng' }, actor);
     expect(saved).toMatchObject({ carrier: 'UPS VN', countryCode: 'US', region: null, zone: '7' });
     expect(await pricing.shippingZones()).toEqual([saved]);
-    const quote = await pricing.calculate({ country: 'US', chargeableWeightKg: 1, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] }, actor);
+    const quote = await pricing.calculate({ country: 'US', chargeableWeightKg: 1, items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] }, actor);
     expect(quote.shipping.find((rate: any) => rate.carrier === 'UPS VN')?.zone).toBe('7');
     expect(history.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ collection: 'shippingZones', reason: 'Điều chỉnh theo hãng', oldValue: expect.objectContaining({ zone: expect.any(String) }), newValue: saved }) }));
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'pricing.shippingZones.update' }));
@@ -46,11 +56,11 @@ describe('quote calculate API integration', () => {
     );
     const api = new QuotesController(pricing);
     const actor: Actor = { kind: 'user', id: 'sales-1', role: 'sales_lead', scopes: [], label: 'Sales' };
-    const bulk = { country: 'US', items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: ['bulk-weft'] }] };
+    const bulk = { country: 'US', items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: ['bulk-weft'] }] };
     const apiResult = await api.calculate(bulk, actor);
     const webResult = await pricing.calculate(bulk, actor);
     expect(apiResult).toEqual(webResult);
-    expect(apiResult.lines[0].lineTotal).toBe(648);
+    expect(apiResult.lines[0].lineTotal).toBe(761);
     expect(apiResult.lines[0].explanation).toContain('$70.00 (WEFT)');
     expect(apiResult.shipping.some((rate: any) => rate.carrier === 'UPS VN')).toBe(true);
 
@@ -60,13 +70,19 @@ describe('quote calculate API integration', () => {
 
     const acceptance = await api.calculate({
       country: 'US',
-      items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }],
+      items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }],
     }, actor);
-    expect(acceptance.subtotal).toBe(578);
+    expect(acceptance.subtotal).toBe(691);
 
     const catalog = await pricing.catalog();
+    expect(catalog.groups.find((x: any) => x.key === 'A')).toMatchObject({ priceTable: 1, role: 'market' });
+    expect(catalog.groups.find((x: any) => x.key === 'B')).toMatchObject({ priceTable: 3, role: 'market' });
+    const groupABulk = catalog.groups.find((x: any) => x.key === 'A').products.find((x: any) => x.table === 1 && x.product === 'bulk');
+    expect(groupABulk.grades).toContain('Super Double');
+    expect(groupABulk.grades).not.toContain('Double Drawn');
     const groupAWeft = catalog.groups.find((x: any) => x.key === 'A').products.find((x: any) => x.product === 'weft');
     expect(groupAWeft.grades).toContain('Luxury');
+    expect(groupAWeft.grades).not.toContain('Double Drawn');
     expect(groupAWeft.options.some((x: any) => x.selectOneGroup === 'construction' || x.key === 'bulk-weft')).toBe(false);
     expect(groupAWeft.options.some((x: any) => x.key === 'bulk-wavy')).toBe(true);
     expect(groupAWeft.options.some((x: any) => x.key.startsWith('bulk-color-'))).toBe(true);
@@ -81,7 +97,7 @@ describe('quote calculate API integration', () => {
     }
     await expect(api.calculate({
       country: 'US',
-      items: [{ table: 3, product: 'weft', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: ['bulk-tape'] }],
+      items: [{ table: 3, product: 'weft', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: ['bulk-tape'] }],
     }, actor)).rejects.toThrow('Weft nhóm A đã bao gồm phụ phí WEFT');
   });
 
@@ -92,7 +108,7 @@ describe('quote calculate API integration', () => {
       model(onlyFedex), model([]), model(DEFAULT_SETTINGS), model([]),
       model([]), model([]), {} as any, {} as any, {} as any,
     );
-    const request = { country: 'US', chargeableWeightKg: 3, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const request = { country: 'US', chargeableWeightKg: 3, items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
     const result = await pricing.calculate(request);
     expect(result.selectedCarrier).toBe('FedEx VN');
     expect(result.shipping.find((rate: any) => rate.carrier === 'UPS VN')).toMatchObject({ available: false, estimated: false, warning: expect.any(String) });
@@ -114,7 +130,7 @@ describe('quote calculate API integration', () => {
       country: 'US',
       priceGroup: 'B',
       reason: 'Khách cần bảng giá nhóm B',
-      items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }],
+      items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }],
     };
     const admin: Actor = { kind: 'user', id: 'admin-1', role: 'admin', scopes: [], label: 'Admin' };
     const adminKey: Actor = { kind: 'bot', id: 'key-admin', role: 'admin', scopes: ['quotes:write'], label: 'Admin API key' };
@@ -129,7 +145,7 @@ describe('quote calculate API integration', () => {
     await expect(api.calculate(request, salesKey)).rejects.toThrow('Chỉ Admin được đổi nhóm giá');
     expect((await api.calculate(request, adminKey)).priceGroupOverride?.changedByRole).toBe('admin');
 
-    const sameAsAutomatic = await api.calculate({ ...request, priceGroup: 'A', reason: undefined }, sales);
+    const sameAsAutomatic = await api.calculate({ ...request, priceGroup: 'A', reason: undefined, items: [{ ...request.items[0], grade: 'Super Double' }] }, sales);
     expect(sameAsAutomatic.priceGroup).toBe('A');
     expect(sameAsAutomatic.priceGroupOverride).toBeNull();
     expect((await pricing.catalog() as any).allowSalesChangePriceGroup).toBeUndefined();
@@ -150,7 +166,7 @@ describe('quote calculate API integration', () => {
     await expect(api.list(actor, 'abc')).rejects.toThrow('Mã khách không hợp lệ');
     await expect(pricing.historyPage(undefined, 'NaN')).rejects.toThrow('Trang không hợp lệ');
     await expect(pricing.referenceFilePath('../bad.jpg')).rejects.toThrow('Không tìm thấy ảnh tham khảo');
-    const request = { country: 'CN', chargeableWeightKg: 1, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const request = { country: 'CN', chargeableWeightKg: 1, items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
     const south = await api.calculate({ ...request, region: 'south' }, actor);
     expect(south.chinaRegion).toBe('south');
     expect(Object.fromEntries(south.shipping.map((x: any) => [x.carrier, x.zone]))).toMatchObject({ 'UPS VN': '10', 'FedEx VN': 'K', 'DHL VN': 'Vùng 2', 'DHL SIN': 'Zone 11' });
@@ -171,7 +187,7 @@ describe('quote calculate API integration', () => {
       model([]), model([]), {} as any, {} as any, {} as any,
     );
     const actor: Actor = { kind: 'user', id: 'sales-1', role: 'sales_lead', scopes: [], label: 'Sales' };
-    const item = [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }];
+    const item = [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }];
     const spain = await pricing.calculate({ country: 'ES', chargeableWeightKg: 3, items: item }, actor);
     expect(Object.fromEntries(spain.shipping.map((x: any) => [x.carrier, [x.zone, x.vnd]]))).toMatchObject({
       'UPS VN': ['6', 1936571], 'DHL VN': ['Vùng 8', 3338373], 'DHL SIN': ['EU 1', 1924940],
@@ -197,7 +213,7 @@ describe('quote calculate API integration', () => {
       model(DEFAULT_SHIPPING.rates), model([]), model(DEFAULT_SETTINGS), model([]),
       model([]), model([]), {} as any, {} as any, {} as any,
     );
-    const request = { country: 'CN', chargeableWeightKg: 10, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const request = { country: 'CN', chargeableWeightKg: 10, items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
     const result = await pricing.calculate(request);
     for (const carrier of ['UPS VN', 'FedEx VN', 'DHL VN']) {
       const candidates = DEFAULT_SHIPPING.rates.filter((rate: any) => rate.carrier === carrier && rate.countries.includes('CN') && rate.weightKg === 10);
@@ -225,7 +241,7 @@ describe('quote calculate API integration', () => {
       model([]), model([]), {} as any, {} as any, {} as any,
     );
 
-    const request = { country: 'CN', chargeableWeightKg: 15, items: [{ table: 1, product: 'bulk', grade: 'Double Drawn', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
+    const request = { country: 'CN', chargeableWeightKg: 15, items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] };
     const defaultRegion = await pricing.calculate(request);
     const ups = defaultRegion.shipping.find((rate: any) => rate.carrier === 'UPS VN');
     expect(ups).toMatchObject({ zone: '3', vnd: 6324445, chinaRegion: 'higher-priced' });
@@ -277,7 +293,7 @@ describe('quote calculate API integration', () => {
     );
     const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     await expect(pricing.onModuleInit()).resolves.toBeUndefined();
-    expect(log).toHaveBeenCalledTimes(9);
+    expect(log).toHaveBeenCalledTimes(10);
     log.mockRestore();
   });
 });

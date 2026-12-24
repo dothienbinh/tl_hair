@@ -16,6 +16,7 @@ import { TrendModule } from './trend/trend.module';
 import { SystemRecordModule } from './system-record/system-record.module';
 import { PricingModule } from './pricing/pricing.module';
 import { SeedingModule } from './seeding/seeding.module';
+import { VpnCheckModule } from './vpn-check/vpn-check.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { SeedingModule } from './seeding/seeding.module';
     PricingModule,
     ReelsModule,
     SeedingModule,
+    VpnCheckModule,
   ],
 })
 export class AppModule {}

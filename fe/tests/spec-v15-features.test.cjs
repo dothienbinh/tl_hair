@@ -42,3 +42,13 @@ test('Seeding UI has read-only sales/viewer behavior, account cards and a mobile
   assert.match(screens, /post\.userName/);
   assert.match(screens, /const day = postDay \|\| today/);
 });
+
+test('Seeding duplicate API errors are shown under matching account fields', () => {
+  const screens = read('components/system-screens.tsx');
+  const api = read('lib/api.ts');
+  assert.match(api, /readonly details\?: unknown/);
+  assert.match(api, /details: parsed\.duplicates/);
+  assert.match(screens, /e\.code === "SEEDING_DUPLICATE"/);
+  assert.match(screens, /accountFieldErrors\.handle && <small role="alert">/);
+  assert.match(screens, /accountFieldErrors\.profileUrl && <small role="alert">/);
+});

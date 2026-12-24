@@ -312,6 +312,12 @@ describe('pricing quote engine acceptance', () => {
     expect(calculateVoucherDiscount(10000, voucher)).toBe(1000);
   });
 
+  it('uses only the configured unlisted default and rejects unknown markets', () => {
+    expect(groupForCountry('US', DEFAULT_MARKET_GROUPS)).toBe('A');
+    expect(groupForCountry('NG', DEFAULT_MARKET_GROUPS)).toBe('B');
+    expect(() => groupForCountry('NG', DEFAULT_MARKET_GROUPS.map((group: any) => ({ ...group, defaultForUnlisted: false })))).toThrow('Chưa xác định thị trường');
+  });
+
   it('prices US shipping as expected and hides carriers above their maximum', () => {
     expect(calculateShipping(rating('DHL VN', 'US', 15), 15, 25000).estimated).toBe(true);
     expect(calculateShipping(rating('FedEx VN', 'US', 21), 21, 25000).estimated).toBe(true);

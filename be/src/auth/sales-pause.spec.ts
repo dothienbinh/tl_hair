@@ -64,7 +64,7 @@ describe('global sales pause', () => {
   it('allows Seeding routes while Sales is paused and still blocks customer routes', async () => {
     stored = { value: { salesActive: false } };
     currentActor = sales;
-    for (const [method, path] of [['GET', '/api/seeding/accounts'], ['PUT', '/api/seeding/accounts/a/ticks/2026-12-22'], ['POST', '/api/seeding/accounts/a/posts']]) {
+    for (const [method, path] of [['GET', '/api/seeding/accounts'], ['PUT', '/api/seeding/accounts/a/ticks/2026-12-22'], ['POST', '/api/seeding/accounts/a/posts'], ['GET', '/api/vpn-check']]) {
       await expect(guard.canActivate(makeContext(method, path))).resolves.toBe(true);
     }
     await expect(guard.canActivate(makeContext('POST', '/api/leads/a/claim'))).rejects.toMatchObject({ status: 423 });

@@ -69,6 +69,7 @@ export function isSalesPauseExempt(method: string, url: string) {
   const path = url.split('?')[0].replace(/^\/api\//, '/');
   if (['/auth/login', '/auth/logout', '/auth/me', '/auth/change-password'].includes(path)) return true;
   if (path === '/seeding' || path.startsWith('/seeding/')) return true;
+  if (verb === 'GET' && path === '/vpn-check') return true;
   if (verb === 'POST' && path === '/leads/release-all-sales') return true;
   if (verb === 'GET' && ['/settings/sales-active', '/settings/contact-info', '/message-templates', '/templates'].includes(path)) return true;
   if (verb === 'GET' && (/^\/pricing\/(catalog|prices|surcharges|market-groups|shipping-rates|shipping-zones|vouchers|settings|reference)$/.test(path)

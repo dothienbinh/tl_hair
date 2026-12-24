@@ -232,3 +232,16 @@ test('copy text uses calculated server explanation and shipping selection', () =
   assert.match(copy, /Estimated shipping \(UPS\)/);
   assert.doesNotMatch(copy, /Price group/i);
 });
+
+test('market A/B pricing labels and ordering use configured market groups', () => {
+  const { marketTableButtonLabel, orderMarketPriceGroups, reuseQuoteGrade } = require('../lib/market-pricing.mjs');
+  const groups = [{ key: 'A', name: 'Mỹ & EU' }, { key: 'B', name: 'Châu Phi' }];
+  const rows = [{ table: 2, product: 'Closure 2 × 4' }, { table: 3, product: 'Tóc Weft' }, { table: 1, product: 'Tóc Bulk' }];
+  assert.deepEqual(orderMarketPriceGroups(rows).map((row) => row.table), [1, 3, 2]);
+  assert.equal(marketTableButtonLabel(rows[2], rows[2].product, groups), 'Mỹ & EU Bulk');
+  assert.equal(marketTableButtonLabel(rows[1], rows[1].product, groups), 'Châu Phi Weft');
+  assert.equal(marketTableButtonLabel(rows[0], rows[0].product, groups), 'Bảng 2 · Closure 2 × 4');
+  assert.equal(marketTableButtonLabel(rows[2], rows[2].product, [{ key: 'B', name: 'B' }]), 'Nhóm A (không còn) Bulk');
+  assert.equal(reuseQuoteGrade({ table: 1, grade: 'Double Drawn' }, 'A').grade, 'Super Double');
+  assert.equal(reuseQuoteGrade({ table: 1, grade: 'Double Drawn' }, 'B').grade, 'Double Drawn');
+});

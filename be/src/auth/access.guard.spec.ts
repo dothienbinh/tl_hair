@@ -19,6 +19,9 @@ class Routes {
   @AllowDuringPasswordChange()
   changePassword() {}
 
+  @Authenticated()
+  vpnCheck() {}
+
   @Roles('admin', 'sales_lead')
   @Scopes('media:delete')
   removeMedia() {}
@@ -100,6 +103,11 @@ describe('AccessGuard', () => {
 
     authenticate.mockResolvedValue({ kind: 'bot', id: 'k', role: 'lead_finder', scopes: ['leads:check'], label: 'bot' });
     await expect(guard.canActivate(context(Routes.prototype.check))).resolves.toBe(true);
+  });
+
+  it('allows an authenticated API key with no scopes on authenticated-only routes', async () => {
+    authenticate.mockResolvedValue({ kind: 'bot', id: 'k', keyId: 'k', role: 'sales_lead', scopes: [], label: 'sales key' });
+    await expect(guard.canActivate(context(Routes.prototype.vpnCheck))).resolves.toBe(true);
   });
 
   it('blocks every granted route except change-password while a password change is required', async () => {
