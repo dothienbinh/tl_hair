@@ -5,6 +5,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Info } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { currentVietnamMonth } from "../lib/seeding-statistics";
 import {
   ApiError,
   claimLead,
@@ -29,6 +30,9 @@ import {
   getSeedingPeople,
   getSeedingTicks,
   getSeedingSummary,
+  getSeedingMonthStatistics,
+  getSeedingDayStatistics,
+  logout,
   tickSeeding,
   updateSeedingNetwork,
   type SeedingAccount,
@@ -1004,7 +1008,7 @@ export function SystemLeadDetail() {
   const anyDirectionAllowed = inboundAvailable || canSendOutbound;
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
-    <AppShell title="" heading={<div className="detail-page-header"><span /><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
+    <AppShell title="" heading={<div className="detail-page-header"><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
       <div className="page-body detail-page">
         {error && <p className="notice">{error}</p>}
         {(lead.hiddenAsDuplicate || lead.suspectedDuplicate) && <section className="screen-card duplicate-label"><strong>{lead.suspectedDuplicate ? 'Nghi trùng' : 'Bản trùng'}</strong><p>{lead.suspectedDuplicate ? `Tiêu chí: ${(lead.suspectedDuplicateCriteria ?? ['name', 'city']).join(', ')}` : `Khách chính: ${lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}`}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); notifyToast("Đã bỏ nhãn trùng."); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn trùng.'))}>Bỏ nhãn trùng</button>}</section>}
@@ -2280,6 +2284,12 @@ export function SystemSettings() {
             ))}
           </section>
         )}
+        <div className="settings-logout">
+          <button type="button" className="outline-button danger-button" onClick={async () => {
+            await logout().catch(() => undefined);
+            window.location.assign("/login");
+          }}>Đăng xuất</button>
+        </div>
         </>}
       </div>
     </AppShell>
@@ -2443,6 +2453,12 @@ function SeedingSettings({ admin, role }: { admin: boolean; role: string }) {
   const [adminTickUser, setAdminTickUser] = useState("");
   const [adminTickDay, setAdminTickDay] = useState("");
   const [adminTicked, setAdminTicked] = useState(true);
+  const [statisticsOpen, setStatisticsOpen] = useState(false);
+  const [statisticsMonth, setStatisticsMonth] = useState(() => currentVietnamMonth());
+  const [statisticsDays, setStatisticsDays] = useState<Array<{ day: string; count: number }>>([]);
+  const [statisticsDay, setStatisticsDay] = useState<string | null>(null);
+  const [statisticsDetails, setStatisticsDetails] = useState<Array<{ accountId: string; handle: string; userId: string; userName: string; tickedAt: string; postLinks: string[] }>>([]);
+  const [statisticsLoading, setStatisticsLoading] = useState(false);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const writeAllowed = role === "admin" || role === "sales_lead";
   const activityPeople = people.map((person) => [person.userId, person.name] as const);
@@ -2454,6 +2470,31 @@ function SeedingSettings({ admin, role }: { admin: boolean; role: string }) {
     } catch { setError("Không tải được dữ liệu Seeding."); }
   };
   useEffect(() => { void reload(); }, [q, filterNetwork, showDeleted, page]);
+  useEffect(() => {
+    if (!statisticsOpen) return;
+    let active = true;
+    void getSeedingMonthStatistics(statisticsMonth).then((result) => { if (active) setStatisticsDays(result.days); }).catch(() => { if (active) setError("Không tải được thống kê Seeding."); });
+    return () => { active = false; };
+  }, [statisticsOpen, statisticsMonth]);
+  const openStatisticsDay = async (day: string) => {
+    setStatisticsDay(day); setStatisticsLoading(true);
+    try { setStatisticsDetails(await getSeedingDayStatistics(day)); }
+    catch { setError("Không tải được chi tiết ngày."); setStatisticsDetails([]); }
+    finally { setStatisticsLoading(false); }
+  };
+  const shiftStatisticsMonth = (amount: number) => {
+    const [year, month] = statisticsMonth.split("-").map(Number);
+    setStatisticsMonth(new Date(Date.UTC(year, month - 1 + amount, 1)).toISOString().slice(0, 7));
+  };
+  const openStatistics = () => {
+    setStatisticsMonth(currentVietnamMonth());
+    setStatisticsDay(null);
+    setStatisticsOpen(true);
+  };
+  const monthParts = statisticsMonth.split("-").map(Number);
+  const monthDays = new Date(Date.UTC(monthParts[0], monthParts[1], 0)).getUTCDate();
+  const monthOffset = (new Date(Date.UTC(monthParts[0], monthParts[1] - 1, 1)).getUTCDay() + 6) % 7;
+  const countsByDay = new Map(statisticsDays.map((row) => [row.day, row.count]));
   const loadActivity = async (id: string, filters = { userId: activityUser, from: activityFrom, to: activityTo }) => {
     const query = new URLSearchParams({ ...(filters.userId ? { userId: filters.userId } : {}), ...(filters.from ? { from: filters.from } : {}), ...(filters.to ? { to: filters.to } : {}) }).toString();
     try { const [p, t] = await Promise.all([getSeedingPosts(id, query), getSeedingTicks(id, query)]); setPosts(p); setTicks(t); }
@@ -2464,11 +2505,13 @@ function SeedingSettings({ admin, role }: { admin: boolean; role: string }) {
   const submitAccount = async (event: React.FormEvent) => { event.preventDefault(); setAccountFieldErrors({}); try { if (editingAccount) await patchSeedingAccount(editingAccount, accountForm); else await createSeedingAccount(accountForm); setAccountEditor(false); setEditingAccount(null); setError(""); await reload(); } catch (e) { if (e instanceof ApiError && e.code === "SEEDING_DUPLICATE" && Array.isArray(e.details)) { const fieldErrors: { handle?: string; profileUrl?: string } = {}; for (const duplicate of e.details as Array<{ field?: string; account?: { handle?: string; deleted?: boolean } }>) { const account = duplicate.account; const restoreHint = account?.deleted ? ` Tài khoản @${account.handle ?? ""} đã bị xóa mềm; hãy nhờ Admin khôi phục tài khoản đó rồi thử lại.` : ""; const label = duplicate.field === "handle" ? `Handle đã được dùng ở tài khoản @${account?.handle ?? ""}.${restoreHint}` : `Link trang cá nhân đã được dùng ở tài khoản @${account?.handle ?? ""}.${restoreHint}`; if (duplicate.field === "handle") fieldErrors.handle = label; if (duplicate.field === "profileUrl") fieldErrors.profileUrl = label; } setAccountFieldErrors(fieldErrors); setError(e.message); } else setError(e instanceof ApiError && e.status === 409 ? e.message : "Không lưu được tài khoản. Kiểm tra handle và link trang cá nhân."); } };
   const savePost = async (event: React.FormEvent) => { event.preventDefault(); if (!selected) return; const day = postDay || today; try { if (editingPost) await patchSeedingPost(editingPost, { url: postUrl, note: postNote, day }); else await addSeedingPost(selected._id, { url: postUrl, note: postNote, day }); setEditingPost(null); setPostUrl(""); setPostNote(""); setPostDay(today); await loadActivity(selected._id); } catch { setError("Không lưu được bài viết. Kiểm tra link, ngày không tương lai và bản ghi trùng."); } };
   return <section className="screen-card seeding-panel">
-    <div className="section-title"><div><h2>Seeding</h2><p className="subtle">Tài khoản và hoạt động seeding theo từng sales.</p></div>{admin && <div className="action-row"><button className="outline-button" onClick={() => setNetworkEditor({ name: "" })}>Thêm phân loại</button><button className="primary-button" onClick={() => { setEditingAccount(null); setAccountForm({ networkId: networks.find((n) => n.active)?._id ?? "", handle: "", profileUrl: "", displayName: "", note: "", active: true }); setAccountEditor(true); }}>Thêm tài khoản</button></div>}</div>
+    <div className="section-title"><div><h2>Seeding</h2><p className="subtle">Tài khoản và hoạt động seeding theo từng sales.</p></div><div className="action-row"><button className="outline-button" onClick={openStatistics}>Thống kê</button>{admin && <><button className="outline-button" onClick={() => setNetworkEditor({ name: "" })}>Thêm phân loại</button><button className="primary-button" onClick={() => { setEditingAccount(null); setAccountForm({ networkId: networks.find((n) => n.active)?._id ?? "", handle: "", profileUrl: "", displayName: "", note: "", active: true }); setAccountEditor(true); }}>Thêm tài khoản</button></>}</div></div>
     {error && <p className="notice" role="alert">{error}</p>}
     <div className="seeding-tools"><select aria-label="Lọc mạng xã hội" value={filterNetwork} onChange={(e) => { setFilterNetwork(e.target.value); setPage(1); }}><option value="">Mọi mạng xã hội</option>{networks.map((n) => <option key={n._id} value={n._id}>{n.name}{n.active ? "" : " · Ngừng dùng"}</option>)}</select><input aria-label="Tìm tài khoản seeding" placeholder="Tìm handle hoặc tên…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />{admin && <label><input type="checkbox" checked={showDeleted} onChange={(e) => { setShowDeleted(e.target.checked); setPage(1); }} /> Đã xóa</label>}</div>
     {admin && <div className="seeding-networks">{networks.map((n) => <span key={n._id}>{n.name} · {n.active ? "Đang dùng" : "Ngừng dùng"} <button onClick={() => setNetworkEditor({ id: n._id, name: n.name })}>Đổi tên</button><button onClick={() => void updateSeedingNetwork(n._id, { active: !n.active }).then(reload).catch(() => setError("Không đổi được trạng thái phân loại."))}>{n.active ? "Tắt" : "Bật"}</button><button className="danger-button" onClick={() => void deleteSeedingNetwork(n._id).then(reload).catch(() => setError("Không xóa được phân loại đang có hoặc đã từng có tài khoản."))}>Xóa</button></span>)}</div>}
     {admin && <div className="seeding-summary">{summary.map((row) => <article key={row.userId}><strong>{row.name}</strong><span>{row.tickedAccounts} lượt tick · {row.posts} bài viết</span></article>)}</div>}
+    {statisticsOpen && <div className="seeding-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setStatisticsOpen(false); }}><section className="seeding-modal seeding-statistics-modal" role="dialog" aria-modal="true" aria-label="Thống kê Seeding"><header><div><h2>Thống kê Seeding</h2><p>Số lượt tick theo ngày · múi giờ Việt Nam</p></div><button className="outline-button" onClick={() => setStatisticsOpen(false)}>Đóng</button></header><div className="seeding-modal-body"><div className="seeding-calendar-nav"><button className="outline-button" aria-label="Tháng trước" onClick={() => shiftStatisticsMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(`${statisticsMonth}-01T00:00:00+07:00`))}</strong><button className="outline-button" aria-label="Tháng sau" onClick={() => shiftStatisticsMonth(1)}>›</button></div><div className="seeding-calendar-grid" role="grid" aria-label={`Lịch ${statisticsMonth}`}><div className="seeding-calendar-weekdays">{["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => <span key={day}>{day}</span>)}</div><div className="seeding-calendar-days">{Array.from({ length: monthOffset }, (_, index) => <span className="seeding-calendar-blank" key={`blank-${index}`} />)}{Array.from({ length: monthDays }, (_, index) => { const day = `${statisticsMonth}-${String(index + 1).padStart(2, "0")}`; const count = countsByDay.get(day) ?? 0; return <button type="button" role="gridcell" aria-label={`${index + 1}, ${count} lượt tick`} className={`seeding-calendar-day${count ? " has-ticks" : ""}`} key={day} onClick={() => void openStatisticsDay(day)}><span>{index + 1}</span><small>{count}</small></button>; })}</div></div></div></section></div>}
+    {statisticsDay && <div className="seeding-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setStatisticsDay(null); }}><section className="seeding-modal seeding-statistics-modal seeding-statistics-detail" role="dialog" aria-modal="true" aria-label={`Tick ngày ${statisticsDay}`}><header><div><h2>Ngày {statisticsDay}</h2><p>{statisticsDetails.length} lượt tick</p></div><button className="outline-button" onClick={() => setStatisticsDay(null)}>Đóng</button></header><div className="seeding-modal-body">{statisticsLoading ? <p>Đang tải…</p> : statisticsDetails.length ? statisticsDetails.map((row) => <article className="seeding-statistics-row" key={`${row.accountId}-${row.userId}`}><strong>@{row.handle}</strong><span>{row.userName} · {new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.tickedAt))}</span>{row.postLinks.map((url) => <a href={url} key={url} target="_blank" rel="noopener noreferrer">{url}</a>)}</article>) : <p>Không có lượt tick ngày này.</p>}</div></section></div>}
     <div className="seeding-account-grid">{accounts.map((account) => { const network = networks.find((n) => n._id === account.networkId); return <article className="seeding-account-card" key={account._id}><button className="seeding-account-open" onClick={() => { if (!showDeleted) void open(account); }}><strong>{network?.name} · @{account.handle}</strong><span>{account.displayName || ""}</span>{account.note && <small>{account.note}</small>}<small>Hôm nay: {account.tickedToday ? "Đã tương tác" : "Chưa tick"}</small>{(!account.active || !network?.active) && <em>Ngừng dùng</em>}</button>{admin && (showDeleted ? <button className="outline-button" onClick={() => void restoreSeedingAccount(account._id).then(reload).catch(() => setError("Không khôi phục được tài khoản."))}>Khôi phục</button> : <div className="action-row"><button className="outline-button" onClick={() => beginEditAccount(account)}>Sửa</button><button className="outline-button" onClick={() => void patchSeedingAccount(account._id, { active: !account.active }).then(reload)}>{account.active ? "Tắt" : "Bật"}</button><button className="outline-button danger-button" onClick={() => void deleteSeedingAccount(account._id).then(reload).catch(() => setError("Không xóa được tài khoản."))}>Xóa</button></div>)}</article>; })}</div>
     {accountTotal > 30 && <div className="action-row"><button className="outline-button" disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))}>Trang trước</button><span>Trang {page} / {Math.ceil(accountTotal / 30)}</span><button className="outline-button" disabled={page >= Math.ceil(accountTotal / 30)} onClick={() => setPage((v) => v + 1)}>Trang sau</button></div>}
     {networkEditor && <div className="seeding-modal-backdrop"><section className="seeding-modal seeding-form-modal" role="dialog" aria-modal="true"><header><h2>{networkEditor.id ? "Đổi tên phân loại" : "Thêm phân loại"}</h2><button className="outline-button" onClick={() => setNetworkEditor(null)}>Hủy</button></header><form className="seeding-modal-body" onSubmit={(e) => { e.preventDefault(); const action = networkEditor.id ? updateSeedingNetwork(networkEditor.id, { name: networkEditor.name }) : createSeedingNetwork(networkEditor.name); void action.then(() => { setNetworkEditor(null); return reload(); }).catch(() => setError("Tên phân loại không hợp lệ hoặc đã tồn tại.")); }}><label>Tên phân loại<input required maxLength={80} value={networkEditor.name} onChange={(e) => setNetworkEditor({ ...networkEditor, name: e.target.value })} /></label><div className="action-row"><button type="button" className="outline-button" onClick={() => setNetworkEditor(null)}>Hủy</button><button className="primary-button">Lưu</button></div></form></section></div>}

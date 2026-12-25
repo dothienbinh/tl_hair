@@ -695,6 +695,8 @@ export function enableApiKey(id: string) {
 export type SeedingNetwork = { _id: string; code: string; name: string; active: boolean };
 export type SeedingAccount = { _id: string; networkId: string; handle: string; profileUrl?: string; displayName?: string; note?: string; active: boolean; deletedAt?: string; tickedToday?: boolean };
 export type SeedingPost = { _id: string; userId: string; userName?: string; url: string; note?: string; day: string };
+export type SeedingTickDay = { day: string; count: number };
+export type SeedingTickDetail = { accountId: string; handle: string; profileUrl: string | null; userId: string; userName: string; tickedAt: string; postLinks: string[] };
 export const getSeedingNetworks = () => request<SeedingNetwork[]>("/api/seeding/networks");
 export const getSeedingPeople = () => request<Array<{ userId: string; name: string }>>("/api/seeding/people");
 export const getSeedingAccounts = (query = "") => request<{ items: SeedingAccount[]; total: number }>(`/api/seeding/accounts${query ? `?${query}` : ""}`);
@@ -702,6 +704,8 @@ export const getSeedingPosts = (id: string, query = "") => request<SeedingPost[]
 export const tickSeeding = (id: string, day: string, ticked: boolean, userId?: string) => request(`/api/seeding/accounts/${encodeURIComponent(id)}/ticks/${day}${!ticked && userId ? `?userId=${encodeURIComponent(userId)}` : ""}`, { method: ticked ? "PUT" : "DELETE", body: ticked && userId ? JSON.stringify({ userId }) : undefined });
 export const getSeedingTicks = (id: string, query = "") => request<Array<{ userId: string; userName: string; day: string; tickedAt: string }>>(`/api/seeding/accounts/${encodeURIComponent(id)}/ticks${query ? `?${query}` : ""}`);
 export const getSeedingSummary = (query = "") => request<Array<{ userId: string; name: string; tickedAccounts: number; posts: number }>>(`/api/seeding/summary${query ? `?${query}` : ""}`);
+export const getSeedingMonthStatistics = (month: string) => request<{ month: string; days: SeedingTickDay[] }>(`/api/seeding/statistics/month?month=${encodeURIComponent(month)}`);
+export const getSeedingDayStatistics = (day: string) => request<SeedingTickDetail[]>(`/api/seeding/statistics/day?day=${encodeURIComponent(day)}`);
 export const addSeedingPost = (id: string, body: { url: string; note?: string; day?: string }) => request<SeedingPost>(`/api/seeding/accounts/${encodeURIComponent(id)}/posts`, { method: "POST", body: JSON.stringify(body) });
 export const createSeedingAccount = (body: Partial<SeedingAccount>) => request<SeedingAccount>("/api/seeding/accounts", { method: "POST", body: JSON.stringify(body) });
 export const patchSeedingAccount = (id: string, body: Partial<SeedingAccount>) => request<SeedingAccount>(`/api/seeding/accounts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });

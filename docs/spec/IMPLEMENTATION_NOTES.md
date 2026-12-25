@@ -14,6 +14,10 @@
 - Ngày liên hệ, `contacted_at` và thống kê/sales-tracking theo ngày dùng `occurredAt`. Hạn mức liên hệ lần đầu theo ngày Việt Nam dùng `loggedAt` để không thể đổi ngày quota bằng cách ghi bù; bản ghi cũ thiếu `loggedAt` dùng `occurredAt` làm tương thích. Giữ lượt đang nhận khách vẫn tính theo `holdClaimedAt`.
 - `GET /api/leads/:id/full` trả `{ lead, messages, orders, quotes, statusHistory }`. Quyền xem lead giống `GET /api/leads/:id`; Sales chỉ xem lead của mình/đang giữ/đã liên hệ hoặc trong hàng đợi cá nhân; quote lọc theo chủ sở hữu. Bot cần đồng thời `outreach:write`, `leads:read`, `quotes:read`; phiên người dùng cần vai trò Admin hoặc Sales. Không thêm quyền sửa dữ liệu.
 
+### Điều chỉnh giao diện
+
+- Header chi tiết lead xếp nút quay lại và badge VPN thành hai hàng riêng. Menu bên trái cuộn trong viewport trên mobile; màn Cài đặt có nút Đăng xuất dùng API logout hiện có.
+
 ### Bot Sales — thay đổi Tasks A–C
 
 - `GET /api/queue` trả hàng đợi, quota, `recommendedChannel` và `previouslyContacted`; `POST /api/leads/:id/claim` nhận lead trong hàng đợi; `POST /api/leads/:id/release` thả lead đang giữ. Key cần `outreach:write`.

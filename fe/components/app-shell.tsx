@@ -249,7 +249,7 @@ function ShellFrame({
       </aside>
       <main className="main" data-scroll="page">
         <header
-          className="page-header"
+          className={`page-header${pageHeader.heading ? " page-header--detail" : ""}`}
           style={
             pageHeader.heading
               ? { flexDirection: "column", alignItems: "stretch", gap: 4 }

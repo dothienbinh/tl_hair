@@ -19,6 +19,20 @@ test("formats report calendar dates without timezone shifting", () => {
   assert.equal(presentationExports.formatDateOnly("2026-11-07"), "07/11/2026");
 });
 
+test("keeps the mobile sidebar scrollable and renders its account menu outside the narrow sidebar", () => {
+  const css = fs.readFileSync(path.join(__dirname, "../app/phase-two.css"), "utf8");
+  const menuMobile = css.match(/@media\(max-width:720px\)\{\.sidebar__footer \.menu\{[^}]*\}\}/)?.[0];
+
+  assert.match(css, /\.sidebar\{[^}]*overflow-x:hidden;overflow-y:auto/);
+  assert.ok(menuMobile, "mobile account menu styles exist");
+  assert.match(menuMobile, /position:fixed/);
+  assert.match(menuMobile, /left:72px/);
+  assert.match(menuMobile, /right:8px/);
+  assert.match(menuMobile, /z-index:3300/);
+  const desktopMenu = fs.readFileSync(path.join(__dirname, "../app/design-extra.css"), "utf8");
+  assert.match(desktopMenu, /\.sidebar__footer \.menu\s*\{[^}]*left:\s*0;[^}]*right:\s*0;[^}]*bottom:\s*calc\(100% \+ 8px\);[^}]*top:\s*auto/);
+});
+
 test("renders customer notes after all detail sections", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
   const gridEnd = source.indexOf("        </div>\n        <section className=\"screen-card lead-note-card\">");
@@ -156,7 +170,8 @@ test("catalog settings use the main page scroll and keep both cards at natural h
   assert.match(phaseTwoCss, /\.main:has\(\.settings-page--catalog\)>\.settings-page--catalog\{[^}]*flex:0 0 auto;min-height:max-content;overflow:visible/);
   assert.match(phaseTwoCss, /\.settings-page--catalog>\.template-settings-card,\.settings-page--catalog>\.catalog-settings\{[^}]*flex:0 0 auto;min-height:auto;overflow:visible/);
   assert.match(phaseTwoCss, /\.template-settings-card \.template-form textarea\{[^}]*max-height:35vh;overflow-y:auto/);
-  assert.match(phaseTwoCss, /\.app\{height:100vh;height:100dvh\}/);
+  assert.match(phaseTwoCss, /\.app\{height:auto;min-height:100vh;min-height:100dvh;overflow:visible\}/);
+  assert.match(phaseTwoCss, /\.main\{height:auto;min-height:100vh;min-height:100dvh;overflow:visible\}/);
   assert.match(phaseTwoCss, /\.main:has\(\.list-page\)\{[^}]*overflow:hidden/);
   assert.match(templateSettings, /<button className="primary-button">Thêm mẫu<\/button>/);
   assert.match(templateSettings, /t\.active \? "Tắt mẫu" : "Bật mẫu"/);

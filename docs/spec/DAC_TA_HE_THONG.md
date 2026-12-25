@@ -1,5 +1,5 @@
 # Đặc tả hệ thống — TL Hair Outreach (web nội bộ)
-Phiên bản 1.3, ngày 05/12/2026 (1.3: **bỏ toàn bộ chức năng nhắc lại (follow-up)**, Không thành chỉ đánh dấu thủ công — anh Bính chốt 05/12/2026. 1.2: bỏ màn Tiếp cận, chỉ giữ màn Khách hàng; nhận khách, ghi DM, đổi trạng thái **chủ yếu do bot sales làm qua API, web vẫn thao tác được**; sửa thông tin do bot tìm kiếm khách hàng làm qua API — mục 1, 5, 6.2, 6.5, 11; anh Bính chốt 05/12/2026. 1.1: thêm quy tắc chuẩn hóa SĐT, mục 3.1; Admin không bị giới hạn KPI, mục 6.3; thứ tự xếp lead Mới, mục 6.6; xử lý trùng trong dữ liệu cũ, mục 4). Người viết: Business Analyst. Người duyệt: anh Bính.
+Phiên bản 1.6, ngày 25/12/2026 (1.6: làm rõ tự cuộn nội dung dài và thêm lịch Thống kê Seeding theo ngày VN, kèm modal chi tiết tick. Các thay đổi trước: 1.3: **bỏ toàn bộ chức năng nhắc lại (follow-up)**, Không thành chỉ đánh dấu thủ công — anh Bính chốt 05/12/2026. 1.2: bỏ màn Tiếp cận, chỉ giữ màn Khách hàng; nhận khách, ghi DM, đổi trạng thái **chủ yếu do bot sales làm qua API, web vẫn thao tác được**; sửa thông tin do bot tìm kiếm khách hàng làm qua API — mục 1, 5, 6.2, 6.5, 11; anh Bính chốt 05/12/2026. 1.1: thêm quy tắc chuẩn hóa SĐT, mục 3.1; Admin không bị giới hạn KPI, mục 6.3; thứ tự xếp lead Mới, mục 6.6; xử lý trùng trong dữ liệu cũ, mục 4). Người viết: Business Analyst. Người duyệt: anh Bính.
 Web hiện tại: https://app.tlhairvietnam.com/ (mã nguồn tham chiếu: /workspace/tlhair/repo)
 UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer). Chữ thân dùng Arial, tiêu đề dùng Georgia.
 
@@ -131,6 +131,12 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Đổi tên "Điểm AI" thành "Điểm tiềm năng", 0–100, tính theo độ đầy đủ thông tin, trọng số chỉnh trong Cài đặt.
 - **Trọng số mặc định**: SĐT/WhatsApp 30, IG 25, website 15, email 10, địa chỉ 10, Facebook 5, loại khách phù hợp 5. Thứ tự link **Instagram > website > Facebook** (anh Bính chốt 05/12/2026). Tính lại khi lead thay đổi.
 - Phân loại link theo nội dung, không theo ô nhập: link instagram.com tính là IG, link facebook.com tính là Facebook, các link khác (Linktree, trang đặt lịch...) tính là website.
+
+### 6.9 Cài đặt → Seeding: thống kê tick và cuộn nội dung
+- Trang, modal và bảng có nội dung cao hơn màn hình phải cuộn dọc được trên desktop và mobile 390px; tránh thanh cuộn lồng nhau và giữ sticky header. Danh sách dài có thể cuộn riêng trong vùng được thiết kế.
+- Nút **Thống kê** mở lịch theo tháng, hiển thị số tick “Hôm nay tôi đã tương tác” từng ngày; có nút tháng trước/sau. Ngày là khóa lịch `YYYY-MM-DD` theo `Asia/Ho_Chi_Minh`.
+- `GET /api/seeding/statistics/month?month=YYYY-MM` trả tổng số tick từng ngày; `GET /api/seeding/statistics/day?day=YYYY-MM-DD` trả handle, link bài viết trong ngày, thời điểm tick và người tick. Giờ hiển thị theo giờ Việt Nam. Cả hai endpoint chỉ đọc, yêu cầu vai trò đọc Seeding và scope `seeding:read` cho key.
+- Giữ phạm vi dữ liệu của tab Seeding: Sales chỉ thấy tick của mình và tài khoản đang dùng; Admin, Chỉ xem và Lead Finder thấy tick trên tài khoản chưa xóa mềm. Account xóa mềm không hiện trong thống kê.
 
 ## 7. Luồng 5 — Media
 - Hai thư viện (2 tab): **Đăng mạng xã hội** và **Gửi khách** (Gửi khách chỉ lưu trữ, chưa làm chức năng gửi).

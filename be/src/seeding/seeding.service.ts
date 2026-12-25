@@ -122,6 +122,50 @@ export class SeedingService implements OnModuleInit {
   async setTick(actor: Actor, id: string, day: string, requestedUserId?: string) { this.assertWriteActor(actor); await this.account(id); validateDay(day); if (isSales(actor) && day !== zonedDateKey()) throw new ForbiddenException('Sales chỉ được sửa tick hôm nay'); if (isSales(actor) && requestedUserId && requestedUserId !== this.self(actor)) throw new ForbiddenException(); const userId = isSales(actor) ? this.self(actor) : requestedUserId ?? this.self(actor); await this.ticks.updateOne({ accountId: id, userId, day }, { $setOnInsert: { accountId: id, userId, day, tickedAt: new Date(), source: actor.kind === 'bot' ? 'api' : 'web', keyId: actor.keyId } }, { upsert: true }).exec(); await this.log('seeding.tick.set', actor, 'seeding_tick', `${id}:${userId}:${day}`); return { ticked: true }; }
   async removeTick(actor: Actor, id: string, day: string, userId?: string) { this.assertWriteActor(actor); await this.account(id); validateDay(day); if (isSales(actor) && day !== zonedDateKey()) throw new ForbiddenException('Sales chỉ được sửa tick hôm nay'); const target = isSales(actor) ? this.self(actor) : userId ?? this.self(actor); await this.ticks.deleteOne({ accountId: id, userId: target, day }).exec(); await this.log('seeding.tick.remove', actor, 'seeding_tick', `${id}:${target}:${day}`); return { ticked: false }; }
   async listPosts(actor: Actor, id: string, q: any) { await this.account(id); const filter: any = { accountId: id, deletedAt: { $exists: false } }; if (isSales(actor)) filter.userId = this.self(actor); else if (q.userId) filter.userId = q.userId; if (q.from || q.to) filter.day = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) }; return this.withUserLabels(await this.posts.find(filter).sort({ day: -1, createdAt: -1 }).lean().exec()); }
+  async monthStatistics(actor: Actor, month: string) {
+    validateMonth(month);
+    const [year, monthNumber] = month.split('-').map(Number);
+    const nextMonth = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 7);
+    const accountFilter: any = { deletedAt: { $exists: false } };
+    if (isSales(actor)) accountFilter.active = true;
+    const accounts = await this.accounts.find(accountFilter).select('_id').lean().exec();
+    const accountIds = accounts.map((row: any) => String(row._id));
+    const tickFilter: any = { day: { $gte: `${month}-01`, $lt: `${nextMonth}-01` }, accountId: { $in: accountIds } };
+    if (isSales(actor)) tickFilter.userId = this.self(actor);
+    const ticks = accountIds.length ? await this.ticks.find(tickFilter).select('day').lean().exec() : [];
+    const counts = new Map<string, number>();
+    for (const tick of ticks) counts.set(tick.day, (counts.get(tick.day) ?? 0) + 1);
+    return { month, days: [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([day, count]) => ({ day, count })) };
+  }
+  async dayStatistics(actor: Actor, day: string) {
+    validateDay(day);
+    const accountFilter: any = { deletedAt: { $exists: false } };
+    if (isSales(actor)) accountFilter.active = true;
+    const accounts = await this.accounts.find(accountFilter).select('_id handle profileUrl').lean().exec();
+    const accountById = new Map(accounts.map((row: any) => [String(row._id), row]));
+    const tickFilter: any = { day, accountId: { $in: [...accountById.keys()] } };
+    if (isSales(actor)) tickFilter.userId = this.self(actor);
+    const ticks = accountById.size ? await this.ticks.find(tickFilter).sort({ tickedAt: 1, accountId: 1 }).lean().exec() : [];
+    const tickRows = await this.withUserLabels(ticks);
+    const visibleTicks = tickRows.map((tick: any) => ({ ...tick, account: accountById.get(String(tick.accountId)) }));
+    const postFilter: any = { day, accountId: { $in: [...accountById.keys()] }, deletedAt: { $exists: false } };
+    if (isSales(actor)) postFilter.userId = this.self(actor);
+    const posts = accountById.size ? await this.posts.find(postFilter).select('accountId userId url').lean().exec() : [];
+    const postByTick = new Map<string, string[]>();
+    for (const post of posts) {
+      const key = `${post.accountId}:${post.userId}`;
+      postByTick.set(key, [...(postByTick.get(key) ?? []), post.url]);
+    }
+    return visibleTicks.map(({ account, ...tick }: any) => ({
+      accountId: tick.accountId,
+      handle: account.handle,
+      profileUrl: account.profileUrl ?? null,
+      userId: tick.userId,
+      userName: tick.userName,
+      tickedAt: tick.tickedAt,
+      postLinks: postByTick.get(`${tick.accountId}:${tick.userId}`) ?? [],
+    }));
+  }
   async addPost(actor: Actor, id: string, body: any) { this.assertWriteActor(actor); await this.account(id); const url = validUrl(body.url); const day = body.day ?? zonedDateKey(); validateDay(day); if (day > zonedDateKey()) throw new BadRequestException('Ngày tương tác không được ở tương lai'); const note = optional(body.note); if (note && note.length > 500) throw new BadRequestException('Ghi chú tối đa 500 ký tự'); const userId = this.self(actor); await this.assertPostNotDuplicate(id, userId, url, day); const row = await this.posts.create({ accountId: id, userId, url, note, day, keyId: actor.keyId }); await this.log('seeding.post.create', actor, 'seeding_post', String(row._id)); return row; }
   async updatePost(actor: Actor, id: string, body: any) { this.assertWriteActor(actor); assertId(id, 'Mã bài viết'); const row = await this.posts.findOne({ _id: id, deletedAt: { $exists: false } }).exec(); if (!row) throw new NotFoundException('Không tìm thấy bài viết'); if (isSales(actor) && row.userId !== this.self(actor)) throw new ForbiddenException(); if (body.url !== undefined) row.url = validUrl(body.url); if (body.note !== undefined) { if (String(body.note).length > 500) throw new BadRequestException('Ghi chú tối đa 500 ký tự'); row.note = optional(body.note); } if (body.day !== undefined) { validateDay(body.day); if (body.day > zonedDateKey()) throw new BadRequestException('Ngày tương tác không được ở tương lai'); row.day = body.day; } row.updatedBy = actor.id; await this.assertPostNotDuplicate(row.accountId, row.userId, row.url, row.day, String(row._id)); await row.save(); await this.log('seeding.post.update', actor, 'seeding_post', id); return row; }
   private async assertPostNotDuplicate(accountId: string, userId: string, url: string, day: string, excludeId?: string) {
@@ -141,3 +185,4 @@ export function normalizeProfileUrl(v: any) { let s = String(v ?? '').trim(); if
 export function validUrl(v: any) { const s = String(v ?? '').trim(); if (s.length > 500) throw new BadRequestException('Link tối đa 500 ký tự'); try { const u = new URL(s); if (!['http:', 'https:'].includes(u.protocol)) throw new Error(); return s; } catch { throw new BadRequestException('Link phải là URL http hoặc https'); } }
 function validOptionalUrl(v: any) { return v ? validUrl(v) : undefined; }
 export function validateDay(day: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) throw new BadRequestException('Ngày không hợp lệ'); }
+function validateMonth(month: string) { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new BadRequestException('Tháng không hợp lệ'); }

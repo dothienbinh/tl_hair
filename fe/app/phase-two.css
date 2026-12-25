@@ -98,6 +98,12 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .skeleton--line{display:block;height:14px;border-radius:6px;background:#E9EDF3}
 .skeleton-row td{height:52px}
 .page-body{padding-bottom:32px}
+.page-header--detail{display:flex;align-items:stretch;flex-direction:column;gap:10px}
+.page-header--detail .detail-page-header{justify-content:flex-start}
+.page-header--detail .vpn-status{align-self:flex-end;width:fit-content;max-width:100%;margin-left:0}
+.settings-logout{display:flex;justify-content:flex-end;padding:0 2px max(8px,env(safe-area-inset-bottom))}
+@media(max-width:720px){.app{height:auto;min-height:100dvh;overflow:visible}.sidebar{position:sticky;top:0;z-index:1001;height:100dvh;max-height:100dvh;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(14px + env(safe-area-inset-bottom))}.sidebar__footer{margin-top:auto}.page-header--detail{gap:8px}.page-header--detail .detail-page-header{min-height:40px}.page-header--detail .vpn-status{align-self:stretch;width:100%}.settings-logout{justify-content:stretch}.settings-logout button{width:100%}}
+@media(max-width:720px){.sidebar__footer .menu{position:fixed;left:72px;right:8px;bottom:calc(14px + env(safe-area-inset-bottom));top:auto;width:auto;z-index:3300}}
 .screen-stats,.toolbar,.gradient-banner,.task-group,.detail-page>.detail-header,.outreach-quota-line{margin-bottom:0}
 .table-wrap .data-table.leads-table th:last-child,.table-wrap .data-table.leads-table td:last-child{padding-right:16px;overflow:visible}
 @media(max-width:720px){.leads-table th:last-child,.leads-table td:last-child{padding-right:16px!important}}
@@ -215,9 +221,22 @@ html,body{font-family:var(--font-body);background:var(--page-bg);color:var(--tex
 .content-grid>.content-column{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 
 /* Give the long catalog tab its own page scroll without changing other list pages. */
-.app{height:100vh;height:100dvh}
+.app{height:auto;min-height:100vh;min-height:100dvh;overflow:visible}
+.main{height:auto;min-height:100vh;min-height:100dvh;overflow:visible}
 .main:has(.settings-page--catalog){overflow-x:hidden;overflow-y:auto}
 .main:has(.settings-page--catalog)>.settings-page--catalog{flex:0 0 auto;min-height:max-content;overflow:visible}
 .settings-page--catalog>.template-settings-card,.settings-page--catalog>.catalog-settings{flex:0 0 auto;min-height:auto;overflow:visible}
+/* Tall list pages use document scrolling; keep the inner table/list region as the sole local scroller. */
+.main:has(.list-page){overflow:visible}
+.main:has(.list-page)>.page-body,.main:has(.list-page)>.page-content{flex:0 0 auto;min-height:auto;overflow:visible}
+.list-page{flex:0 0 auto;min-height:auto;overflow:visible}
+.seeding-statistics-modal{width:min(620px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
+.seeding-statistics-modal>header{position:sticky;top:0;z-index:1;background:#fff}
+.seeding-calendar-nav{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;gap:10px}.seeding-calendar-nav strong{text-align:center;text-transform:capitalize}.seeding-calendar-grid{display:grid;gap:8px}.seeding-calendar-weekdays,.seeding-calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.seeding-calendar-weekdays span{padding:5px 0;text-align:center;color:var(--text-3);font-size:11px;font-weight:700}.seeding-calendar-day{display:grid;align-content:start;justify-items:center;gap:5px;min-width:0;min-height:58px;padding:7px 2px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-size:12px}.seeding-calendar-day.has-ticks{border-color:#8eb6a3;background:#eff9f3}.seeding-calendar-day small{min-width:19px;padding:2px 5px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:10px}.seeding-calendar-day.has-ticks small{background:#168052;color:white}.seeding-calendar-blank{min-height:58px}.seeding-statistics-detail .seeding-modal-body{gap:8px}.seeding-statistics-row{display:grid;gap:5px;padding:11px;border:1px solid var(--border);border-radius:8px}.seeding-statistics-row span{color:var(--text-2);font-size:12px}.seeding-statistics-row a{overflow-wrap:anywhere;color:var(--primary);font-size:12px}
 .template-settings-card .template-form textarea{max-height:35vh;overflow-y:auto;resize:vertical}
 .template-settings-card .settings-row small{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Let wheel and touch gestures over tall page lists chain to document scrolling. */
+.list-scroll-region:not(.modal-list-region),.settings-row-list{overscroll-behavior:auto}
+/* Page tables grow with the document; keep them from becoming sticky-header scrollports. */
+.table-wrap.list-scroll-region:not(.modal-list-region){overflow-y:clip}

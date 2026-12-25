@@ -24,6 +24,9 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex-shrink: 0; }
 .vpn-status__text small { overflow-wrap:anywhere; color:var(--text-2); font-size:11px; }
 .vpn-status__button { flex:none; min-height:32px; padding:6px 9px; border:1px solid var(--border); border-radius:7px; background:#fff; color:var(--text); font-size:11px; font-weight:600; }
 .vpn-status__button:disabled { cursor:wait; }
+.page-header--detail { align-items: stretch; flex-direction: column; gap: 10px; }
+.page-header--detail .detail-page-header { justify-content: flex-start; }
+.page-header--detail .vpn-status { align-self: flex-end; width: fit-content; max-width: 100%; margin-left: 0; }
 @media(max-width:720px) { .page-header { flex-wrap:wrap; gap:8px; } .vpn-status { width:100%; max-width:none; margin-left:0; justify-content:space-between; } }
 .page-title { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-xl); font-weight: var(--fw-semibold); }
 .page-subtitle { color: var(--text-muted); font-size: var(--fs-sm); }
