@@ -21,6 +21,7 @@ import { logout } from "../lib/api";
 import { APP_TZ, initials } from "../lib/presentation";
 import { readLastLeadsListUrl, subscribeToLastLeadsListUrl } from "../lib/leads-list-url";
 import { useSession } from "./session-context";
+import { VpnStatusControl } from "./vpn-status-control";
 import { canAccessNav, type NavHref } from "../lib/nav-permissions";
 
 type PageHeader = { title: string; actions?: ReactNode; heading?: ReactNode; eyebrow?: string };
@@ -268,6 +269,7 @@ function ShellFrame({
               {pageHeader.actions}
             </>
           )}
+          {session && <VpnStatusControl />}
         </header>
         <ShellContext.Provider value={shellContext}>{children}</ShellContext.Provider>
       </main>

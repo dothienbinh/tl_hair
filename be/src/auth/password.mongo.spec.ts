@@ -11,9 +11,13 @@ import { CurrentActor } from './current-actor.decorator';
 import { Roles } from './decorators';
 import { LoginAttempt } from './schemas/login-attempt.schema';
 import { Session } from './schemas/session.schema';
+import { ApiKey } from './schemas/api-key.schema';
 import { User } from './schemas/user.schema';
 import type { Actor } from './roles';
 import { resetStoredPassword } from '../scripts/reset-admin-password';
+import { VpnCheckModule } from '../vpn-check/vpn-check.module';
+import { VpnCheckService } from '../vpn-check/vpn-check.service';
+import { sha256 } from './api-key.util';
 
 const MONGO_VERSION = '7.0.14';
 const PASSWORD = 'correct horse';
@@ -35,6 +39,7 @@ describe('password change and login rate limit on MongoDB 7', () => {
   let users: Model<User>;
   let sessions: Model<Session>;
   let attempts: Model<LoginAttempt>;
+  let apiKeys: Model<ApiKey>;
 
   beforeAll(async () => {
     process.env.ADMIN_EMAIL = '';
@@ -45,8 +50,11 @@ describe('password change and login rate limit on MongoDB 7', () => {
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
         MongooseModule.forRoot(memory.getUri('tl-hair')),
         AuthModule,
+        VpnCheckModule,
       ],
       controllers: [ProbeController],
+    }).overrideProvider(VpnCheckService).useValue({
+      check: async (actor: Actor) => ({ vpn: true, actor: actor.label }),
     }).compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
@@ -54,6 +62,7 @@ describe('password change and login rate limit on MongoDB 7', () => {
     users = app.get(getModelToken(User.name));
     sessions = app.get(getModelToken(Session.name));
     attempts = app.get(getModelToken(LoginAttempt.name));
+    apiKeys = app.get(getModelToken(ApiKey.name));
   }, 180_000);
 
   afterAll(async () => {
@@ -62,7 +71,7 @@ describe('password change and login rate limit on MongoDB 7', () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([users.deleteMany({}), sessions.deleteMany({}), attempts.deleteMany({})]);
+    await Promise.all([users.deleteMany({}), sessions.deleteMany({}), attempts.deleteMany({}), apiKeys.deleteMany({})]);
   });
 
   async function createUser(email: string, extra: { role?: 'admin' | 'sales_lead'; mustChangePassword?: boolean; password?: string } = {}) {
@@ -79,6 +88,35 @@ describe('password change and login rate limit on MongoDB 7', () => {
   function server() {
     return app.getHttpServer();
   }
+
+  it('authenticates GET /api/vpn-check with a sales session, requires auth, and preserves API-key status checks', async () => {
+    const sales = await createUser('vpn-sales@tl.test', { role: 'sales_lead' });
+    const agent = request.agent(server());
+    await agent.post('/auth/login').send({ email: 'vpn-sales@tl.test', password: PASSWORD }).expect(201);
+    const cookieResponse = await agent.get('/api/vpn-check').expect(200);
+    expect(cookieResponse.body).toEqual({ vpn: true, actor: 'vpn-sales@tl.test' });
+    await request(server()).get('/api/vpn-check').expect(401);
+
+    const liveKey = 'tlh_vpn_check_test_key';
+    await apiKeys.create({ name: 'VPN test', prefix: liveKey.slice(0, 12), keyHash: sha256(liveKey), role: 'sales_lead', scopes: [], createdBy: sales._id.toString() });
+    await request(server()).get('/api/vpn-check').set('X-Api-Key', liveKey).expect(200);
+    await request(server()).get('/api/vpn-check').set('Authorization', `Bearer ${liveKey}`).expect(200);
+
+    const disabledKey = 'tlh_vpn_check_disabled';
+    await apiKeys.create({ name: 'VPN disabled', prefix: disabledKey.slice(0, 12), keyHash: sha256(disabledKey), role: 'sales_lead', scopes: [], createdBy: sales._id.toString(), disabledAt: new Date() });
+    await request(server()).get('/api/vpn-check').set('X-Api-Key', disabledKey).expect(401);
+
+    const revokedKey = 'tlh_vpn_check_revoked';
+    await apiKeys.create({ name: 'VPN revoked', prefix: revokedKey.slice(0, 12), keyHash: sha256(revokedKey), role: 'sales_lead', scopes: [], createdBy: sales._id.toString(), revokedAt: new Date() });
+    await request(server()).get('/api/vpn-check').set('X-Api-Key', revokedKey).expect(401);
+  });
+
+  it('falls back to the valid session when an unrelated Authorization scheme is present', async () => {
+    await createUser('vpn-basic@tl.test', { role: 'sales_lead' });
+    const agent = request.agent(server());
+    await agent.post('/auth/login').send({ email: 'vpn-basic@tl.test', password: PASSWORD }).expect(201);
+    await agent.get('/api/vpn-check').set('Authorization', 'Basic dXNlcjpwYXNz').expect(200);
+  });
 
   it('is MongoDB 7', async () => {
     const info = await users.db.db!.command({ buildInfo: 1 });

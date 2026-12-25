@@ -25,7 +25,9 @@ export function readPresentedApiKey(headers: Record<string, string | string[] | 
   const authorization = firstHeader(headers.authorization);
   if (authorization !== undefined) {
     const match = /^Bearer\s+(\S+)\s*$/i.exec(authorization);
-    return match?.[1] ?? '';
+    // Only Bearer credentials are API keys. Other Authorization schemes may
+    // be added by a proxy or browser and must not suppress a valid session.
+    if (/^Bearer(?:\s|$)/i.test(authorization)) return match?.[1] ?? '';
   }
   const apiKey = firstHeader(headers['x-api-key']);
   if (apiKey !== undefined) return apiKey.trim();

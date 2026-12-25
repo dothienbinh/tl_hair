@@ -14,6 +14,7 @@ UI: theo /workspace/tlhair/design/style-guide/STYLE_GUIDE.md (Product designer).
 - Backend chỉ đọc IP khách từ header `CF-Connecting-IP`; thiếu hoặc sai định dạng trả `vpn: false`. Header này chỉ đáng tin với request đi qua Cloudflare.
 - Phản hồi có `vpn` (boolean), `checkedAt` (ISO), `client` và `server` (mỗi bên gồm `ip`, `hostname`, `org`, `city`, `region`, `country`, trường chi tiết có thể là `null`). `reason` chỉ có khi `vpn` là false: `missing_client_ip`, `invalid_client_ip`, `server_ip_unavailable`, `ip_mismatch`, `internal_error`.
 - IP công khai của server và thông tin tra cứu theo IP được cache trong bộ nhớ 5 phút; lỗi xác định IP server không được cache. Mỗi lần kiểm tra ghi vào `vpnchecklogs`, tự xóa sau 90 ngày.
+- Thanh trên của web nội bộ tự kiểm tra VPN sau khi đăng nhập; nút **Kiểm tra VPN** cho phép kiểm tra lại bằng phiên `tl_session` của trình duyệt, không cần API key.
 
 ## 1. Vai trò
 | Vai trò | Quyền |
