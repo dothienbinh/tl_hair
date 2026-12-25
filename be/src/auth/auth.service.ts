@@ -178,13 +178,28 @@ export class AuthService implements OnModuleInit {
     return this.toProfile(user);
   }
 
-  async resetPassword(id: string, password: string, actor: Actor) {
-    if (!password) throw new BadRequestException('Password is required');
+  async resetPassword(id: string, input: { newPassword: string; currentPassword: string; mustChangePassword?: boolean }, actor: Actor, ip: string) {
+    if (actor.kind !== 'user' || actor.role !== 'admin')
+      throw new ForbiddenException('Chỉ quản trị viên đăng nhập bằng tài khoản mới được đặt lại mật khẩu');
+    const bucket = `pwreset:${actor.id}`;
+    await this.loginAttempts.assertAllowed(bucket, ip);
+    if (id === actor.id)
+      throw new BadRequestException('Bạn không thể tự đặt lại mật khẩu tại đây. Hãy dùng chức năng đổi mật khẩu.');
     const user = await this.users.findById(id).exec();
     if (!user) throw new NotFoundException('User not found');
-    user.passwordHash = await argon2.hash(password);
+    const admin = await this.users.findById(actor.id).select('+passwordHash').exec();
+    if (!admin?.active || !admin.passwordHash)
+      throw new UnauthorizedException('Authentication required');
+    if (!(await argon2.verify(admin.passwordHash, input.currentPassword))) {
+      await this.loginAttempts.recordFailure(bucket, ip);
+      throw new ForbiddenException('Mật khẩu hiện tại không chính xác');
+    }
+    await this.loginAttempts.clear(bucket, ip);
+    const policyError = passwordPolicyError(input.newPassword, input.currentPassword);
+    if (policyError) throw new BadRequestException(policyError);
+    user.passwordHash = await argon2.hash(input.newPassword);
     user.markModified('passwordHash');
-    user.mustChangePassword = true;
+    user.mustChangePassword = input.mustChangePassword ?? false;
     await user.save();
     await this.sessions.deleteMany({ userId: user._id.toString() }).exec();
     await this.audit.record({
@@ -192,9 +207,9 @@ export class AuthService implements OnModuleInit {
       actor,
       targetType: 'user',
       targetId: user._id.toString(),
-      metadata: { email: user.email },
+      metadata: { email: user.email, mustChangePassword: user.mustChangePassword },
     });
-    return user;
+    return { ok: true, mustChangePassword: user.mustChangePassword };
   }
 
   async listUsers() {

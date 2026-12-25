@@ -58,7 +58,7 @@ User có `mustChangePassword: true` vẫn đăng nhập được, nhưng mọi r
 
 `POST /auth/change-password` cần mật khẩu hiện tại và mật khẩu mới. Mật khẩu mới phải dài ít nhất 10 ký tự, khác mật khẩu hiện tại, và không nằm trong danh sách quá phổ biến (`password`, `123456`, `password123`, …). Thành công thì xóa `mustChangePassword` và hủy mọi session khác của user đó; session đang dùng để đổi mật khẩu vẫn còn.
 
-Admin đặt lại mật khẩu bằng `POST /users/:id/reset-password` với `{ "password" }`. Mật khẩu tạm không bị chính sách 10 ký tự chặn. API đặt `mustChangePassword=true` và xóa mọi session của user đó. Tạo user mới cũng bật cờ này. `PATCH /users/:id` khi gửi `password` làm cùng việc.
+Admin đặt lại mật khẩu trong trang quản trị bằng `POST /users/:id/reset-password` với `{ "newPassword", "currentPassword", "mustChangePassword?" }`. Chỉ session admin được gọi; API key bị từ chối. Admin phải xác nhận mật khẩu hiện tại. Mật khẩu mới tuân theo chính sách 10 ký tự, mật khẩu phổ biến bị từ chối, và `mustChangePassword` mặc định là `false`. API thu hồi mọi session của tài khoản đích và chỉ trả `{ "ok": true, "mustChangePassword" }`. Sai mật khẩu admin bị giới hạn 5 lần mỗi 15 phút trong bucket riêng theo admin và IP. Tạo user mới vẫn bật cờ đổi mật khẩu. `PATCH /users/:id` khi gửi `password` làm cùng việc cũ.
 
 Đăng nhập sai quá 5 lần cho cùng email và IP trong 15 phút thì `POST /auth/login` trả `429` với `code: "LOGIN_RATE_LIMITED"`. Bộ đếm nằm trong Mongo (`loginattempts`), không cần Redis. IP lấy từ `CF-Connecting-IP` khi có, không tin `X-Forwarded-For`. Đăng nhập đúng sẽ xóa các lần sai của cặp email+IP đó. Cửa sổ 15 phút trượt theo `failedAt`.
 

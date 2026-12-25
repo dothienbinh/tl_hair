@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { AuthService } from './auth.service';
+import { clientAddress } from './client-ip';
 import { CurrentActor } from './current-actor.decorator';
 import { Roles, Scopes } from './decorators';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -29,7 +31,7 @@ export class UsersController {
   }
 
   @Post(':id/reset-password')
-  resetPassword(@Param('id') id: string, @Body() body: ResetPasswordDto, @CurrentActor() actor: Actor) {
-    return this.auth.resetPassword(id, body.password, actor);
+  resetPassword(@Param('id') id: string, @Body() body: ResetPasswordDto, @CurrentActor() actor: Actor, @Req() request: Request) {
+    return this.auth.resetPassword(id, body, actor, clientAddress(request));
   }
 }

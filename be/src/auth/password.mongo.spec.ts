@@ -18,6 +18,7 @@ import { resetStoredPassword } from '../scripts/reset-admin-password';
 import { VpnCheckModule } from '../vpn-check/vpn-check.module';
 import { VpnCheckService } from '../vpn-check/vpn-check.service';
 import { sha256 } from './api-key.util';
+import { AuditLog } from '../audit/schemas/audit-log.schema';
 
 const MONGO_VERSION = '7.0.14';
 const PASSWORD = 'correct horse';
@@ -160,13 +161,82 @@ describe('password change and login rate limit on MongoDB 7', () => {
     await admin.post('/auth/login').send({ email: 'admin@tl.test', password: PASSWORD }).expect(201);
     await sales.post('/auth/login').send({ email: 'sales@tl.test', password: PASSWORD }).expect(201);
 
-    await admin.post(`/users/${target._id.toString()}/reset-password`).send({ password: 'temp-pass-1' }).expect(201);
+    const result = await admin.post(`/users/${target._id.toString()}/reset-password`).send({ newPassword: 'temp-pass-1', currentPassword: PASSWORD }).expect(201);
+    expect(result.body).toEqual({ ok: true, mustChangePassword: false });
     await sales.get('/probe').expect(401);
 
     const locked = request.agent(server());
     const relogin = await locked.post('/auth/login').send({ email: 'sales@tl.test', password: 'temp-pass-1' }).expect(201);
-    expect(relogin.body.user.mustChangePassword).toBe(true);
-    await locked.get('/probe').expect(403);
+    expect(relogin.body.user.mustChangePassword).toBe(false);
+    await locked.get('/probe').expect(200);
+  });
+
+  it('enforces re-auth, password policy, admin session only, self protection, sessions and safe audit output', async () => {
+    await createUser('admin@tl.test');
+    const target = await createUser('sales@tl.test', { role: 'sales_lead' });
+    const admin = request.agent(server());
+    const sales = request.agent(server());
+    await admin.post('/auth/login').send({ email: 'admin@tl.test', password: PASSWORD }).expect(201);
+    await sales.post('/auth/login').send({ email: 'sales@tl.test', password: PASSWORD }).expect(201);
+    const targetSessionCount = await sessions.countDocuments({ userId: target._id.toString() });
+    expect(targetSessionCount).toBe(1);
+
+    await admin.post(`/users/${target._id}/reset-password`).send({ newPassword: 'another strong password' }).expect(400);
+    await admin.post(`/users/${target._id}/reset-password`).send({ newPassword: 'short', currentPassword: PASSWORD }).expect(400);
+    await admin.post(`/users/${target._id}/reset-password`).send({ newPassword: 'another strong password', currentPassword: 'wrong-password' }).expect(403);
+    expect(await sessions.countDocuments({ userId: target._id.toString() })).toBe(1);
+    const unchanged = await users.findById(target._id).select('+passwordHash').exec();
+    expect(await argon2.verify(unchanged!.passwordHash, PASSWORD)).toBe(true);
+
+    const blockedSelf = await admin.post(`/users/${(await users.findOne({ email: 'admin@tl.test' }))!._id}/reset-password`).send({ newPassword: 'another strong password', currentPassword: PASSWORD }).expect(400);
+    expect(blockedSelf.body.message).toMatch(/đổi mật khẩu/i);
+    const result = await admin.post(`/users/${target._id}/reset-password`).send({ newPassword: 'another strong password', currentPassword: PASSWORD, mustChangePassword: true }).expect(201);
+    expect(result.body).toEqual({ ok: true, mustChangePassword: true });
+    expect(JSON.stringify(result.body)).not.toContain('another strong password');
+    expect(await sessions.countDocuments({ userId: target._id.toString() })).toBe(0);
+    const targetDoc = await users.findById(target._id).select('+passwordHash').exec();
+    expect(targetDoc?.mustChangePassword).toBe(true);
+    expect(await argon2.verify(targetDoc!.passwordHash, 'another strong password')).toBe(true);
+    const loggedIn = request.agent(server());
+    const login = await loggedIn.post('/auth/login').send({ email: 'sales@tl.test', password: 'another strong password' }).expect(201);
+    expect(login.body.user.mustChangePassword).toBe(true);
+    await request(server()).post('/auth/login').send({ email: 'sales@tl.test', password: PASSWORD }).expect(401);
+
+    const audit = await app.get(getModelToken(AuditLog.name)).findOne({ action: 'user.password_reset', targetId: target._id.toString() }).lean().exec();
+    expect(audit?.metadata).toMatchObject({ email: 'sales@tl.test', mustChangePassword: true });
+    expect(JSON.stringify(audit)).not.toContain('another strong password');
+  });
+
+  it('blocks non-admin users and API keys even when the key has admin scope', async () => {
+    const admin = await createUser('admin@tl.test');
+    await createUser('sales@tl.test', { role: 'sales_lead' });
+    const sales = request.agent(server());
+    await sales.post('/auth/login').send({ email: 'sales@tl.test', password: PASSWORD }).expect(201);
+    await sales.post(`/users/${admin._id}/reset-password`).send({ newPassword: 'another strong password', currentPassword: PASSWORD }).expect(403);
+    const liveKey = 'tlh_admin_reset_test_key';
+    await apiKeys.create({ name: 'Admin reset test', prefix: liveKey.slice(0, 12), keyHash: sha256(liveKey), role: 'admin', scopes: ['users:manage'], createdBy: admin._id.toString() });
+    await request(server()).post(`/users/${admin._id}/reset-password`).set('X-Api-Key', liveKey).send({ newPassword: 'another strong password', currentPassword: PASSWORD }).expect(403);
+  });
+
+  it('returns 404 when the reset target does not exist', async () => {
+    await createUser('admin@tl.test');
+    const admin = request.agent(server());
+    await admin.post('/auth/login').send({ email: 'admin@tl.test', password: PASSWORD }).expect(201);
+    await admin.post('/users/507f1f77bcf86cd799439011/reset-password').send({ newPassword: 'another strong password', currentPassword: PASSWORD }).expect(404);
+  });
+
+  it('rate limits failed reset re-auth in an isolated admin bucket', async () => {
+    await createUser('admin@tl.test');
+    const target = await createUser('sales@tl.test', { role: 'sales_lead' });
+    const admin = request.agent(server());
+    await admin.post('/auth/login').send({ email: 'admin@tl.test', password: PASSWORD }).expect(201);
+    for (let i = 0; i < 5; i += 1) {
+      await admin.post(`/users/${target._id}/reset-password`).set('cf-connecting-ip', '203.0.113.40').send({ newPassword: 'another strong password', currentPassword: 'wrong-password' }).expect(403);
+    }
+    const limited = await admin.post(`/users/${target._id}/reset-password`).set('cf-connecting-ip', '203.0.113.40').send({ newPassword: 'another strong password', currentPassword: PASSWORD }).expect(429);
+    expect(limited.body.code).toBe('LOGIN_RATE_LIMITED');
+    expect(await attempts.countDocuments({ email: 'pwreset:' + (await users.findOne({ email: 'admin@tl.test' }))!._id.toString(), ip: '203.0.113.40' })).toBe(5);
+    await request(server()).post('/auth/login').send({ email: 'admin@tl.test', password: PASSWORD }).expect(201);
   });
 
   it('accepts a weak password from the container reset script and drops existing sessions', async () => {

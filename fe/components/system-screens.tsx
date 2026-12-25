@@ -94,6 +94,7 @@ import {
 import { categoryLabel, countryName, filterStatusHistory, formatDate, formatDateOnly, formatMoney, formatNumber, remainingQuotaText, scopeLabel, sourceLabel } from "../lib/presentation";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
+import { ResetPasswordDialog } from "./reset-password-dialog";
 import { LostReasonDialog } from "./lost-reason-dialog";
 import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
 import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
@@ -2118,7 +2119,7 @@ export function SystemSettings() {
         {!loaded && <DetailSkeleton />}
         {loaded && <>
         {tab === "seeding" && <SeedingSettings admin={isAdmin} role={session?.role ?? "viewer"} />}
-        {tab === "users" && <UsersSettings users={users} refresh={load} />}
+        {tab === "users" && <UsersSettings users={users} refresh={load} isAdmin={isAdmin} />}
         {tab === "keys" && (
           <section className="screen-card list-card">
             <h2>Key cho bot</h2>
@@ -2326,6 +2327,7 @@ function CareSettings({
 function UsersSettings({
   users,
   refresh,
+  isAdmin,
 }: {
   users: Array<{
     _id: string;
@@ -2335,11 +2337,13 @@ function UsersSettings({
     active: boolean;
   }>;
   refresh: () => void;
+  isAdmin: boolean;
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("sales_lead");
+  const [resetUser, setResetUser] = useState<{ _id: string; email: string } | null>(null);
   return (
     <section className="screen-card list-card">
       <h2>Người dùng & vai trò</h2>
@@ -2391,6 +2395,7 @@ function UsersSettings({
             </small>
           </div>
           <div className="action-row">
+          {isAdmin && <button className="outline-button" type="button" onClick={() => setResetUser({ _id: u._id, email: u.email })}>Đặt lại mật khẩu</button>}
           <select aria-label={`Vai trò của ${u.name}`} value={u.role} onChange={(e) => void runGlobalMutation(() => updateUser(u._id, { role: e.target.value }), { success: "Đã cập nhật vai trò." }).then(refresh).catch(() => undefined)}>
             <option value="admin">Quản trị</option><option value="sales_lead">Kinh doanh</option><option value="viewer">Chỉ xem</option>
           </select>
@@ -2405,6 +2410,7 @@ function UsersSettings({
           </div>
         </div>
       ))}</div>
+      {isAdmin && resetUser && <ResetPasswordDialog user={resetUser} onClose={() => setResetUser(null)} onSuccess={refresh} />}
     </section>
   );
 }

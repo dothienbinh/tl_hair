@@ -2,8 +2,9 @@
 
 import { MoreHorizontal, Plus, X } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { ApiError, createApiKey, createUser, getApiKeys, getUsers, resetUserPassword, revokeApiKey, updateUser, type ApiKeySummary } from '../lib/api';
+import { ApiError, createApiKey, createUser, getApiKeys, getUsers, revokeApiKey, updateUser, type ApiKeySummary } from '../lib/api';
 import { scopeLabel } from '../lib/presentation';
+import { ResetPasswordDialog } from './reset-password-dialog';
 import { useSession } from './auth-gate';
 import { AppShell } from './app-shell';
 import { LoadingPanel, Pagination, useListPagination } from './ui';
@@ -39,6 +40,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [resetUser, setResetUser] = useState<UserRow | null>(null);
   const [role, setRole] = useState('lead_finder');
   const [scopes, setScopes] = useState<string[]>(ROLE_SCOPES.lead_finder);
   const [loading, setLoading] = useState(true);
@@ -83,21 +85,13 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
-  async function resetPassword(user: UserRow) {
+  function openResetPassword(user: UserRow) {
     setMenuId(null);
-    const password = window.prompt(`Mật khẩu tạm cho ${user.email}`)?.trim();
-    if (!password) return;
-    if (password.length < 8) {
-      setNotice('Mật khẩu tạm cần ít nhất 8 ký tự.');
-      return;
-    }
-    try {
-      await resetUserPassword(user._id, password);
-      setNotice(`Đã đặt lại mật khẩu cho ${user.email}. Họ phải đổi mật khẩu khi đăng nhập.`);
-      await load();
-    } catch {
-      setNotice('Không đặt lại được mật khẩu.');
-    }
+    setResetUser(user);
+  }
+
+  function closeResetPassword() {
+    setResetUser(null);
   }
 
   async function toggleActive(user: UserRow) {
@@ -156,7 +150,7 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
                     <button className="btn btn--ghost btn--icon btn--sm" type="button" aria-label="Thao tác" onClick={() => setMenuId(menuId === user._id ? null : user._id)}><MoreHorizontal size={16} /></button>
                     {menuId === user._id && (
                       <div className="menu" style={{ top: '100%', right: 8, left: 'auto', bottom: 'auto', minWidth: 180 }}>
-                        <button className="menu__item" type="button" onClick={() => void resetPassword(user)}>Đặt lại mật khẩu</button>
+                        {session?.role === 'admin' && <button className="menu__item" type="button" onClick={() => openResetPassword(user)}>Đặt lại mật khẩu</button>}
                         {session?.id !== user._id && <button className="menu__item" type="button" onClick={() => void toggleActive(user)}>{user.active ? 'Khóa' : 'Mở khóa'}</button>}
                       </div>
                     )}
@@ -233,6 +227,9 @@ export function AdminPanel({ embedded = false }: { embedded?: boolean }) {
             </div>
           </form>
         </div>
+      )}
+      {resetUser && session?.role === 'admin' && (
+        <ResetPasswordDialog user={resetUser} onClose={closeResetPassword} onSuccess={load} />
       )}
     </div>
   );

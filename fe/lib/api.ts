@@ -656,10 +656,10 @@ export function updateUser(
   });
 }
 
-export function resetUserPassword(id: string, password: string) {
+export function resetUserPassword(id: string, body: { newPassword: string; currentPassword: string; mustChangePassword?: boolean }) {
   return request(`/users/${encodeURIComponent(id)}/reset-password`, {
     method: "POST",
-    body: JSON.stringify({ password }),
+    body: JSON.stringify(body),
   });
 }
 
