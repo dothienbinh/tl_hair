@@ -3,9 +3,9 @@ import { isSharedHost, isStoreLocatorHost } from './shared-hosts';
 
 export type WebsiteIdentity = {
   host?: string;
-  /** Display host. Empty for social, link-in-bio, booking, and directory sites. */
+  /** Display host. Empty for social networks handled as shared channels. */
   domain?: string;
-  /** Value used for website dedupe. Store locators keep host + path. */
+  /** Value used for website dedupe. Shared platforms and store locators keep host + path. */
   websiteDomain?: string;
   /** Host that groups branches. Set for real sites and store locators. */
   chainHost?: string;
@@ -15,6 +15,7 @@ export type WebsiteIdentity = {
 };
 
 const FACEBOOK_HOSTS = new Set(['facebook.com', 'fb.com', 'fb.me']);
+const INSTAGRAM_HOSTS = new Set(['instagram.com', 'instagr.am']);
 const FACEBOOK_SKIP = new Set([
   'share',
   'sharer',
@@ -45,7 +46,7 @@ export function describeWebsite(value?: string | null): WebsiteIdentity {
   const host = canonicalHost(url.hostname);
   if (!host || !host.includes('.') || host.includes(' ')) return {};
 
-  if (host === 'instagram.com') {
+  if (INSTAGRAM_HOSTS.has(host)) {
     return { host, instagramHandle: normalizeInstagram(url.toString()) };
   }
   const facebookPath = facebookPage(url, host);
@@ -54,20 +55,33 @@ export function describeWebsite(value?: string | null): WebsiteIdentity {
       ? { host, facebookPath, facebookUrl: `https://www.facebook.com/${facebookPath.replace(/^id:/, '')}` }
       : { host };
   }
-  if (isSharedHost(host)) return { host };
+  // Instagram/Facebook are mapped to their own identity fields above. Other
+  // social networks stay shared hosts, while booking and link-in-bio pages
+  // count as website contact channels.
+  const sharedHost = isSharedHost(host);
+  if (sharedHost && !isWebsiteContactHost(host)) return { host };
 
   const path = url.pathname.replace(/\/+$/, '').toLowerCase();
   const locator = isStoreLocatorHost(host);
   return {
     host,
     domain: host,
-    websiteDomain: locator && path ? `${host}${path}` : host,
+    websiteDomain: (locator || sharedHost) && path ? `${host}${path}` : host,
     chainHost: host,
   };
 }
 
 function canonicalHost(hostname: string) {
   return hostname.replace(/\.$/, '').replace(/^(www|m|mobile|l)\./, '').toLowerCase();
+}
+
+const SOCIAL_HOSTS = new Set([
+  'tiktok.com', 'youtube.com', 'youtu.be', 'x.com', 'twitter.com', 'messenger.com',
+  'wa.me', 'whatsapp.com', 't.me', 'linkedin.com', 'pinterest.com', 'snapchat.com',
+]);
+
+function isWebsiteContactHost(host: string) {
+  return ![...SOCIAL_HOSTS].some((base) => host === base || host.endsWith(`.${base}`));
 }
 
 function facebookPage(url: URL, host: string): string | undefined {

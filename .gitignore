@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+fe/test-results/
 
 # Environment files
 .env
@@ -19,3 +20,5 @@ be/renders/
 
 # Logs
 *.log
+fe/playwright-report/
+fe/blob-report/

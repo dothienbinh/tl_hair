@@ -13,6 +13,7 @@ import { LoginAttempt, LoginAttemptSchema } from './schemas/login-attempt.schema
 import { Session, SessionSchema } from './schemas/session.schema';
 import { User, UserSchema } from './schemas/user.schema';
 import { UsersController } from './users.controller';
+import { Setting, SettingSchema } from '../system-record/schemas';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { UsersController } from './users.controller';
       { name: Session.name, schema: SessionSchema },
       { name: ApiKey.name, schema: ApiKeySchema },
       { name: LoginAttempt.name, schema: LoginAttemptSchema },
+      { name: Setting.name, schema: SettingSchema },
     ]),
   ],
   controllers: [AuthController, UsersController, ApiKeysController],

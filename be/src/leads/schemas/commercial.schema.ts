@@ -11,6 +11,12 @@ export class CommercialLine {
 
   @Prop({ required: true })
   unitPrice: number;
+
+  @Prop()
+  unit?: string;
+
+  @Prop({ min: 0 })
+  lineTotal?: number;
 }
 
 export const CommercialLineSchema = SchemaFactory.createForClass(CommercialLine);
@@ -34,8 +40,14 @@ export class CommercialDocumentRecord {
   @Prop({ required: true })
   total: number;
 
+  @Prop({ default: 0, min: 0 })
+  discount?: number;
+
   @Prop()
   note?: string;
+
+  @Prop({ type: Object })
+  shipping?: { carrier?: string; amountVnd?: number; amountUsd?: number };
 
   @Prop({ required: true })
   actorType: string;
@@ -45,6 +57,24 @@ export class CommercialDocumentRecord {
 
   @Prop()
   actorLabel?: string;
+
+  @Prop({ default: false })
+  cancelled?: boolean;
+
+  @Prop({ enum: ['active', 'cancelled'], default: 'active' })
+  status?: 'active' | 'cancelled';
+
+  @Prop()
+  cancelledAt?: Date;
+
+  @Prop()
+  cancelledBy?: string;
+
+  @Prop()
+  cancelReason?: string;
+
+  @Prop()
+  updatedBy?: string;
 }
 
 export const CommercialSchema = SchemaFactory.createForClass(CommercialDocumentRecord);

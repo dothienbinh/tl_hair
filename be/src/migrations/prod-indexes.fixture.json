@@ -1,0 +1,872 @@
+{
+  "trendsamples": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "importrows": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "importId": 1,
+        "index": 1
+      },
+      "name": "uniq_import_row",
+      "background": true,
+      "unique": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "importId": 1
+      },
+      "name": "importId_1",
+      "background": true
+    }
+  ],
+  "import_raw_chunks": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "importId": 1,
+        "index": 1
+      },
+      "name": "uniq_import_raw_chunk",
+      "background": true,
+      "unique": true
+    }
+  ],
+  "crawlsettings": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "key": 1
+      },
+      "name": "key_1",
+      "background": true,
+      "unique": true
+    }
+  ],
+  "crawlduplicates": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "status_events": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1
+      },
+      "name": "leadId_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1,
+        "at": 1
+      },
+      "name": "leadId_1_at_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "to": 1,
+        "at": 1
+      },
+      "name": "to_1_at_1",
+      "background": true
+    }
+  ],
+  "apikeys": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "keyHash": 1
+      },
+      "name": "keyHash_1",
+      "background": true,
+      "unique": true
+    }
+  ],
+  "settings": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "mediaposts": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "users": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "email": 1
+      },
+      "name": "email_1",
+      "background": true,
+      "unique": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "role": 1
+      },
+      "name": "role_1",
+      "background": true
+    }
+  ],
+  "messagetemplates": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "leads": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "ownerId": 1
+      },
+      "name": "ownerId_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "holdBy": 1
+      },
+      "name": "holdBy_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "ownerId": 1,
+        "status": 1
+      },
+      "name": "lead_owner_status",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "website": 1
+      },
+      "name": "website_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "phone": 1
+      },
+      "name": "phone_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "website": 1,
+        "instagramUrl": 1,
+        "whatsapp": 1
+      },
+      "name": "website_1_instagramUrl_1_whatsapp_1",
+      "background": true,
+      "sparse": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "instagramHandle": 1
+      },
+      "name": "lead_instagram_handle"
+    },
+    {
+      "v": 2,
+      "key": {
+        "nameMatchKey": 1
+      },
+      "name": "nameMatchKey_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "phoneNeedsReview": 1
+      },
+      "name": "phoneNeedsReview_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "phoneNeedsReview": 1,
+        "createdAt": -1
+      },
+      "name": "lead_phone_review_created",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "status": 1,
+        "potentialScore": -1,
+        "createdAt": -1,
+        "reviewsCount": -1,
+        "businessName": 1
+      },
+      "name": "lead_new_queue_sort",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "status": 1
+      },
+      "name": "status_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "whatsapp": 1
+      },
+      "name": "whatsapp_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "phoneKeys": 1
+      },
+      "name": "lead_phone_keys"
+    },
+    {
+      "v": 2,
+      "key": {
+        "holdUntil": 1
+      },
+      "name": "holdUntil_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "holdBy": 1,
+        "status": 1,
+        "holdUntil": 1
+      },
+      "name": "lead_hold_status_until",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "businessName": 1
+      },
+      "name": "businessName_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "assignedTo": 1
+      },
+      "name": "assignedTo_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "placeId": 1
+      },
+      "name": "lead_place_id"
+    },
+    {
+      "v": 2,
+      "key": {
+        "dedupeKeys": 1
+      },
+      "name": "dedupeKeys_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "nextFollowUpAt": 1
+      },
+      "name": "nextFollowUpAt_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "websiteDomain": 1
+      },
+      "name": "lead_website_domain"
+    },
+    {
+      "v": 2,
+      "key": {
+        "holdClaimedAt": 1
+      },
+      "name": "holdClaimedAt_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "hiddenAsDuplicate": 1
+      },
+      "name": "hiddenAsDuplicate_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "firstContactAt": 1
+      },
+      "name": "firstContactAt_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "instagramUrl": 1
+      },
+      "name": "instagramUrl_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "doNotContact": 1
+      },
+      "name": "doNotContact_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "status": 1,
+        "potentialScore": -1,
+        "score": -1,
+        "createdAt": 1
+      },
+      "name": "lead_status_potential_created",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "country": 1,
+        "status": 1,
+        "createdAt": -1
+      },
+      "name": "lead_country_status_created",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "createdAt": -1
+      },
+      "name": "lead_created_desc",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "chainDomain": 1
+      },
+      "name": "chainDomain_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "doNotContact": 1,
+        "status": 1,
+        "potentialScore": -1
+      },
+      "name": "lead_dnc_status_potential",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "suspectedDuplicate": 1
+      },
+      "name": "suspectedDuplicate_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "status": 1,
+        "createdAt": 1,
+        "_id": 1
+      },
+      "name": "lead_status_created_asc",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "businessName": 1,
+        "_id": 1
+      },
+      "name": "lead_business_name_page",
+      "background": true
+    }
+  ],
+  "importruns": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "createdAt": -1
+      },
+      "name": "createdAt_-1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "runId": 1
+      },
+      "name": "runId_1",
+      "background": true
+    }
+  ],
+  "followups": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "messagelogs": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1
+      },
+      "name": "leadId_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "channel": 1,
+        "firstContact": 1,
+        "occurredAt": 1
+      },
+      "name": "channel_1_firstContact_1_occurredAt_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1,
+        "channel": 1,
+        "direction": 1
+      },
+      "name": "leadId_1_channel_1_direction_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1,
+        "direction": 1
+      },
+      "name": "message_lead_direction",
+      "background": true
+    }
+  ],
+  "media_deliveries": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1
+      },
+      "name": "leadId_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "folder": 1,
+        "filename": 1,
+        "leadId": 1
+      },
+      "name": "uniq_media_delivery",
+      "background": true,
+      "unique": true
+    }
+  ],
+  "leadduplicatelinks": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "crawlhistories": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "source": 1
+      },
+      "name": "source_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "status": 1
+      },
+      "name": "status_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "startedAt": 1
+      },
+      "name": "startedAt_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "startedAt": -1,
+        "_id": 1
+      },
+      "name": "startedAt_-1__id_1",
+      "background": true
+    }
+  ],
+  "systemnotes": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "postautomationsettings": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "key": 1
+      },
+      "name": "key_1",
+      "background": true,
+      "unique": true
+    }
+  ],
+  "musictracks": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "mediaflags": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "folder": 1,
+        "filename": 1
+      },
+      "name": "uniq_media_flag",
+      "background": true,
+      "unique": true
+    }
+  ],
+  "scoreevents": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "reelrenders": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "leadcontacts": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "crawlruns": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    }
+  ],
+  "loginattempts": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "email": 1,
+        "ip": 1,
+        "failedAt": 1
+      },
+      "name": "email_1_ip_1_failedAt_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "failedAt": 1
+      },
+      "name": "failedAt_1",
+      "background": true,
+      "expireAfterSeconds": 3600
+    }
+  ],
+  "postitems": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "automationAssetUrl": 1
+      },
+      "name": "automationAssetUrl_1",
+      "background": true,
+      "unique": true,
+      "sparse": true
+    }
+  ],
+  "sessions": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "tokenHash": 1
+      },
+      "name": "tokenHash_1",
+      "background": true,
+      "unique": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "userId": 1
+      },
+      "name": "userId_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "expiresAt": 1
+      },
+      "name": "expiresAt_1",
+      "background": true,
+      "expireAfterSeconds": 0
+    }
+  ],
+  "commercial_documents": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1
+      },
+      "name": "leadId_1",
+      "background": true
+    },
+    {
+      "v": 2,
+      "key": {
+        "leadId": 1,
+        "kind": 1,
+        "createdAt": -1
+      },
+      "name": "leadId_1_kind_1_createdAt_-1",
+      "background": true
+    }
+  ],
+  "auditlogs": [
+    {
+      "v": 2,
+      "key": {
+        "_id": 1
+      },
+      "name": "_id_"
+    },
+    {
+      "v": 2,
+      "key": {
+        "action": 1
+      },
+      "name": "action_1",
+      "background": true
+    }
+  ]
+}

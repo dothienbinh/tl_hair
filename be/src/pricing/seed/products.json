@@ -1,0 +1,993 @@
+{
+  "currency": "USD",
+  "company": "TL HAIR VIETNAM COMPANY LIMITED",
+  "source_images": [
+    "reference/1-bulk-usd-per-kg.jpg",
+    "reference/2-closure-frontal-usd-per-pcs.jpg",
+    "reference/3-weft-usd-per-100g.jpg"
+  ],
+  "market_rule": {
+    "rule_owner_vi": "Quy đổi 2 bảng về cùng khối lượng (weft USD/100g × 10 = USD/kg); bảng nào đắt hơn dành cho thị trường EU / Mỹ / Bắc Mỹ, bảng rẻ hơn cho các thị trường khác.",
+    "conclusion": {
+      "bulk_sheet": "EU_US_NORTH_AMERICA",
+      "weft_sheet": "OTHER_MARKETS",
+      "closure_frontal_sheet": "UNASSIGNED_CONFIRM_WITH_OWNER",
+      "status": "proposed_by_rule_pending_owner_confirmation"
+    },
+    "evidence": {
+      "lengths_compared_inch": "8-36 (15 lengths, every 2 inches)",
+      "double_drawn_bulk_minus_weft_usd_per_kg_range": [
+        -7,
+        198
+      ],
+      "double_drawn_bulk_vs_weft_pct_range": [
+        -3.3,
+        35.5
+      ],
+      "super_double_bulk_vs_weft_pct_range": [
+        8.6,
+        54.3
+      ],
+      "bulk_higher_count_dd": "13/15",
+      "bulk_higher_count_sd": "15/15",
+      "exceptions": [
+        "Double Drawn 12\": bulk 203 vs weft 210 USD/kg (bulk rẻ hơn 3,3%)",
+        "Double Drawn 14\": bulk 263 vs weft 270 USD/kg (bulk rẻ hơn 2,6%)"
+      ],
+      "note_pct_sign": "pct = (bulk - weft)/weft × 100; positive = bulk đắt hơn weft"
+    }
+  },
+  "sheets": [
+    {
+      "id": "bulk",
+      "title": "Virgin/Natural color Bulk hair",
+      "product_type": "bulk",
+      "unit": "kg",
+      "currency": "USD",
+      "market": "EU_US_NORTH_AMERICA",
+      "grades": [
+        "double_drawn",
+        "super_double"
+      ],
+      "lengths": [
+        {
+          "inch": 8,
+          "cm": 20,
+          "prices": {
+            "double_drawn": 158,
+            "super_double": 216
+          }
+        },
+        {
+          "inch": 10,
+          "cm": 25,
+          "prices": {
+            "double_drawn": 178,
+            "super_double": 246
+          }
+        },
+        {
+          "inch": 12,
+          "cm": 30,
+          "prices": {
+            "double_drawn": 203,
+            "super_double": 286
+          }
+        },
+        {
+          "inch": 14,
+          "cm": 36,
+          "prices": {
+            "double_drawn": 263,
+            "super_double": 361
+          }
+        },
+        {
+          "inch": 16,
+          "cm": 40,
+          "prices": {
+            "double_drawn": 358,
+            "super_double": 391
+          }
+        },
+        {
+          "inch": 18,
+          "cm": 45,
+          "prices": {
+            "double_drawn": 468,
+            "super_double": 551
+          }
+        },
+        {
+          "inch": 20,
+          "cm": 50,
+          "prices": {
+            "double_drawn": 578,
+            "super_double": 691
+          }
+        },
+        {
+          "inch": 22,
+          "cm": 55,
+          "prices": {
+            "double_drawn": 663,
+            "super_double": 801
+          }
+        },
+        {
+          "inch": 24,
+          "cm": 60,
+          "prices": {
+            "double_drawn": 718,
+            "super_double": 911
+          }
+        },
+        {
+          "inch": 26,
+          "cm": 66,
+          "prices": {
+            "double_drawn": 778,
+            "super_double": 1031
+          }
+        },
+        {
+          "inch": 28,
+          "cm": 70,
+          "prices": {
+            "double_drawn": 868,
+            "super_double": 1131
+          }
+        },
+        {
+          "inch": 30,
+          "cm": 75,
+          "prices": {
+            "double_drawn": 908,
+            "super_double": 1166
+          }
+        },
+        {
+          "inch": 32,
+          "cm": 80,
+          "prices": {
+            "double_drawn": 953,
+            "super_double": 1218
+          }
+        },
+        {
+          "inch": 34,
+          "cm": 85,
+          "prices": {
+            "double_drawn": 993,
+            "super_double": 1256
+          }
+        },
+        {
+          "inch": 36,
+          "cm": 90,
+          "prices": {
+            "double_drawn": 1088,
+            "super_double": 1366
+          }
+        },
+        {
+          "inch": 38,
+          "cm": 95,
+          "prices": {
+            "double_drawn": 1188,
+            "super_double": 1466
+          }
+        },
+        {
+          "inch": 40,
+          "cm": 100,
+          "prices": {
+            "double_drawn": 1268,
+            "super_double": 1571
+          }
+        }
+      ],
+      "addons": [
+        {
+          "code": "TAPE",
+          "label": "TAPE",
+          "amount_usd": 100,
+          "unit": "kg",
+          "amount_min": null,
+          "amount_max": null
+        },
+        {
+          "code": "WEFT",
+          "label": "WEFT",
+          "amount_usd": 70,
+          "unit": "kg",
+          "amount_min": null,
+          "amount_max": null
+        },
+        {
+          "code": "TIPS_UIV_FLAT",
+          "label": "U, I, V, FLAT-TIPS",
+          "amount_usd": 60,
+          "unit": "kg",
+          "amount_min": null,
+          "amount_max": null
+        },
+        {
+          "code": "CLIP_IN",
+          "label": "Clip-in",
+          "amount_usd": 140,
+          "unit": "kg",
+          "amount_min": null,
+          "amount_max": null
+        },
+        {
+          "code": "PONYTAIL",
+          "label": "Ponytail",
+          "amount_usd": 14,
+          "unit": "100g",
+          "amount_min": null,
+          "amount_max": null
+        },
+        {
+          "code": "CURLY_WAVY",
+          "label": "Curly/Wavy",
+          "amount_usd": 30,
+          "unit": "kg",
+          "amount_min": null,
+          "amount_max": null
+        },
+        {
+          "code": "COLOR_2_18",
+          "label": "Make color #2 to #18",
+          "amount_usd": null,
+          "unit": "kg",
+          "amount_min": 50,
+          "amount_max": 70
+        },
+        {
+          "code": "COLOR_LIGHT",
+          "label": "Make color #24, #613, #60, #1001…",
+          "amount_usd": null,
+          "unit": "kg",
+          "amount_min": 100,
+          "amount_max": 130
+        },
+        {
+          "code": "LUXURY",
+          "label": "Luxury quality",
+          "amount_usd": null,
+          "unit": "percent_of_super_double",
+          "amount_min": 15,
+          "amount_max": 15,
+          "note": "super double + 15%"
+        }
+      ],
+      "notes": [
+        "Luxury quality = super double + 15%",
+        "Ponytail add-on priced per 100g, not per kg",
+        "Color add-ons are ranges; pick exact within range when quoting",
+        "cm values as printed on sheet (16\"=40cm, 28\"=70cm — not exact inch×2.54)"
+      ]
+    },
+    {
+      "id": "closure_frontal",
+      "title": "Closures and Frontal",
+      "product_type": "closure_frontal",
+      "unit": "pcs",
+      "currency": "USD",
+      "market": "UNASSIGNED_CONFIRM_WITH_OWNER",
+      "sizes": [
+        {
+          "kind": "closure",
+          "size": "2x4"
+        },
+        {
+          "kind": "closure",
+          "size": "2x6"
+        },
+        {
+          "kind": "closure",
+          "size": "4x4"
+        },
+        {
+          "kind": "closure",
+          "size": "5x5"
+        },
+        {
+          "kind": "closure",
+          "size": "6x6"
+        },
+        {
+          "kind": "closure",
+          "size": "7x7"
+        },
+        {
+          "kind": "frontal",
+          "size": "13x4"
+        },
+        {
+          "kind": "frontal",
+          "size": "13x6"
+        }
+      ],
+      "lengths": [
+        {
+          "inch": 8,
+          "cm": 20,
+          "prices": {
+            "closure_2x4": 14,
+            "closure_2x6": 18,
+            "closure_4x4": 23,
+            "closure_5x5": 29,
+            "closure_6x6": 35,
+            "closure_7x7": 48,
+            "frontal_13x4": 51,
+            "frontal_13x6": 55
+          }
+        },
+        {
+          "inch": 10,
+          "cm": 25,
+          "prices": {
+            "closure_2x4": 16,
+            "closure_2x6": 20,
+            "closure_4x4": 25,
+            "closure_5x5": 31,
+            "closure_6x6": 38,
+            "closure_7x7": 54,
+            "frontal_13x4": 57,
+            "frontal_13x6": 69
+          }
+        },
+        {
+          "inch": 12,
+          "cm": 30,
+          "prices": {
+            "closure_2x4": 21,
+            "closure_2x6": 25,
+            "closure_4x4": 28,
+            "closure_5x5": 38,
+            "closure_6x6": 44,
+            "closure_7x7": 60,
+            "frontal_13x4": 63,
+            "frontal_13x6": 74
+          }
+        },
+        {
+          "inch": 14,
+          "cm": 36,
+          "prices": {
+            "closure_2x4": 25,
+            "closure_2x6": 30,
+            "closure_4x4": 34,
+            "closure_5x5": 42,
+            "closure_6x6": 54,
+            "closure_7x7": 66,
+            "frontal_13x4": 69,
+            "frontal_13x6": 81
+          }
+        },
+        {
+          "inch": 16,
+          "cm": 41,
+          "prices": {
+            "closure_2x4": 30,
+            "closure_2x6": 35,
+            "closure_4x4": 39,
+            "closure_5x5": 47,
+            "closure_6x6": 64,
+            "closure_7x7": 72,
+            "frontal_13x4": 75,
+            "frontal_13x6": 91
+          }
+        },
+        {
+          "inch": 18,
+          "cm": 46,
+          "prices": {
+            "closure_2x4": 32,
+            "closure_2x6": 38,
+            "closure_4x4": 43,
+            "closure_5x5": 51,
+            "closure_6x6": 70,
+            "closure_7x7": 78,
+            "frontal_13x4": 81,
+            "frontal_13x6": 104
+          }
+        },
+        {
+          "inch": 20,
+          "cm": 51,
+          "prices": {
+            "closure_2x4": 37,
+            "closure_2x6": 43,
+            "closure_4x4": 48,
+            "closure_5x5": 55,
+            "closure_6x6": 76,
+            "closure_7x7": 84,
+            "frontal_13x4": 87,
+            "frontal_13x6": 114
+          }
+        },
+        {
+          "inch": 22,
+          "cm": 56,
+          "prices": {
+            "closure_2x4": 43,
+            "closure_2x6": 48,
+            "closure_4x4": 54,
+            "closure_5x5": 59,
+            "closure_6x6": 81,
+            "closure_7x7": 90,
+            "frontal_13x4": 93,
+            "frontal_13x6": 124
+          }
+        },
+        {
+          "inch": 24,
+          "cm": 61,
+          "prices": {
+            "closure_2x4": 45,
+            "closure_2x6": 53,
+            "closure_4x4": 59,
+            "closure_5x5": 65,
+            "closure_6x6": 87,
+            "closure_7x7": 96,
+            "frontal_13x4": 99,
+            "frontal_13x6": 134
+          }
+        },
+        {
+          "inch": 26,
+          "cm": 66,
+          "prices": {
+            "closure_2x4": 48,
+            "closure_2x6": 58,
+            "closure_4x4": 63,
+            "closure_5x5": 71,
+            "closure_6x6": 94,
+            "closure_7x7": 102,
+            "frontal_13x4": 105,
+            "frontal_13x6": 144
+          }
+        },
+        {
+          "inch": 28,
+          "cm": 71,
+          "prices": {
+            "closure_2x4": 51,
+            "closure_2x6": 64,
+            "closure_4x4": 69,
+            "closure_5x5": 79,
+            "closure_6x6": 99,
+            "closure_7x7": 108,
+            "frontal_13x4": 111,
+            "frontal_13x6": 154
+          }
+        },
+        {
+          "inch": 30,
+          "cm": 76,
+          "prices": {
+            "closure_2x4": 55,
+            "closure_2x6": 70,
+            "closure_4x4": 74,
+            "closure_5x5": 85,
+            "closure_6x6": 107,
+            "closure_7x7": 114,
+            "frontal_13x4": 117,
+            "frontal_13x6": 164
+          }
+        }
+      ],
+      "addons": [
+        {
+          "applies_to": "closure",
+          "code": "TEXTURE",
+          "label": "Wave, Curly, Bone Straight",
+          "amount_usd": 3,
+          "unit": "pcs"
+        },
+        {
+          "applies_to": "closure",
+          "code": "DARK_COLOR",
+          "label": "Dark color",
+          "amount_usd": 3,
+          "unit": "pcs"
+        },
+        {
+          "applies_to": "closure",
+          "code": "LIGHT_COLOR",
+          "label": "Light color",
+          "amount_usd": 7,
+          "unit": "pcs"
+        },
+        {
+          "applies_to": "frontal",
+          "code": "TEXTURE",
+          "label": "Wave, Curly, Bone Straight",
+          "amount_usd": 4,
+          "unit": "pcs"
+        },
+        {
+          "applies_to": "frontal",
+          "code": "DARK_COLOR",
+          "label": "Dark color",
+          "amount_usd": 4,
+          "unit": "pcs"
+        },
+        {
+          "applies_to": "frontal",
+          "code": "LIGHT_COLOR",
+          "label": "Light color",
+          "amount_usd": 10,
+          "unit": "pcs"
+        }
+      ],
+      "notes": [
+        "cm as printed (from 16\" onwards: 41,46,51… vs bulk's 40,45,50…)"
+      ]
+    },
+    {
+      "id": "weft",
+      "title": "Weft hair",
+      "product_type": "weft",
+      "unit": "100g",
+      "currency": "USD",
+      "market": "OTHER_MARKETS",
+      "grades": [
+        "single_drawn",
+        "double_drawn",
+        "super_double"
+      ],
+      "lengths": [
+        {
+          "inch": 6,
+          "cm": 15,
+          "prices": {
+            "single_drawn": 8,
+            "double_drawn": 9,
+            "super_double": 10
+          }
+        },
+        {
+          "inch": 8,
+          "cm": 20,
+          "prices": {
+            "single_drawn": 12,
+            "double_drawn": 13,
+            "super_double": 14
+          }
+        },
+        {
+          "inch": 10,
+          "cm": 25,
+          "prices": {
+            "single_drawn": 15,
+            "double_drawn": 16,
+            "super_double": 18
+          }
+        },
+        {
+          "inch": 12,
+          "cm": 30,
+          "prices": {
+            "single_drawn": 20,
+            "double_drawn": 21,
+            "super_double": 23
+          }
+        },
+        {
+          "inch": 14,
+          "cm": 36,
+          "prices": {
+            "single_drawn": 24,
+            "double_drawn": 27,
+            "super_double": 30
+          }
+        },
+        {
+          "inch": 16,
+          "cm": 41,
+          "prices": {
+            "single_drawn": 30,
+            "double_drawn": 32,
+            "super_double": 36
+          }
+        },
+        {
+          "inch": 18,
+          "cm": 46,
+          "prices": {
+            "single_drawn": 35,
+            "double_drawn": 39,
+            "super_double": 42
+          }
+        },
+        {
+          "inch": 20,
+          "cm": 51,
+          "prices": {
+            "single_drawn": 40,
+            "double_drawn": 45,
+            "super_double": 49
+          }
+        },
+        {
+          "inch": 22,
+          "cm": 56,
+          "prices": {
+            "single_drawn": 44,
+            "double_drawn": 49,
+            "super_double": 54
+          }
+        },
+        {
+          "inch": 24,
+          "cm": 61,
+          "prices": {
+            "single_drawn": 49,
+            "double_drawn": 53,
+            "super_double": 60
+          }
+        },
+        {
+          "inch": 26,
+          "cm": 66,
+          "prices": {
+            "single_drawn": 54,
+            "double_drawn": 59,
+            "super_double": 68
+          }
+        },
+        {
+          "inch": 28,
+          "cm": 71,
+          "prices": {
+            "single_drawn": 60,
+            "double_drawn": 67,
+            "super_double": 78
+          }
+        },
+        {
+          "inch": 30,
+          "cm": 76,
+          "prices": {
+            "single_drawn": 68,
+            "double_drawn": 76,
+            "super_double": 89
+          }
+        },
+        {
+          "inch": 32,
+          "cm": 81,
+          "prices": {
+            "single_drawn": 74,
+            "double_drawn": 83,
+            "super_double": 97
+          }
+        },
+        {
+          "inch": 34,
+          "cm": 86,
+          "prices": {
+            "single_drawn": 80,
+            "double_drawn": 91,
+            "super_double": 107
+          }
+        },
+        {
+          "inch": 36,
+          "cm": 91,
+          "prices": {
+            "single_drawn": 87,
+            "double_drawn": 101,
+            "super_double": 120
+          }
+        }
+      ],
+      "addons": [
+        {
+          "code": "WAVY",
+          "label": "Making wavy",
+          "amount_usd": 4,
+          "unit": "100g"
+        },
+        {
+          "code": "CURLY",
+          "label": "Making Curly",
+          "amount_usd": 4,
+          "unit": "100g"
+        },
+        {
+          "code": "BONE_STRAIGHT",
+          "label": "Make bone straight",
+          "amount_usd": 4,
+          "unit": "100g"
+        },
+        {
+          "code": "COLOR_2_18",
+          "label": "Make color #2 to #18",
+          "amount_usd": 4,
+          "unit": "100g"
+        },
+        {
+          "code": "COLOR_LIGHT",
+          "label": "Make color #24, #613, #60",
+          "amount_usd": 10,
+          "unit": "100g"
+        },
+        {
+          "code": "COLOR_FASHION",
+          "label": "Dyed to color Red, Blue, Pink, Green, Ash, Ombre…",
+          "amount_usd": 10,
+          "unit": "100g"
+        }
+      ],
+      "notes": [
+        "Only sheet that includes Single Drawn",
+        "Has 6\" (bulk starts at 8\"); stops at 36\" (bulk goes to 40\")",
+        "cm as printed (16\"=41cm etc., matches closure sheet not bulk)"
+      ]
+    }
+  ],
+  "comparison_bulk_vs_weft": [
+    {
+      "inch": 8,
+      "cm_bulk": 20,
+      "cm_weft": 20,
+      "bulk_dd": 158,
+      "bulk_sd": 216,
+      "weft_single_per_kg": 120,
+      "weft_dd_per_kg": 130,
+      "weft_sd_per_kg": 140,
+      "luxury_bulk_per_kg": 248.4,
+      "dd_bulk_vs_weft_pct": 21.5,
+      "sd_bulk_vs_weft_pct": 54.3,
+      "dd_bulkweft70_vs_weft_pct": 75.4,
+      "sd_bulkweft70_vs_weft_pct": 104.3,
+      "luxury_vs_weft_sd_pct": 77.4
+    },
+    {
+      "inch": 10,
+      "cm_bulk": 25,
+      "cm_weft": 25,
+      "bulk_dd": 178,
+      "bulk_sd": 246,
+      "weft_single_per_kg": 150,
+      "weft_dd_per_kg": 160,
+      "weft_sd_per_kg": 180,
+      "luxury_bulk_per_kg": 282.9,
+      "dd_bulk_vs_weft_pct": 11.2,
+      "sd_bulk_vs_weft_pct": 36.7,
+      "dd_bulkweft70_vs_weft_pct": 55.0,
+      "sd_bulkweft70_vs_weft_pct": 75.6,
+      "luxury_vs_weft_sd_pct": 57.2
+    },
+    {
+      "inch": 12,
+      "cm_bulk": 30,
+      "cm_weft": 30,
+      "bulk_dd": 203,
+      "bulk_sd": 286,
+      "weft_single_per_kg": 200,
+      "weft_dd_per_kg": 210,
+      "weft_sd_per_kg": 230,
+      "luxury_bulk_per_kg": 328.9,
+      "dd_bulk_vs_weft_pct": -3.3,
+      "sd_bulk_vs_weft_pct": 24.3,
+      "dd_bulkweft70_vs_weft_pct": 30.0,
+      "sd_bulkweft70_vs_weft_pct": 54.8,
+      "luxury_vs_weft_sd_pct": 43.0
+    },
+    {
+      "inch": 14,
+      "cm_bulk": 36,
+      "cm_weft": 36,
+      "bulk_dd": 263,
+      "bulk_sd": 361,
+      "weft_single_per_kg": 240,
+      "weft_dd_per_kg": 270,
+      "weft_sd_per_kg": 300,
+      "luxury_bulk_per_kg": 415.15,
+      "dd_bulk_vs_weft_pct": -2.6,
+      "sd_bulk_vs_weft_pct": 20.3,
+      "dd_bulkweft70_vs_weft_pct": 23.3,
+      "sd_bulkweft70_vs_weft_pct": 43.7,
+      "luxury_vs_weft_sd_pct": 38.4
+    },
+    {
+      "inch": 16,
+      "cm_bulk": 40,
+      "cm_weft": 41,
+      "bulk_dd": 358,
+      "bulk_sd": 391,
+      "weft_single_per_kg": 300,
+      "weft_dd_per_kg": 320,
+      "weft_sd_per_kg": 360,
+      "luxury_bulk_per_kg": 449.65,
+      "dd_bulk_vs_weft_pct": 11.9,
+      "sd_bulk_vs_weft_pct": 8.6,
+      "dd_bulkweft70_vs_weft_pct": 33.8,
+      "sd_bulkweft70_vs_weft_pct": 28.1,
+      "luxury_vs_weft_sd_pct": 24.9
+    },
+    {
+      "inch": 18,
+      "cm_bulk": 45,
+      "cm_weft": 46,
+      "bulk_dd": 468,
+      "bulk_sd": 551,
+      "weft_single_per_kg": 350,
+      "weft_dd_per_kg": 390,
+      "weft_sd_per_kg": 420,
+      "luxury_bulk_per_kg": 633.65,
+      "dd_bulk_vs_weft_pct": 20.0,
+      "sd_bulk_vs_weft_pct": 31.2,
+      "dd_bulkweft70_vs_weft_pct": 37.9,
+      "sd_bulkweft70_vs_weft_pct": 47.9,
+      "luxury_vs_weft_sd_pct": 50.9
+    },
+    {
+      "inch": 20,
+      "cm_bulk": 50,
+      "cm_weft": 51,
+      "bulk_dd": 578,
+      "bulk_sd": 691,
+      "weft_single_per_kg": 400,
+      "weft_dd_per_kg": 450,
+      "weft_sd_per_kg": 490,
+      "luxury_bulk_per_kg": 794.65,
+      "dd_bulk_vs_weft_pct": 28.4,
+      "sd_bulk_vs_weft_pct": 41.0,
+      "dd_bulkweft70_vs_weft_pct": 44.0,
+      "sd_bulkweft70_vs_weft_pct": 55.3,
+      "luxury_vs_weft_sd_pct": 62.2
+    },
+    {
+      "inch": 22,
+      "cm_bulk": 55,
+      "cm_weft": 56,
+      "bulk_dd": 663,
+      "bulk_sd": 801,
+      "weft_single_per_kg": 440,
+      "weft_dd_per_kg": 490,
+      "weft_sd_per_kg": 540,
+      "luxury_bulk_per_kg": 921.15,
+      "dd_bulk_vs_weft_pct": 35.3,
+      "sd_bulk_vs_weft_pct": 48.3,
+      "dd_bulkweft70_vs_weft_pct": 49.6,
+      "sd_bulkweft70_vs_weft_pct": 61.3,
+      "luxury_vs_weft_sd_pct": 70.6
+    },
+    {
+      "inch": 24,
+      "cm_bulk": 60,
+      "cm_weft": 61,
+      "bulk_dd": 718,
+      "bulk_sd": 911,
+      "weft_single_per_kg": 490,
+      "weft_dd_per_kg": 530,
+      "weft_sd_per_kg": 600,
+      "luxury_bulk_per_kg": 1047.65,
+      "dd_bulk_vs_weft_pct": 35.5,
+      "sd_bulk_vs_weft_pct": 51.8,
+      "dd_bulkweft70_vs_weft_pct": 48.7,
+      "sd_bulkweft70_vs_weft_pct": 63.5,
+      "luxury_vs_weft_sd_pct": 74.6
+    },
+    {
+      "inch": 26,
+      "cm_bulk": 66,
+      "cm_weft": 66,
+      "bulk_dd": 778,
+      "bulk_sd": 1031,
+      "weft_single_per_kg": 540,
+      "weft_dd_per_kg": 590,
+      "weft_sd_per_kg": 680,
+      "luxury_bulk_per_kg": 1185.65,
+      "dd_bulk_vs_weft_pct": 31.9,
+      "sd_bulk_vs_weft_pct": 51.6,
+      "dd_bulkweft70_vs_weft_pct": 43.7,
+      "sd_bulkweft70_vs_weft_pct": 61.9,
+      "luxury_vs_weft_sd_pct": 74.4
+    },
+    {
+      "inch": 28,
+      "cm_bulk": 70,
+      "cm_weft": 71,
+      "bulk_dd": 868,
+      "bulk_sd": 1131,
+      "weft_single_per_kg": 600,
+      "weft_dd_per_kg": 670,
+      "weft_sd_per_kg": 780,
+      "luxury_bulk_per_kg": 1300.65,
+      "dd_bulk_vs_weft_pct": 29.6,
+      "sd_bulk_vs_weft_pct": 45.0,
+      "dd_bulkweft70_vs_weft_pct": 40.0,
+      "sd_bulkweft70_vs_weft_pct": 54.0,
+      "luxury_vs_weft_sd_pct": 66.8
+    },
+    {
+      "inch": 30,
+      "cm_bulk": 75,
+      "cm_weft": 76,
+      "bulk_dd": 908,
+      "bulk_sd": 1166,
+      "weft_single_per_kg": 680,
+      "weft_dd_per_kg": 760,
+      "weft_sd_per_kg": 890,
+      "luxury_bulk_per_kg": 1340.9,
+      "dd_bulk_vs_weft_pct": 19.5,
+      "sd_bulk_vs_weft_pct": 31.0,
+      "dd_bulkweft70_vs_weft_pct": 28.7,
+      "sd_bulkweft70_vs_weft_pct": 38.9,
+      "luxury_vs_weft_sd_pct": 50.7
+    },
+    {
+      "inch": 32,
+      "cm_bulk": 80,
+      "cm_weft": 81,
+      "bulk_dd": 953,
+      "bulk_sd": 1218,
+      "weft_single_per_kg": 740,
+      "weft_dd_per_kg": 830,
+      "weft_sd_per_kg": 970,
+      "luxury_bulk_per_kg": 1400.7,
+      "dd_bulk_vs_weft_pct": 14.8,
+      "sd_bulk_vs_weft_pct": 25.6,
+      "dd_bulkweft70_vs_weft_pct": 23.3,
+      "sd_bulkweft70_vs_weft_pct": 32.8,
+      "luxury_vs_weft_sd_pct": 44.4
+    },
+    {
+      "inch": 34,
+      "cm_bulk": 85,
+      "cm_weft": 86,
+      "bulk_dd": 993,
+      "bulk_sd": 1256,
+      "weft_single_per_kg": 800,
+      "weft_dd_per_kg": 910,
+      "weft_sd_per_kg": 1070,
+      "luxury_bulk_per_kg": 1444.4,
+      "dd_bulk_vs_weft_pct": 9.1,
+      "sd_bulk_vs_weft_pct": 17.4,
+      "dd_bulkweft70_vs_weft_pct": 16.8,
+      "sd_bulkweft70_vs_weft_pct": 23.9,
+      "luxury_vs_weft_sd_pct": 35.0
+    },
+    {
+      "inch": 36,
+      "cm_bulk": 90,
+      "cm_weft": 91,
+      "bulk_dd": 1088,
+      "bulk_sd": 1366,
+      "weft_single_per_kg": 870,
+      "weft_dd_per_kg": 1010,
+      "weft_sd_per_kg": 1200,
+      "luxury_bulk_per_kg": 1570.9,
+      "dd_bulk_vs_weft_pct": 7.7,
+      "sd_bulk_vs_weft_pct": 13.8,
+      "dd_bulkweft70_vs_weft_pct": 14.7,
+      "sd_bulkweft70_vs_weft_pct": 19.7,
+      "luxury_vs_weft_sd_pct": 30.9
+    }
+  ],
+  "product_lines": {
+    "bulk": {
+      "source_image": "reference/1-bulk-usd-per-kg.jpg",
+      "title": "VIRGIN/NATURAL COLOR BULK HAIR",
+      "unit": "kg"
+    },
+    "closure_frontal": {
+      "source_image": "reference/2-closure-frontal-usd-per-pcs.jpg",
+      "title": "CLOSURES AND FRONTAL",
+      "unit": "pcs"
+    },
+    "weft": {
+      "source_image": "reference/3-weft-usd-per-100g.jpg",
+      "title": "WEFT HAIR",
+      "unit": "100g"
+    }
+  }
+}

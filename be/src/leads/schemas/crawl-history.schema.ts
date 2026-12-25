@@ -40,3 +40,4 @@ export class CrawlHistory {
 }
 
 export const CrawlHistorySchema = SchemaFactory.createForClass(CrawlHistory);
+CrawlHistorySchema.index({ startedAt: -1, _id: 1 });

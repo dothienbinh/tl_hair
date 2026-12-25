@@ -10,7 +10,15 @@ export class CreateLeadDto {
 
   @IsOptional()
   @IsString()
+  market?: string;
+
+  @IsOptional()
+  @IsString()
   city?: string;
+
+  @IsOptional()
+  @IsString()
+  state?: string;
 
   @IsOptional()
   @IsString()
@@ -93,7 +101,16 @@ export class CreateLeadDto {
   rating?: number;
 
   @IsOptional()
+  @IsNumber()
+  totalScore?: number;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   reviewCount?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  reviewsCount?: number;
 }

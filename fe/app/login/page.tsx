@@ -24,7 +24,7 @@ export default function LoginPage() {
       if (cause instanceof ApiError && cause.code === 'LOGIN_RATE_LIMITED') {
         setError('Quá nhiều lần đăng nhập sai. Thử lại sau 15 phút.');
       } else {
-        setError(cause instanceof ApiError ? 'Email hoặc mật khẩu không đúng.' : 'Không kết nối được API.');
+        setError(cause instanceof ApiError ? 'Email hoặc mật khẩu không đúng.' : 'Không kết nối được.');
       }
       setBusy(false);
     }
@@ -32,20 +32,18 @@ export default function LoginPage() {
 
   return (
     <main className="login-screen">
-      <form className="panel login-card" onSubmit={submit}>
-        <p className="eyebrow">TL HAIR</p>
-        <h1>Đăng nhập</h1>
-        <p>Hệ thống ghi nhận lead, follow-up và media. Bot ghi dữ liệu qua API.</p>
-        <label>
-          Email
-          <input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
+      <form className="card login-card" onSubmit={submit}>
+        <img src="/logo-icon.svg" alt="TL Hair" width={48} height={48} style={{ justifySelf: 'center' }} />
+        <label className="field">
+          <span className="field__label">Địa chỉ email</span>
+          <input className="input" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
         </label>
-        <label>
-          Mật khẩu
-          <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+        <label className="field">
+          <span className="field__label">Mật khẩu</span>
+          <input className="input" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
         </label>
-        {error && <p className="login-error">{error}</p>}
-        <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
+        {error && <p className="text-danger text-sm">{error}</p>}
+        <button className="btn btn--primary" type="submit" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
       </form>
     </main>
   );
