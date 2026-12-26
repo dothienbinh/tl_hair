@@ -147,6 +147,9 @@ export class Lead {
   skippedBy?: string;
 
   @Prop()
+  skipAccessBy?: string;
+
+  @Prop()
   skippedByLabel?: string;
 
   @Prop()

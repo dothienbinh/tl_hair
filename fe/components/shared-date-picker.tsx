@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { formatReportDate, maskReportDate, parseReportDate } from "../lib/report-date";
+import { sharedPopupCoordinator } from "../lib/shared-popup-state.mjs";
 
 type CalendarMonth = { year: number; month: number };
 
@@ -40,6 +41,8 @@ export function SharedCalendar({ value, month, onMonthChange, onSelect, min, max
 }
 
 export function SharedDatePicker({ label, value, onChange, min, max }: { label: string; value: string; onChange: (value: string) => void; min?: string; max?: string }) {
+  const pickerId = useId();
+  const rootRef = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState<CalendarMonth>(() => {
     const initial = value ? new Date(`${value}T00:00:00Z`) : new Date();
@@ -47,13 +50,38 @@ export function SharedDatePicker({ label, value, onChange, min, max }: { label: 
   });
   const [draft, setDraft] = useState(formatReportDate(value));
   useEffect(() => { setDraft(formatReportDate(value)); }, [value]);
+  useEffect(() => sharedPopupCoordinator.subscribe((activeId) => {
+    if (activeId !== pickerId) setOpen(false);
+  }), [pickerId]);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        sharedPopupCoordinator.close(pickerId);
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        sharedPopupCoordinator.close(pickerId);
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, pickerId]);
   const choose = (iso: string) => {
     if ((min && iso < min) || (max && iso > max)) return;
     onChange(iso);
     setDraft(formatReportDate(iso));
+    sharedPopupCoordinator.close(pickerId);
     setOpen(false);
   };
-  return <label className="report-date-field">{label}<span className="report-date-control">
+  return <label className="report-date-field">{label}<span className="report-date-control" ref={rootRef}>
     <input aria-label={label} inputMode="numeric" placeholder="dd/mm/yyyy" value={draft || formatReportDate(value)} onChange={(event) => {
       const next = maskReportDate(event.target.value); setDraft(next);
       const parsed = parseReportDate(next);
@@ -66,6 +94,8 @@ export function SharedDatePicker({ label, value, onChange, min, max }: { label: 
         const date = selected ? new Date(`${selected}T00:00:00Z`) : new Date();
         setMonth({ year: date.getUTCFullYear(), month: date.getUTCMonth() });
       }
+      if (nextOpen) sharedPopupCoordinator.open(pickerId);
+      else sharedPopupCoordinator.close(pickerId);
       setOpen(nextOpen);
     }}><CalendarDays size={16} /></button>
     {open && <div className="report-calendar" role="dialog" aria-label={`Lịch ${label.toLowerCase()}`}><SharedCalendar value={value} month={month} onMonthChange={setMonth} onSelect={choose} min={min} max={max} /></div>}

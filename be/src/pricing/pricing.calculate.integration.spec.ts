@@ -18,6 +18,23 @@ describe('quote calculate API integration', () => {
     await expect(pricing.calculate({ items: [{ table: 1, product: 'bulk', grade: 'Super Double', lengthInch: 20, quantity: 1, unit: 'kg', options: [] }] })).rejects.toMatchObject({ response: { code: 'MARKET_UNKNOWN', message: 'Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.' } });
   });
 
+  it('requires a market when creating a quote without a country or a resolvable lead country', async () => {
+    const leadId = '507f1f77bcf86cd799439011';
+    const leads = { findById: jest.fn(() => ({ lean: () => ({ exec: async () => ({ countryCode: '', country: 'Unknown', market: '' }) }) })) } as any;
+    const quotes = { create: jest.fn() } as any;
+    const pricing = new PricingService(
+      model(DEFAULT_PRICES), model(DEFAULT_SURCHARGES), model(DEFAULT_MARKET_GROUPS),
+      model(DEFAULT_SHIPPING.rates), model([]), model(DEFAULT_SETTINGS), model([]),
+      quotes, {} as any, leads, {} as any, {} as any, {} as any,
+    );
+    const api = new QuotesController(pricing);
+    const actor: Actor = { kind: 'user', id: 'sales-1', role: 'sales_lead', scopes: [], label: 'Sales' };
+    const message = 'Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.';
+    await expect(api.create({ items: [] }, actor)).rejects.toMatchObject({ response: { code: 'MARKET_UNKNOWN', message } });
+    await expect(api.create({ leadId, items: [] }, actor)).rejects.toMatchObject({ response: { code: 'MARKET_UNKNOWN', message } });
+    expect(quotes.create).not.toHaveBeenCalled();
+  });
+
   it('persists country and region zone overrides with reason and audit history', async () => {
     const settingsData: any[] = DEFAULT_SETTINGS.map((row: any) => ({ ...row }));
     const settings = {

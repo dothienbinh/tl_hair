@@ -436,7 +436,7 @@ export class LeadsService implements OnModuleInit {
       const queue = await this.currentQueue(actor);
       const visible: Record<string, unknown>[] = [
         { ownerId: { $in: identityIds } }, { holdBy: { $in: identityIds } },
-        { contacted_by: { $in: identityIds } }, { skippedBy: { $in: identityIds } },
+        { contacted_by: { $in: identityIds } }, { skippedBy: { $in: identityIds } }, { skipQuotaBy: { $in: identityIds } }, { skipAccessBy: { $in: identityIds } },
       ];
       if (queue.leads.length) visible.push({ _id: { $in: queue.leads.map((lead) => lead._id) } });
       const and: Record<string, unknown>[] = query.$and ?? [];
@@ -667,7 +667,7 @@ export class LeadsService implements OnModuleInit {
 
   private async assertSalesReadAccess(lead: LeadDocument, actor: Actor) {
     const ids = await this.actorIdentityIds(actor);
-    if (actor.role === 'admin' || (actor.kind === 'bot' && actor.role === 'lead_finder' && actor.scopes.includes('leads:enrich')) || ids.includes(lead.ownerId ?? '') || ids.includes(lead.holdBy ?? '') || ids.includes((lead as any).contacted_by ?? '') || ids.includes((lead as any).skippedBy ?? '')) return;
+    if (actor.role === 'admin' || (actor.kind === 'bot' && actor.role === 'lead_finder' && actor.scopes.includes('leads:enrich')) || ids.includes(lead.ownerId ?? '') || ids.includes(lead.holdBy ?? '') || ids.includes((lead as any).contacted_by ?? '') || ids.includes((lead as any).skippedBy ?? '') || ids.includes((lead as any).skipQuotaBy ?? '') || ids.includes((lead as any).skipAccessBy ?? '')) return;
     const queue = await this.currentQueue(actor);
     if (queue.leads.some((item) => String(item._id) === lead._id.toString())) return;
     throw new ForbiddenException('Bạn không sở hữu khách này và khách không nằm trong hàng đợi của bạn');
@@ -977,6 +977,7 @@ export class LeadsService implements OnModuleInit {
       lead.skipReason = input.skipReason!.trim();
       lead.skipReasonNote = input.skipReason!.trim() === 'Khác' ? input.skipReasonNote!.trim() : undefined;
       lead.skippedBy = actor.id;
+      lead.skipAccessBy = actor.id;
       lead.skippedByLabel = skipperLabel;
       lead.skippedAt = skippedAt;
       if (!lead.contacted_at && !lead.firstContactAt) {
@@ -988,6 +989,11 @@ export class LeadsService implements OnModuleInit {
     }
     if (input.status === 'new' && lead.status === 'skipped') {
       if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được mở lại khách Bỏ qua');
+      lead.skipAccessBy = lead.skipAccessBy ?? lead.skippedBy;
+      lead.skipReason = undefined; lead.skipReasonNote = undefined; lead.skippedBy = undefined; lead.skippedByLabel = undefined; lead.skippedAt = undefined;
+    }
+    if (previous === 'skipped' && input.status !== 'new' && actor.role === 'admin') {
+      lead.skipAccessBy = lead.skipAccessBy ?? lead.skippedBy;
       lead.skipReason = undefined; lead.skipReasonNote = undefined; lead.skippedBy = undefined; lead.skippedByLabel = undefined; lead.skippedAt = undefined;
     }
     if (input.status === 'lost' || input.status === 'skipped') { lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined; }

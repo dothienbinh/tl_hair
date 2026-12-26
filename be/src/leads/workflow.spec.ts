@@ -876,6 +876,91 @@ describe('sales lead workflow', () => {
     await expect(service.salesView('lead-skipped-visible', actor)).resolves.toBe(lead);
   });
 
+  it.each(['contacted', 'replied', 'interested', 'won', 'lost'] as const)(
+    'clears skip metadata when Admin moves a skipped lead to %s and preserves contact and quota attribution', async (status) => {
+      const contactedAt = new Date('2026-12-20T12:00:00Z');
+      const quotaAt = new Date('2026-12-19T12:00:00Z');
+      const lead: any = {
+        _id: { toString: () => `lead-skipped-${status}` }, status: 'skipped',
+        skipReason: 'Khác', skipReasonNote: 'Không phù hợp', skippedBy: 'sales-skipper',
+        skippedByLabel: 'Sales Skipper', skippedAt: new Date('2026-12-18T12:00:00Z'),
+        contacted_at: contactedAt, contacted_by: 'sales-original', skipQuotaAt: quotaAt,
+        skipQuotaBy: 'sales-quota', save: jest.fn().mockResolvedValue(undefined),
+      };
+      const service = createService(lead);
+      if (status === 'won') service.commercialModel = {
+        exists: jest.fn().mockResolvedValue(true),
+        find: jest.fn(() => ({ lean: () => ({ exec: jest.fn().mockResolvedValue([]) }) })),
+      };
+      if (status === 'lost') {
+        service.messageModel.countDocuments = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(1) }));
+        service.settingsModel.findOne = jest.fn(() => ({ lean() { return this; }, exec: jest.fn().mockResolvedValue({ value: { items: ['Không phản hồi'] } }) }));
+      }
+      await service.updateStatus(`lead-skipped-${status}`, {
+        status,
+        ...(status === 'lost' ? { lostReason: 'Không phản hồi' } : {}),
+      }, admin);
+      expect(lead.status).toBe(status);
+      expect(lead).toMatchObject({ contacted_at: contactedAt, contacted_by: 'sales-original', skipQuotaAt: quotaAt, skipQuotaBy: 'sales-quota' });
+      for (const field of ['skipReason', 'skipReasonNote', 'skippedBy', 'skippedByLabel', 'skippedAt']) expect(lead[field]).toBeUndefined();
+    },
+  );
+
+  it('keeps the sales who skipped a previously contacted lead visible after Admin clears skippedBy', async () => {
+    const lead: any = {
+      _id: { toString: () => 'lead-skip-quota-visible' }, status: 'skipped',
+      skippedBy: 'sales-skipper', contacted_by: 'sales-original',
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+    (service as any).actorIdentityIds = jest.fn(async (salesActor) => [salesActor.id]);
+    service.currentQueue = jest.fn().mockResolvedValue({ leads: [] });
+    service.view = jest.fn().mockResolvedValue(lead);
+    await service.updateStatus('lead-skip-quota-visible', { status: 'contacted' }, admin);
+    expect(lead.skipAccessBy).toBe('sales-skipper');
+    await expect(service.salesView('lead-skip-quota-visible', { ...actor, id: 'sales-skipper' })).resolves.toBe(lead);
+    await expect((service as any).assertSalesReadAccess(lead, { ...actor, id: 'sales-skipper' })).resolves.toBeUndefined();
+    const queryChain: any = {
+      select() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean() { return this; },
+      exec: jest.fn().mockResolvedValue([lead]),
+    };
+    service.leadModel.find = jest.fn(() => queryChain);
+    service.presentListWithDuplicates = jest.fn(async (rows) => rows);
+    service.decorateLeadRows = jest.fn(async (rows) => rows);
+    await service.findAll({ status: 'contacted', sort: 'createdAt_desc' }, { ...actor, id: 'sales-skipper' });
+    expect(service.leadModel.find).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'contacted', $and: expect.arrayContaining([{ $or: expect.arrayContaining([{ skipAccessBy: { $in: ['sales-skipper'] } }]) }]),
+    }));
+  });
+
+  it('keeps the skipper visible in the sales list and detail after Admin reopens a skipped lead to new', async () => {
+    const lead: any = {
+      _id: { toString: () => 'lead-skip-reopen-visible' }, status: 'skipped',
+      skippedBy: 'sales-skipper', contacted_by: 'sales-original',
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+    (service as any).actorIdentityIds = jest.fn(async (salesActor) => [salesActor.id]);
+    service.currentQueue = jest.fn().mockResolvedValue({ leads: [] });
+    service.view = jest.fn().mockResolvedValue(lead);
+
+    await service.updateStatus('lead-skip-reopen-visible', { status: 'new' }, admin);
+    expect(lead).toMatchObject({ status: 'new', skipAccessBy: 'sales-skipper' });
+    await expect(service.salesView('lead-skip-reopen-visible', { ...actor, id: 'sales-skipper' })).resolves.toBe(lead);
+
+    const queryChain: any = {
+      select() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean() { return this; },
+      exec: jest.fn().mockResolvedValue([lead]),
+    };
+    service.leadModel.find = jest.fn(() => queryChain);
+    service.presentListWithDuplicates = jest.fn(async (rows) => rows);
+    service.decorateLeadRows = jest.fn(async (rows) => rows);
+    await service.findAll({ status: 'new', sort: 'createdAt_desc' }, { ...actor, id: 'sales-skipper' });
+    expect(service.leadModel.find).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'new', $and: expect.arrayContaining([{ $or: expect.arrayContaining([{ skipAccessBy: { $in: ['sales-skipper'] } }]) }]),
+    }));
+  });
+
   it('allows skipping a contacted lead and preserves its original first-contact fields', async () => {
     const contactedAt = new Date('2026-12-01T10:00:00.000Z');
     const lead: any = { _id: { toString: () => 'lead-contacted-ignore' }, status: 'contacted', ownerId: actor.id, contacted_at: contactedAt, contacted_by: 'sales-original', contacted_by_label: 'Original', firstContactAt: new Date(), save: jest.fn().mockResolvedValue(undefined) };

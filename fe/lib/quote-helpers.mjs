@@ -6,6 +6,11 @@ export const formatUsd = (amount, unit = 'dollars') => {
 export const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(amount || 0))} ₫`;
 export const formatWeight = (kg) => `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(kg || 0))} kg`;
 export function initialQuoteDestination() { return { country: '', group: '' }; }
+export function quoteMarketBadgeLabel(country, group, groupName) {
+  if (!country) return 'Chưa xác định thị trường';
+  if (!group) return '';
+  return `${groupName || `Nhóm ${group}`} · ${group === 'A' ? 'Bảng USD/kg' : 'Bảng USD/100g'}`;
+}
 export function quoteCountryInputValue(country, countries, query) {
   if (query !== null && query !== undefined) return query;
   return countries?.find((row) => row.code === country)?.label || country || '';

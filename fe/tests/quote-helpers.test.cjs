@@ -58,6 +58,9 @@ test('mass quantity conversion keeps the same weight across unit changes', () =>
 
 test('initial quote destination stays empty until a destination is provided', () => {
   assert.deepEqual(initialQuoteDestination(), { country: '', group: '' });
+  const { quoteMarketBadgeLabel } = require('../lib/quote-helpers.mjs');
+  assert.equal(quoteMarketBadgeLabel('', 'B', 'Nhóm B - Phi'), 'Chưa xác định thị trường');
+  assert.equal(quoteMarketBadgeLabel('US', 'A', 'Mỹ & EU'), 'Mỹ & EU · Bảng USD/kg');
 });
 
 test('country input follows selected country unless a search is active', () => {
@@ -197,6 +200,7 @@ test('draft validation accepts the supported shape and safely rejects mismatches
   assert.equal(isValidQuoteDraft({ ...draft, version: 2 }), false);
   assert.equal(isValidQuoteDraft({ ...draft, items: [{ ...draft.items[0], table: 8 }] }), false);
   assert.equal(isValidQuoteDraft({ ...draft, country: 'ZZZ' }), false);
+  assert.equal(isValidQuoteDraft({ ...draft, country: '' }), false);
 });
 
 test('quote permission helpers match admin, sales and viewer access', () => {

@@ -66,6 +66,7 @@ test('mobile country list clears the sidebar, stays in the viewport, and selects
   const errors = collectErrors(page);
   await login(page);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => sessionStorage.setItem('tlhair.quoteDraft.v1', JSON.stringify({ version: 1, country: '', items: [] })));
   await page.goto(`${baseURL}/bao-gia`);
   const country = page.getByRole('combobox', { name: /Quốc gia nhận/ });
   await expect(country).toBeVisible();
@@ -87,6 +88,26 @@ test('mobile country list clears the sidebar, stays in the viewport, and selects
   await page.screenshot({ path: path.join(screenshots, '390-quote-dropdown.png'), fullPage: true });
   await list.getByRole('option', { name: /Nigeria · NG/ }).click();
   await expect(country).toHaveValue(/Nigeria/);
+  expect(errors).toEqual([]);
+});
+
+test('quote without a lead or restored country stays unassigned and hides all totals', async ({ page }) => {
+  const errors = collectErrors(page);
+  await login(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${baseURL}/bao-gia`);
+  await expect(page.getByRole('combobox', { name: /Quốc gia nhận/ })).toHaveValue('');
+  await expect(page.locator('.market-pill')).toHaveText('Chưa xác định thị trường');
+  await expect(page.getByText('Chưa xác định thị trường của khách. Hãy chọn quốc gia nhận hàng.', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.locator('.quote-summary .shipping-block')).toHaveCount(0);
+  await expect(page.locator('.quote-summary .grand-total')).toHaveCount(0);
+  await expect(page.locator('.quote-mobile-total')).toHaveCount(0);
+  await expect(page.locator('.quote-summary .quote-actions')).toHaveCount(0);
+  await page.route('**/leads/507f1f77bcf86cd799439011', (route) => route.fulfill({ json: { _id: '507f1f77bcf86cd799439011', businessName: 'Lead chưa có nước' } }));
+  await page.goto(`${baseURL}/bao-gia?lead=507f1f77bcf86cd799439011`);
+  await expect(page.getByRole('combobox', { name: /Quốc gia nhận/ })).toHaveValue('');
+  await expect(page.locator('.market-pill')).toHaveText('Chưa xác định thị trường');
+  await expect(page.locator('.quote-summary .shipping-block')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -130,6 +151,12 @@ test('live quote prices, product payloads, and market option round trips stay co
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${baseURL}/bao-gia`);
   const country = page.getByRole('combobox', { name: /Quốc gia nhận/ });
+  const chooseCountry = async (query: string, label: RegExp) => {
+    await country.fill(query);
+    await page.getByRole('option', { name: label }).click();
+  };
+  await expect(country).toHaveValue('');
+  await chooseCountry('US', /Hoa Kỳ · US/);
   await page.getByRole('button', { name: 'Thêm sản phẩm' }).first().click();
   const line = page.locator('.quote-item').first();
   const product = line.getByLabel('Sản phẩm');
@@ -144,11 +171,6 @@ test('live quote prices, product payloads, and market option round trips stay co
     observed.push({ scenario, market, price, header, breakdown, summary, notices });
     await page.screenshot({ path: path.join(screenshots, `${account.toLowerCase()}-${scenario}.png`), fullPage: true });
   };
-  const chooseCountry = async (query: string, label: RegExp) => {
-    await country.fill(query);
-    await page.getByRole('option', { name: label }).click();
-  };
-  await expect(country).toHaveValue(/Hoa Kỳ/);
   await line.getByLabel('Hạng').first().selectOption('Double Drawn');
   await line.getByLabel('Chiều dài').selectOption('20');
   await line.getByLabel('Số lượng').fill('1');

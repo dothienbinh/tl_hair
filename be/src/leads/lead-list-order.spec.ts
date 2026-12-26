@@ -67,6 +67,8 @@ describe('customer list order and not-messaged filter', () => {
       { holdBy: { $in: ['sales-a', 'key-a'] } },
       { contacted_by: { $in: ['sales-a', 'key-a'] } },
       { skippedBy: { $in: ['sales-a', 'key-a'] } },
+      { skipQuotaBy: { $in: ['sales-a', 'key-a'] } },
+      { skipAccessBy: { $in: ['sales-a', 'key-a'] } },
       { _id: { $in: ['queue-lead'] } },
     ] });
     expect(service.currentQueue).toHaveBeenCalled();

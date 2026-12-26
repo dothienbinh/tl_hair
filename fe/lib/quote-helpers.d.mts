@@ -2,6 +2,7 @@ export function formatUsd(amount: number | string, unit?: 'dollars' | 'cents'): 
 export function formatVnd(amount: number): string;
 export function formatWeight(amount: number): string;
 export function initialQuoteDestination(): { country: string; group: string };
+export function quoteMarketBadgeLabel(country: string, group: string, groupName?: string): string;
 export function quoteCountryInputValue(country: string, countries: Array<{ code: string; label: string }> | undefined, query: string | null): string;
 export function filterCountrySuggestions<T extends { code: string; label?: string; nameVi?: string; nameEn?: string; englishName?: string; name?: string }>(query: string, countries?: T[]): T[];
 export function nextCountrySuggestionIndex(current: number, count: number, direction: 'up' | 'down'): number;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "../../components/app-shell";
 import { useSession } from "../../components/session-context";
@@ -9,6 +9,7 @@ import { categoryLabel } from "../../lib/presentation";
 import { todayInVietnam } from "../../lib/sales-tracking";
 import { SalesControls } from "../../components/sales-controls";
 import { SharedDatePicker } from "../../components/shared-date-picker";
+import { isLatestSalesTrackingRequest } from "../../lib/shared-popup-state.mjs";
 
 type Stat = {
   userId: string;
@@ -167,8 +168,6 @@ export default function SalesTrackingPage() {
   const [queueUser, setQueueUser] = useState("");
   const [from, setFrom] = useState(dayOffset(today, -6));
   const [to, setTo] = useState(today);
-  const [loadedFrom, setLoadedFrom] = useState(dayOffset(today, -6));
-  const [loadedTo, setLoadedTo] = useState(today);
   const [fromText, setFromText] = useState(toInputDate(dayOffset(today, -6)));
   const [toText, setToText] = useState(toInputDate(today));
   const [status, setStatus] = useState("");
@@ -178,6 +177,8 @@ export default function SalesTrackingPage() {
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState(new Date());
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const loadRequestId = useRef(0);
   const [, setMinute] = useState(0);
   const dateError = dateInputError(fromText) || dateInputError(toText);
   const draftFrom = fromInputDate(fromText);
@@ -213,11 +214,14 @@ export default function SalesTrackingPage() {
   );
 
   const load = useCallback(async () => {
+    const requestId = ++loadRequestId.current;
     if (tab === "controls") return;
     if (dateError || invalidRange) {
+      setStatsLoading(false);
       setError(dateError || "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
       return;
     }
+    setStatsLoading(true);
     setError("");
     try {
       const summaryQuery = new URLSearchParams({ from, to });
@@ -244,7 +248,9 @@ export default function SalesTrackingPage() {
               ? queueCountRequest
               : request<Payload>(`/api/sales-tracking/contacted?${query}`),
         ]);
+      if (!isLatestSalesTrackingRequest(requestId, loadRequestId.current)) return;
       setStats(summary.items ?? []);
+      setStatsLoading(false);
       setTabCounts({
         upcoming: upcomingCount.total ?? 0,
         queue:
@@ -252,11 +258,12 @@ export default function SalesTrackingPage() {
         contacted: contactedCount.total ?? 0,
       });
       setRows(result);
-      setLoadedFrom(from);
-      setLoadedTo(to);
       setUpdatedAt(new Date());
     } catch {
-      setError("Không tải được dữ liệu · Kiểm tra kết nối rồi thử lại.");
+      if (isLatestSalesTrackingRequest(requestId, loadRequestId.current)) {
+        setError("Không tải được dữ liệu · Kiểm tra kết nối rồi thử lại.");
+        setStatsLoading(false);
+      }
     }
   }, [from, to, fromText, toText, dateError, selected, tab, page, queueUser, query, invalidRange]);
 
@@ -350,8 +357,8 @@ export default function SalesTrackingPage() {
           <div className="sales-tracking__section-heading">
             <h2>Thống kê theo sales</h2>
             <span>
-              Hạn mức, đang giữ: hôm nay · Số khác: {formatDate(loadedFrom)} –{" "}
-              {formatDate(loadedTo)} · giờ VN
+              Hạn mức, đang giữ: hôm nay · Số khác: {formatDate(from)} –{" "}
+              {formatDate(to)} · giờ VN
             </span>
             {canChooseSales && (
               <small>Bấm vào thẻ để lọc 3 tab theo sales đó</small>
@@ -365,7 +372,7 @@ export default function SalesTrackingPage() {
             {(dateError || invalidRange) && <p className="sales-tracking__date-error">{dateError || rangeErrorText}</p>}
           </div>
           <div className="sales-tracking__cards">
-            {cardStats.map((stat) => (
+            {statsLoading ? <p role="status">Đang cập nhật thống kê…</p> : cardStats.map((stat) => (
               <StatCard
                 key={stat.userId || "all"}
                 stat={stat}
