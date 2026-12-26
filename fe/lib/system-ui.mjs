@@ -5,6 +5,7 @@ export const statusLabels = Object.freeze({
   interested: "Quan tâm",
   won: "Thành công",
   lost: "Không thành",
+  skipped: "Bỏ qua",
 });
 
 export function statusLabel(status) {

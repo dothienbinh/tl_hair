@@ -5,6 +5,7 @@ export const LEAD_STATUSES = [
   'interested',
   'won',
   'lost',
+  'skipped',
 ] as const;
 
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
@@ -13,12 +14,13 @@ export type LeadStatus = (typeof LEAD_STATUSES)[number];
 export const LEGACY_LEAD_STATUSES = ['qualified', 'assigned', 'drafted', 'approved', 'quoted', 'sample', 'converted', 'archived'] as const;
 
 const TRANSITIONS: Record<string, readonly string[]> = {
-  new: ['contacted', 'replied', 'lost'],
-  contacted: ['replied', 'interested', 'won', 'lost'],
-  replied: ['interested', 'won', 'lost'],
-  interested: ['won', 'lost'],
+  new: ['contacted', 'replied', 'lost', 'skipped'],
+  contacted: ['replied', 'interested', 'won', 'lost', 'skipped'],
+  replied: ['interested', 'won', 'lost', 'skipped'],
+  interested: ['won', 'lost', 'skipped'],
   won: [],
   lost: [],
+  skipped: ['new'],
 };
 
 export function canTransition(from: string, to: string): boolean {

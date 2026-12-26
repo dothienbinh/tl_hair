@@ -369,5 +369,6 @@ export class SalesApiController {
   }
 
   @Patch('leads/:id/status')
+  @Scopes('outreach:write')
   status(@Param('id') id: string, @Body() body: UpdateLeadStatusDto, @CurrentActor() actor: Actor) { return this.leads.updateStatus(id, body, actor); }
 }

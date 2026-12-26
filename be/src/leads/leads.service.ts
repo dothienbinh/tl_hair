@@ -436,7 +436,7 @@ export class LeadsService implements OnModuleInit {
       const queue = await this.currentQueue(actor);
       const visible: Record<string, unknown>[] = [
         { ownerId: { $in: identityIds } }, { holdBy: { $in: identityIds } },
-        { contacted_by: { $in: identityIds } },
+        { contacted_by: { $in: identityIds } }, { skippedBy: { $in: identityIds } },
       ];
       if (queue.leads.length) visible.push({ _id: { $in: queue.leads.map((lead) => lead._id) } });
       const and: Record<string, unknown>[] = query.$and ?? [];
@@ -519,7 +519,7 @@ export class LeadsService implements OnModuleInit {
     const total = await this.leadModel.countDocuments(query).exec();
     const rows = await this.leadModel.aggregate([
       { $match: query },
-      { $addFields: { _statusOrder: { $indexOfArray: [['new', 'contacted', 'replied', 'interested', 'won', 'lost'], '$status'] } } },
+      { $addFields: { _statusOrder: { $indexOfArray: [['new', 'contacted', 'replied', 'interested', 'won', 'lost', 'skipped'], '$status'] } } },
       { $sort: { _statusOrder: 1, createdAt: -1, _id: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit }, { $project: { _statusOrder: 0 } },
     ]).exec();
     const items: Array<Record<string, any>> = await this.presentListWithDuplicates(rows, actor);
@@ -667,7 +667,7 @@ export class LeadsService implements OnModuleInit {
 
   private async assertSalesReadAccess(lead: LeadDocument, actor: Actor) {
     const ids = await this.actorIdentityIds(actor);
-    if (actor.role === 'admin' || (actor.kind === 'bot' && actor.role === 'lead_finder' && actor.scopes.includes('leads:enrich')) || ids.includes(lead.ownerId ?? '') || ids.includes(lead.holdBy ?? '') || ids.includes((lead as any).contacted_by ?? '')) return;
+    if (actor.role === 'admin' || (actor.kind === 'bot' && actor.role === 'lead_finder' && actor.scopes.includes('leads:enrich')) || ids.includes(lead.ownerId ?? '') || ids.includes(lead.holdBy ?? '') || ids.includes((lead as any).contacted_by ?? '') || ids.includes((lead as any).skippedBy ?? '')) return;
     const queue = await this.currentQueue(actor);
     if (queue.leads.some((item) => String(item._id) === lead._id.toString())) return;
     throw new ForbiddenException('Bạn không sở hữu khách này và khách không nằm trong hàng đợi của bạn');
@@ -935,7 +935,7 @@ export class LeadsService implements OnModuleInit {
     if (previous !== input.status) {
       const changedAt = this.now();
       lead.status_changed_at = changedAt;
-      if (previous === 'new' && input.status !== 'new') this.rememberFirstContact(lead, actor, changedAt, await this.displayActorLabel(actor));
+      if (previous === 'new' && input.status !== 'new' && input.status !== 'skipped') this.rememberFirstContact(lead, actor, changedAt, await this.displayActorLabel(actor));
     }
     if (input.status === 'lost' && lead.status !== 'lost' && !input.lostReason?.trim()) {
       throw new BadRequestException('Cần chọn lý do Không thành');
@@ -952,6 +952,17 @@ export class LeadsService implements OnModuleInit {
         lead.droppedBeforeMessage = { actor: lead.holdBy ?? lead.ownerId!, actorLabel: lead.holdByLabel ?? lead.ownerLabel ?? actor.label, at: this.now() };
       }
     }
+    if (input.status === 'skipped' && lead.status !== 'skipped') {
+      if (!['new', 'contacted', 'replied', 'interested'].includes(lead.status)) {
+        throw new BadRequestException('Chỉ có thể bỏ qua khách Mới, Đã liên hệ, Đã phản hồi hoặc Quan tâm');
+      }
+      if (!['IG không tồn tại', 'Whatsapp không tồn tại', 'Khác'].includes(input.skipReason?.trim() ?? '')) {
+        throw new BadRequestException('Cần chọn lý do Bỏ qua');
+      }
+      if (input.skipReason!.trim() === 'Khác' && !input.skipReasonNote?.trim()) {
+        throw new BadRequestException('Vui lòng ghi chú khi chọn lý do Khác');
+      }
+    }
     if (input.status === 'won' && lead.status !== 'won') {
       const hasOrder = await this.commercialModel.exists({ leadId: id, kind: 'order' });
       if (!hasOrder) throw new BadRequestException('Cần ghi nhận đơn hàng và giá trị đơn trước khi chuyển Thành công');
@@ -960,13 +971,32 @@ export class LeadsService implements OnModuleInit {
     if (input.status === 'lost' && input.lostReason?.trim()) lead.lostReason = input.lostReason.trim();
     if (input.status === 'lost') lead.lostReasonNote = input.lostReasonNote?.trim() || undefined;
     if (input.status === 'new' && lead.status === 'lost') { lead.lostReason = undefined; lead.lostReasonNote = undefined; }
-    if (input.status === 'lost') { lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined; }
+    if (input.status === 'skipped' && previous !== 'skipped') {
+      const skippedAt = this.now();
+      const skipperLabel = await this.displayActorLabel(actor);
+      lead.skipReason = input.skipReason!.trim();
+      lead.skipReasonNote = input.skipReason!.trim() === 'Khác' ? input.skipReasonNote!.trim() : undefined;
+      lead.skippedBy = actor.id;
+      lead.skippedByLabel = skipperLabel;
+      lead.skippedAt = skippedAt;
+      if (!lead.contacted_at && !lead.firstContactAt) {
+        this.rememberFirstContact(lead, actor, skippedAt, skipperLabel);
+        lead.firstContactAt = skippedAt;
+        lead.skipQuotaAt = skippedAt;
+        lead.skipQuotaBy = actor.id;
+      }
+    }
+    if (input.status === 'new' && lead.status === 'skipped') {
+      if (actor.role !== 'admin') throw new ForbiddenException('Chỉ Admin được mở lại khách Bỏ qua');
+      lead.skipReason = undefined; lead.skipReasonNote = undefined; lead.skippedBy = undefined; lead.skippedByLabel = undefined; lead.skippedAt = undefined;
+    }
+    if (input.status === 'lost' || input.status === 'skipped') { lead.holdBy = undefined; lead.holdByLabel = undefined; lead.holdUntil = undefined; lead.holdClaimedAt = undefined; }
     lead.status = input.status;
     this.markUpdated(lead, actor);
     await lead.save();
     if (input.status === 'won') await this.recomputeOrderValue(lead);
     await lead.save();
-    await this.rememberStatus(id, previous, lead.status, actor, { lostReason: lead.lostReason });
+    await this.rememberStatus(id, previous, lead.status, actor, { lostReason: lead.lostReason, skipReason: lead.skipReason, skipReasonNote: lead.skipReasonNote });
     return this.present(lead, actor);
   }
 
@@ -1020,7 +1050,7 @@ export class LeadsService implements OnModuleInit {
     const direction = canonicalDirection(input.direction);
     if (!direction) throw new BadRequestException('Chiều tin nhắn không hợp lệ');
     if (lead.doNotContact) throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
-    if (lead.status === 'lost' && direction === 'outbound') throw new ConflictException('Khách đã Không thành, chỉ Admin mở lại mới nhắn tiếp được');
+    if (['lost', 'skipped'].includes(lead.status) && direction === 'outbound') throw new ConflictException(lead.status === 'skipped' ? 'Khách đã Bỏ qua, hãy mở lại trước khi nhắn tiếp' : 'Khách đã Không thành, chỉ Admin mở lại mới nhắn tiếp được');
     if (actor.role === 'sales_lead') await this.assertSalesReadAccess(lead, actor);
     if (direction === 'inbound') {
       const holder = lead.ownerId ?? (lead.holdUntil && lead.holdUntil > occurredAt ? lead.holdBy : undefined);
@@ -1042,7 +1072,11 @@ export class LeadsService implements OnModuleInit {
         direction: { $in: ['sent', 'outbound'] },
       }).exec()
       : 0;
-    const firstContact = direction === 'outbound' && lead.status === 'new' && priorOutbound === 0 && isFirstContactChannel(input.channel);
+    // Skip and outbound first contact share one lifetime quota slot per lead.
+    // A skipped lead already has firstContactAt and (when skip consumed quota) skipQuotaAt;
+    // after Admin reopens it, its first outbound message must not create a second slot.
+    const firstContact = direction === 'outbound' && lead.status === 'new' && priorOutbound === 0
+      && !lead.firstContactAt && !lead.skipQuotaAt && isFirstContactChannel(input.channel);
     let limit: { channel: string; limit: number; used: number; remaining: number; date: string } | undefined;
     if (firstContact && actor.role !== 'admin') {
       limit = await this.firstContactUsage(input.channel, loggedAt, this.ownerId(actor), leadKey);
@@ -1292,7 +1326,7 @@ export class LeadsService implements OnModuleInit {
     if (templateId && (!Types.ObjectId.isValid(templateId) || !(await this.templateModel.exists({ _id: templateId })))) throw new BadRequestException('Mẫu tin không tồn tại');
     const lead = await this.findOne(leadId);
     if (lead.doNotContact) throw new ForbiddenException('Khách đã được đánh dấu Không liên hệ');
-    if (lead.status === 'lost') throw new ConflictException('Khách đã Không thành, chỉ Admin mở lại mới nhắn tiếp được');
+    if (['lost', 'skipped'].includes(lead.status)) throw new ConflictException(lead.status === 'skipped' ? 'Khách đã Bỏ qua, hãy mở lại trước khi nhắn tiếp' : 'Khách đã Không thành, chỉ Admin mở lại mới nhắn tiếp được');
     await this.assertOwner(lead, actor);
     const recommendation = lead.whatsappE164 || lead.whatsapp ? 'whatsapp' : lead.instagramHandle || lead.instagramUrl ? 'instagram' : lead.email ? 'email' : 'other';
     const selected = input.channel || recommendation;
@@ -1518,9 +1552,9 @@ export class LeadsService implements OnModuleInit {
       const [messageCount, sentQuote, nonNewHistory] = await Promise.all([
         this.messageModel?.countDocuments ? this.messageModel.countDocuments({ leadId: id }).exec() : 0,
         this.quoteModel?.findOne ? this.quoteModel.findOne({ leadId: id, sentAt: { $exists: true } }).sort({ sentAt: -1 }).lean().exec() : null,
-        this.statusModel?.exists ? this.statusModel.exists({ leadId: id, to: { $ne: 'new' } }) : null,
+        this.statusModel?.exists ? this.statusModel.exists({ leadId: id, to: { $nin: ['new', 'skipped'] } }) : null,
       ]);
-      const previouslyContacted = messageCount > 0 || Boolean(nonNewHistory) || Boolean(lead.contacted_at || lead.contactedAt || lead.firstContactAt || lead.lastContactedAt || (lead.status && lead.status !== 'new'));
+      const previouslyContacted = messageCount > 0 || Boolean(nonNewHistory) || Boolean(lead.contacted_at || lead.contactedAt || lead.firstContactAt || lead.lastContactedAt || (lead.status && !['new', 'skipped'].includes(lead.status)));
       let awaitingQuoteReply = false;
       if (sentQuote?.sentAt) {
         const sentAt = new Date(sentQuote.sentAt);
@@ -1528,7 +1562,7 @@ export class LeadsService implements OnModuleInit {
           this.commercialModel?.findOne ? this.commercialModel.findOne({ leadId: id, kind: 'order', cancelled: { $ne: true }, createdAt: { $gte: sentAt } }).select('_id').lean().exec() : null,
           this.messageModel?.findOne ? this.messageModel.findOne({ leadId: id, direction: { $in: ['inbound', 'received', 'reply'] }, occurredAt: { $gt: sentAt } }).select('_id').lean().exec() : null,
         ]);
-        awaitingQuoteReply = !order && !inbound && lead.status !== 'lost' && lead.status !== 'do_not_contact' && !lead.doNotContact;
+        awaitingQuoteReply = !order && !inbound && !['lost', 'skipped', 'do_not_contact'].includes(lead.status) && !lead.doNotContact;
       }
       return {
         ...lead,
@@ -1793,7 +1827,7 @@ export class LeadsService implements OnModuleInit {
     from: string | undefined,
     to: string,
     actor?: Actor,
-    extra?: { lostReason?: string; via?: string; direction?: string },
+    extra?: { lostReason?: string; skipReason?: string; skipReasonNote?: string; via?: string; direction?: string },
   ) {
     if (from === to) return;
     await this.statusModel.create({
@@ -1805,6 +1839,8 @@ export class LeadsService implements OnModuleInit {
       actorId: actor?.id ?? 'system',
       actorLabel: actor ? this.actorLabel(actor) : 'Hệ thống',
       lostReason: extra?.lostReason,
+      skipReason: extra?.skipReason,
+      skipReasonNote: extra?.skipReasonNote,
     });
     if (!actor || !from) return;
     await this.audit.record({
@@ -1812,15 +1848,16 @@ export class LeadsService implements OnModuleInit {
       actor,
       targetType: 'lead',
       targetId: id,
-      metadata: { from, to, via: extra?.via ?? null, direction: extra?.direction ?? null, lostReason: extra?.lostReason ?? null },
+      metadata: { from, to, via: extra?.via ?? null, direction: extra?.direction ?? null, lostReason: extra?.lostReason ?? null, skipReason: extra?.skipReason ?? null, skipReasonNote: extra?.skipReasonNote ?? null },
     });
   }
 
   private rememberFirstContact(lead: LeadDocument, actor: Actor, at: Date, label = actor.label) {
-    if (lead.contacted_at || lead.contacted_by) return;
-    lead.contacted_by = actor.linkedUserId ?? actor.id;
-    lead.contacted_by_label = actor.linkedUserId ? actor.linkedUserLabel ?? label : actor.role === 'admin' ? 'Admin' : label;
-    lead.contacted_at = at;
+    if (!lead.contacted_by) {
+      lead.contacted_by = actor.linkedUserId ?? actor.id;
+      lead.contacted_by_label = actor.linkedUserId ? actor.linkedUserLabel ?? label : actor.role === 'admin' ? 'Admin' : label;
+    }
+    if (!lead.contacted_at) lead.contacted_at = at;
   }
 
   private presentMessage(message: Record<string, unknown>) {
@@ -1893,7 +1930,12 @@ export class LeadsService implements OnModuleInit {
       doNotContact: { $ne: true },
       ...(excludeLeadId ? { _id: { $ne: excludeLeadId } } : {}),
     }).exec();
-    const used = sent + reserved;
+    const skipped = await this.leadModel.countDocuments({
+      skipQuotaAt: { $gte: start, $lt: end },
+      ...(userIds ? { skipQuotaBy: { $in: userIds } } : userId ? { skipQuotaBy: userId } : {}),
+      ...(excludeLeadId ? { _id: { $ne: excludeLeadId } } : {}),
+    }).exec();
+    const used = sent + reserved + skipped;
     const limit = await this.settingNumber('firstContactLimit', firstContactLimit(channel));
     return { channel, limit, used, remaining: Math.max(limit - used, 0), date: zonedDateKey(now, 'Asia/Ho_Chi_Minh') };
   }
@@ -1924,7 +1966,7 @@ export class LeadsService implements OnModuleInit {
 
   private async assertOwner(lead: LeadDocument, actor: Actor) {
     if (actor.role === 'admin') return;
-    const owner = lead.ownerId ?? lead.holdBy;
+    const owner = lead.ownerId ?? lead.holdBy ?? lead.contacted_by;
     if (!owner) throw new ForbiddenException('Hãy nhận khách trước khi cập nhật hoặc liên hệ');
     if (!(await this.actorIdentityIds(actor)).includes(owner)) throw new ForbiddenException('Khách đang thuộc về nhân viên khác');
   }

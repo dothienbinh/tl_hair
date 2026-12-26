@@ -46,7 +46,8 @@ test("renders customer notes after all detail sections", () => {
 test("lead conversation UI accepts actual occurrence time and labels later logging time", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
   assert.match(source, /Thời điểm thực tế/);
-  assert.match(source, /type="datetime-local"/);
+  assert.match(source, /<SharedDatePicker label="Ngày thực tế"/);
+  assert.match(source, /type="time"/);
   assert.match(source, /occurredAt: new Date\(entryOccurredAt\)\.toISOString\(\)/);
   assert.match(source, /ghi lúc \{dateText\(m\.loggedAt\)\}/);
 });
@@ -112,13 +113,50 @@ test("calculates quick report ranges in Ho Chi Minh time around UTC midnight", (
   assert.deepEqual(helpers.quickReportRange("month", now), { from: "2027-01-01", to: "2027-01-01" });
 });
 
-test("maps the six system statuses to Vietnamese badges", () => {
+test("maps the system statuses to Vietnamese badges including skipped", () => {
   assert.equal(statusLabel("new"), "Mới");
   assert.equal(statusLabel("contacted"), "Đã liên hệ");
   assert.equal(statusLabel("replied"), "Đã phản hồi");
   assert.equal(statusLabel("interested"), "Quan tâm");
   assert.equal(statusLabel("won"), "Thành công");
   assert.equal(statusLabel("lost"), "Không thành");
+  assert.equal(statusLabel("skipped"), "Bỏ qua");
+});
+
+test("shows skipped reasons in lead status surfaces and requires a reason in the status dialog", () => {
+  const system = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  const board = fs.readFileSync(path.join(__dirname, "../components/leads-board.tsx"), "utf8");
+  const dialog = fs.readFileSync(path.join(__dirname, "../components/skipped-reason-dialog.tsx"), "utf8");
+  assert.match(system, /Lý do Bỏ qua: \{lead\.skipReason/);
+  assert.match(board, /lead\.skipReason/);
+  assert.match(dialog, /IG không tồn tại/);
+  assert.match(dialog, /disabled=\{!reason \|\| \(reason === "Khác" && !note\.trim\(\)\)/);
+});
+
+test("shows a skipped lead in contacted tracking using its canonical contacted attribution", () => {
+  const salesTracking = fs.readFileSync(path.join(__dirname, "../app/theo-doi-sales/page.tsx"), "utf8");
+  assert.match(salesTracking, /\["contacted", "Sales đã tiếp cận"\]/);
+  assert.match(salesTracking, /formatDate\(row\.contacted_at, true\)/);
+  assert.match(salesTracking, /label="Nhắn lần đầu" value=\{stat\.contacted\}/);
+  assert.match(salesTracking, /label="Bỏ qua" value=\{stat\.skipped\}/);
+});
+
+test("uses the shared date picker for report, seeding and saved quote date fields", () => {
+  const system = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
+  const pricing = fs.readFileSync(path.join(__dirname, "../components/pricing-screens.tsx"), "utf8");
+  const picker = fs.readFileSync(path.join(__dirname, "../components/shared-date-picker.tsx"), "utf8");
+  const content = fs.readFileSync(path.join(__dirname, "../components/content-hub.tsx"), "utf8");
+  const salesTracking = fs.readFileSync(path.join(__dirname, "../app/theo-doi-sales/page.tsx"), "utf8");
+  assert.match(system, /<SharedDatePicker label="Từ ngày"/);
+  assert.match(system, /label="Ngày tick cần chỉnh"/);
+  assert.match(system, /label="Ngày tương tác"/);
+  assert.match(pricing, /<SharedDatePicker label="Từ ngày"/);
+  assert.match(salesTracking, /skipped: "Bỏ qua"/);
+  assert.match(content, /period-picker-calendar/);
+  assert.doesNotMatch(content, /report-calendar__quick/);
+  assert.match(system, /report-quick-ranges/);
+  assert.doesNotMatch(picker, /report-calendar__quick/);
+  for (const preset of ["Hôm nay", "7 ngày", "30 ngày", "Tháng này"]) assert.ok(system.includes(preset));
 });
 
 test("builds WhatsApp links only from canonical E.164 values", () => {

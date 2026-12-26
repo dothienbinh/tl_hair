@@ -8,7 +8,7 @@ describe('daily first-contact capacity', () => {
   it('reserves claims made during the Vietnam calendar day', async () => {
     const service = Object.create(LeadsService.prototype) as LeadsService;
     const messages = { countDocuments: jest.fn((_filter: Record<string, unknown>) => resolvedQuery(19)) };
-    const leads = { countDocuments: jest.fn((_query: Record<string, unknown>) => resolvedQuery(1)) };
+    const leads = { countDocuments: jest.fn().mockReturnValueOnce(resolvedQuery(1)).mockReturnValueOnce(resolvedQuery(0)) };
     const settings = { findOne: jest.fn(() => resolvedQuery({ value: { value: 20 } })) };
     Object.assign(service, { messageModel: messages, leadModel: leads, settingsModel: settings });
     const now = new Date('2026-12-01T18:00:00.000Z');
@@ -22,6 +22,7 @@ describe('daily first-contact capacity', () => {
     const quotaQuery = messages.countDocuments.mock.calls[0][0] as any;
     expect(quotaQuery.$or[0].loggedAt.$gte.toISOString()).toBe('2026-12-01T17:00:00.000Z');
     expect(quotaQuery.$or[1]).toEqual({ loggedAt: { $exists: false }, occurredAt: { $gte: expect.any(Date), $lt: expect.any(Date) } });
+    expect(leads.countDocuments.mock.calls[1][0]).toMatchObject({ skipQuotaAt: { $gte: expect.any(Date), $lt: expect.any(Date) }, skipQuotaBy: { $in: ['sales-1'] } });
   });
 
   it('does not count the current lead reservation again when recording its first message', async () => {
@@ -40,7 +41,7 @@ describe('daily first-contact capacity', () => {
   it('counts first contacts and active reservations from linked API keys for the same user', async () => {
     const service = Object.create(LeadsService.prototype) as LeadsService;
     const messages = { countDocuments: jest.fn(() => resolvedQuery(3)) };
-    const leads = { countDocuments: jest.fn(() => resolvedQuery(2)) };
+    const leads = { countDocuments: jest.fn().mockReturnValueOnce(resolvedQuery(2)).mockReturnValueOnce(resolvedQuery(0)) };
     const settings = { findOne: jest.fn(() => resolvedQuery({ value: { value: 20 } })) };
     const apiKeys = { find: jest.fn(() => ({ select() { return this; }, lean() { return this; }, exec: async () => [{ _id: 'key-a' }, { _id: 'key-b' }] })) };
     Object.assign(service, { messageModel: messages, leadModel: leads, settingsModel: settings, apiKeyModel: apiKeys });
@@ -50,5 +51,6 @@ describe('daily first-contact capacity', () => {
     expect(usage.used).toBe(5);
     expect((messages.countDocuments.mock.calls as any)[0][0].actorId).toEqual({ $in: ['sales-a', 'key-a', 'key-b'] });
     expect((leads.countDocuments.mock.calls as any)[0][0].holdBy).toEqual({ $in: ['sales-a', 'key-a', 'key-b'] });
+    expect((leads.countDocuments.mock.calls as any)[1][0].skipQuotaBy).toEqual({ $in: ['sales-a', 'key-a', 'key-b'] });
   });
 });

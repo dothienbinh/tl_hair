@@ -41,6 +41,11 @@ export type Lead = {
   holdUntil?: string;
   contactedChannels?: string[];
   firstContactAt?: string;
+  skipReason?: string;
+  skipReasonNote?: string;
+  skippedBy?: string;
+  skippedByLabel?: string;
+  skippedAt?: string;
   lastContactedAt?: string;
   suspectedDuplicate?: boolean;
   suspectedDuplicateOf?: string;
@@ -605,6 +610,8 @@ export function updateLeadStatus(
     status: string;
       lostReason?: string;
     lostReasonNote?: string;
+    skipReason?: string;
+    skipReasonNote?: string;
   },
 ) {
   return request<Lead>(`/leads/${encodeURIComponent(id)}/status`, {

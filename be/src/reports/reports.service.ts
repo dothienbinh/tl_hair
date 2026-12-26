@@ -73,7 +73,7 @@ export class ReportsService {
 
   async stats() {
     const { start, end } = zonedDayRange();
-    const [funnel, scores, replyRows, firstContactSent, heldReservations, setting, notMessagedByWait] = await Promise.all([
+    const [funnel, scores, replyRows, firstContactSent, skippedReservations, heldReservations, setting, notMessagedByWait] = await Promise.all([
       this.leads.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
       this.leads.aggregate([{ $match: { createdAt: { $gte: start, $lt: end } } }, { $group: { _id: { $switch: { branches: [
         { case: { $lt: [{ $ifNull: ['$potentialScore', '$score'] }, 40] }, then: '0-39' },
@@ -87,13 +87,14 @@ export class ReportsService {
         { loggedAt: { $gte: start, $lt: end } },
         { loggedAt: { $exists: false }, occurredAt: { $gte: start, $lt: end } },
       ] }).exec(),
+      this.leads.countDocuments({ skipQuotaAt: { $gte: start, $lt: end } }).exec(),
       this.leads.countDocuments({ holdClaimedAt: { $gte: start, $lt: end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec(),
       this.settings.findOne({ key: 'firstContactLimit' }).lean().exec(),
       this.notMessagedWaitCounts(),
     ]);
     const limit = typeof setting?.value?.value === 'number' ? setting.value.value : 20;
-    const used = firstContactSent + heldReservations;
-    const contacted = replyRows.filter((row) => row.contacted > 0).length;
+    const used = firstContactSent + skippedReservations + heldReservations;
+    const contacted = replyRows.filter((row) => row.contacted > 0).length + skippedReservations;
     const replied = replyRows.filter((row) => row.contacted > 0 && row.replied > 0).length;
     const scoreDistributionInRange = scoreBuckets(scores);
     return {
@@ -115,13 +116,13 @@ export class ReportsService {
     const day = zonedDayRange();
     const range = parseReportRange(from ?? today, to ?? today)!;
     const names = new Map((await this.users.find({ active: true }).select('_id name').lean().exec()).map((user) => [String(user._id), user.name]));
-    const [messageRows, events, dailyCrawl, sentActors, todaySentActors, replyActors, wonActors, droppedActors, heldRows, setting] = await Promise.all([
+    const [messageRows, events, dailyCrawl, sentActors, todaySentActors, replyActors, wonActors, droppedActors, skippedActors, skipContactActors, todaySkipQuotaActors, heldRows, setting] = await Promise.all([
       this.messages.aggregate([
         { $match: { occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['sent', 'outbound', 'reply', 'inbound'] } } },
         { $group: { _id: { channel: '$channel', direction: { $cond: [{ $in: ['$direction', ['sent', 'outbound']] }, 'sent', 'received'] } }, count: { $sum: 1 } } },
       ]).exec(),
       this.statuses.aggregate([
-        { $match: { at: { $gte: range.start, $lt: range.end }, to: { $in: ['new', 'contacted', 'replied', 'interested', 'won', 'lost'] } } },
+        { $match: { at: { $gte: range.start, $lt: range.end }, to: { $in: ['new', 'contacted', 'replied', 'interested', 'won', 'lost', 'skipped'] } } },
         { $group: { _id: '$to', count: { $sum: 1 } } },
       ]).exec(),
       this.crawls.aggregate([
@@ -137,16 +138,19 @@ export class ReportsService {
       this.messages.aggregate([{ $match: { direction: { $in: ['reply', 'inbound'] }, occurredAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$actorId', count: { $sum: 1 } } }]).exec(),
       this.leads.aggregate([{ $match: { status: 'won', updatedAt: { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$ownerId', count: { $sum: 1 }, orderValue: { $sum: { $ifNull: ['$orderValue', 0] } } } }]).exec(),
       this.leads.aggregate([{ $match: { 'droppedBeforeMessage.at': { $gte: range.start, $lt: range.end } } }, { $group: { _id: '$droppedBeforeMessage.actor', count: { $sum: 1 }, name: { $first: '$droppedBeforeMessage.actorLabel' } } }]).exec(),
+      this.leads.aggregate([{ $match: { skippedAt: { $gte: range.start, $lt: range.end }, skippedBy: { $exists: true } } }, { $group: { _id: '$skippedBy', count: { $sum: 1 } } }]).exec(),
+      this.leads.aggregate([{ $match: { skipQuotaAt: { $gte: range.start, $lt: range.end }, skipQuotaBy: { $exists: true } } }, { $group: { _id: '$skipQuotaBy', count: { $sum: 1 } } }]).exec(),
+      this.leads.aggregate([{ $match: { skipQuotaAt: { $gte: day.start, $lt: day.end }, skipQuotaBy: { $exists: true } } }, { $group: { _id: '$skipQuotaBy', count: { $sum: 1 } } }]).exec(),
       this.leads.aggregate([{ $match: { holdBy: { $exists: true }, holdClaimedAt: { $gte: day.start, $lt: day.end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } } }, { $group: { _id: '$holdBy', count: { $sum: 1 } } }]).exec(),
       this.settings.findOne({ key: 'firstContactLimit' }).lean().exec(),
     ]);
     const asMap = (rows: Array<{ _id: unknown; count: number }>) => new Map(rows.map((row) => [String(row._id ?? ''), row.count]));
-    const sent = asMap(sentActors); const todaySent = asMap(todaySentActors); const replies = asMap(replyActors); const won = new Map(wonActors.map((row) => [String(row._id ?? ''), row]));
-    const dropped = asMap(droppedActors); const held = asMap(heldRows);
-    const actorIds = new Set([...sent.keys(), ...todaySent.keys(), ...replies.keys(), ...won.keys(), ...dropped.keys(), ...held.keys()]);
+    const sent = asMap(sentActors); const todaySent = asMap(todaySentActors); const skipContacts = asMap(skipContactActors); const todaySkipQuota = asMap(todaySkipQuotaActors); const replies = asMap(replyActors); const won = new Map(wonActors.map((row) => [String(row._id ?? ''), row]));
+    const dropped = asMap(droppedActors); const skipped = asMap(skippedActors); const held = asMap(heldRows);
+    const actorIds = new Set([...sent.keys(), ...todaySent.keys(), ...skipContacts.keys(), ...todaySkipQuota.keys(), ...replies.keys(), ...won.keys(), ...dropped.keys(), ...skipped.keys(), ...held.keys()]);
     const limit = typeof setting?.value?.value === 'number' ? setting.value.value : 20;
     const actorNames = new Map<string, string>();
-    for (const row of [...sentActors, ...todaySentActors, ...droppedActors]) if (row._id && row.name) actorNames.set(String(row._id), String(row.name));
+    for (const row of [...sentActors, ...todaySentActors, ...droppedActors, ...skipContactActors, ...todaySkipQuotaActors]) if (row._id && row.name) actorNames.set(String(row._id), String(row.name));
     const salesLeadRows = await this.messages.aggregate([
       { $match: { occurredAt: { $gte: range.start, $lt: range.end }, direction: { $in: ['sent', 'outbound', 'reply', 'inbound'] } } },
       { $group: {
@@ -158,10 +162,10 @@ export class ReportsService {
       { $match: { contacted: 1, salesId: { $ne: null } } },
       { $group: { _id: '$salesId', contacted: { $sum: 1 }, replied: { $sum: '$replied' } } },
     ]).exec();
-    const salesReplyRates = new Map(salesLeadRows.map((row) => [String(row._id), replyRateForLeads(Number(row.contacted), Number(row.replied))]));
-    const bySales = [...actorIds].filter(Boolean).map((id) => ({ id, name: names.get(id) ?? actorNames.get(id) ?? 'Bot sales', quota: { used: (todaySent.get(id) ?? 0) + (held.get(id) ?? 0), limit, remaining: Math.max(limit - (todaySent.get(id) ?? 0) - (held.get(id) ?? 0), 0) }, firstContacts: sent.get(id) ?? 0, replies: replies.get(id) ?? 0, replyRate: salesReplyRates.get(id) ?? replyRateForLeads(0, 0), won: won.get(id)?.count ?? 0, orderValue: won.get(id)?.orderValue ?? 0, droppedBeforeMessage: dropped.get(id) ?? 0 }));
+    const salesReplyRates = new Map(salesLeadRows.map((row) => [String(row._id), replyRateForLeads(Number(row.contacted) + (skipContacts.get(String(row._id)) ?? 0), Number(row.replied))]));
+    const bySales = [...actorIds].filter(Boolean).map((id) => ({ id, name: names.get(id) ?? actorNames.get(id) ?? 'Bot sales', quota: { used: (todaySent.get(id) ?? 0) + (todaySkipQuota.get(id) ?? 0) + (held.get(id) ?? 0), limit, remaining: Math.max(limit - (todaySent.get(id) ?? 0) - (todaySkipQuota.get(id) ?? 0) - (held.get(id) ?? 0), 0) }, firstContacts: (sent.get(id) ?? 0) + (skipContacts.get(id) ?? 0), replies: replies.get(id) ?? 0, replyRate: salesReplyRates.get(id) ?? replyRateForLeads(0, 0), won: won.get(id)?.count ?? 0, orderValue: won.get(id)?.orderValue ?? 0, droppedBeforeMessage: dropped.get(id) ?? 0, skipped: skipped.get(id) ?? 0 }));
     const counts = new Map(events.map((row) => [String(row._id), Number(row.count)]));
-    const statuses = ['new', 'contacted', 'replied', 'interested', 'won', 'lost'];
+    const statuses = ['new', 'contacted', 'replied', 'interested', 'won', 'lost', 'skipped'];
     const snapshot = new Map(report.statusCounts.map((row) => [row.status, row.count]));
     const funnel = statuses.map((status) => ({ status, count: snapshot.get(status) ?? 0 }));
     const funnelInRange = statuses.map((status) => ({ status, count: counts.get(status) ?? 0 }));
@@ -169,6 +173,7 @@ export class ReportsService {
       { loggedAt: { $gte: day.start, $lt: day.end } },
       { loggedAt: { $exists: false }, occurredAt: { $gte: day.start, $lt: day.end } },
     ] }).exec())
+      + (await this.leads.countDocuments({ skipQuotaAt: { $gte: day.start, $lt: day.end } }).exec())
       + (await this.leads.countDocuments({ holdBy: { $exists: true }, holdClaimedAt: { $gte: day.start, $lt: day.end }, holdUntil: { $gt: new Date() }, firstContactAt: { $exists: false }, status: 'new', doNotContact: { $ne: true } }).exec());
     return {
       ...report,
@@ -185,6 +190,7 @@ export class ReportsService {
       crawlRunsByDay: dailyCrawl.map((row) => ({ date: row._id, runs: row.runs, received: row.received, added: row.added, duplicates: row.duplicates, errors: row.errors })),
       bySales,
       droppedBeforeMessage: bySales.reduce((sum, row) => sum + row.droppedBeforeMessage, 0),
+      skipped: bySales.reduce((sum, row) => sum + row.skipped, 0),
       quota: { date: today, timezone: 'Asia/Ho_Chi_Minh', used: quotaUsed, limit, remaining: Math.max(limit - quotaUsed, 0) },
     };
   }
@@ -292,6 +298,11 @@ export class ReportsService {
     const quality = contactQuality[0] ?? { missing: 0, phoneNeedsReview: 0, low: 0, medium: 0, high: 0 };
     const contactedLeadCount = contactPeople.filter((row) => row.contacted > 0).length;
     const repliedLeadCount = contactPeople.filter((row) => row.contacted > 0 && row.replied > 0).length;
+    const skipContactRows = await this.leads.aggregate([
+      { $match: { skipQuotaAt: { $gte: range.start, $lt: range.end }, skipQuotaBy: { $exists: true } } },
+      { $group: { _id: '$skipQuotaBy', count: { $sum: 1 } } },
+    ]).exec();
+    const skippedContactCount = skipContactRows.reduce((sum, row) => sum + Number(row.count ?? 0), 0);
     const templateCounts = new Map<string, { used: number; replies: number }>();
     for (const row of templateMetrics) {
       const id = String(row._id.templateId);
@@ -326,7 +337,8 @@ export class ReportsService {
       { $match: { contacted: 1, salesId: { $ne: null } } },
       { $group: { _id: '$salesId', contacted: { $sum: 1 }, replied: { $sum: '$replied' } } },
     ]).exec();
-    const replyRatesBySales = new Map(salesLeadRows.map((row) => [String(row._id), replyRateForLeads(Number(row.contacted), Number(row.replied))]));
+    const skippedBySales = new Map(skipContactRows.map((row) => [String(row._id), Number(row.count ?? 0)]));
+    const replyRatesBySales = new Map(salesLeadRows.map((row) => [String(row._id), replyRateForLeads(Number(row.contacted) + (skippedBySales.get(String(row._id)) ?? 0), Number(row.replied))]));
     const userRows = await this.users.find({ _id: { $in: droppedRows.map((row) => row._id).filter(Boolean) } }).select('_id name').lean().exec();
     const userNames = new Map(userRows.map((user) => [String(user._id), user.name]));
     const droppedBySales = droppedRows.map((row) => ({ id: String(row._id), name: userNames.get(String(row._id)) ?? row.name ?? 'Bot sales', droppedBeforeMessage: Number(row.count), replyRate: replyRatesBySales.get(String(row._id)) ?? replyRateForLeads(0, 0) }));
@@ -350,7 +362,7 @@ export class ReportsService {
       statusCounts: statusCounts.map((row) => ({ status: String(row._id ?? 'unknown'), count: row.count })),
       messagesSent,
       replies,
-      contactedLeads: contactedLeadCount,
+      contactedLeads: contactedLeadCount + skippedContactCount,
       repliedLeads: repliedLeadCount,
       mediaPosted,
       importsByDay: importsByDay.map((row) => ({

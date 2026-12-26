@@ -20,3 +20,26 @@ describe('GET /api/leads/:id/full access contract', () => {
     expect(decideAccess({ ...key, scopes: [...key.scopes, 'quotes:read'] } as any, requirement)).toEqual({ ok: true });
   });
 });
+
+describe('PATCH /api/leads/:id/status access contract', () => {
+  const handler = SalesApiController.prototype.status;
+  const requirement = {
+    roles: (Reflect.getMetadata(ROLES_KEY, handler) ?? Reflect.getMetadata(ROLES_KEY, SalesApiController)) as Role[],
+    scopes: Reflect.getMetadata(SCOPES_KEY, handler) as Scope[],
+  };
+
+  it('allows an outreach:write sales API key to use the shared status endpoint', () => {
+    const key = { kind: 'bot', id: 'key-status', role: 'sales_lead', scopes: ['outreach:write'], label: 'Sales bot' } as const;
+    expect(decideAccess(key as any, requirement)).toEqual({ ok: true });
+    expect(requirement.scopes).toContain('outreach:write');
+  });
+
+  it('preserves admin-role API key access while requiring the outreach write scope', () => {
+    const controllerRoles = Reflect.getMetadata(ROLES_KEY, SalesApiController) as Role[];
+    const key = { kind: 'bot', id: 'key-admin', role: 'admin', scopes: ['outreach:write'], label: 'Admin bot' } as const;
+    expect(requirement.roles).toContain('admin');
+    expect(controllerRoles).toContain('admin');
+    expect(decideAccess(key as any, { roles: controllerRoles, scopes: requirement.scopes })).toEqual({ ok: true });
+    expect(decideAccess({ ...key, scopes: [] } as any, { roles: controllerRoles, scopes: requirement.scopes })).toMatchObject({ ok: false, status: 403 });
+  });
+});

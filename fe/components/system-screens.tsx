@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, ChevronRight, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -100,6 +100,8 @@ import { AppShell } from "./app-shell";
 import { useSession } from "./auth-gate";
 import { ResetPasswordDialog } from "./reset-password-dialog";
 import { LostReasonDialog } from "./lost-reason-dialog";
+import { SkippedReasonDialog } from "./skipped-reason-dialog";
+import { SharedDatePicker } from "./shared-date-picker";
 import { cachedRequest, invalidateCache, invalidateCachePrefix, readCache, writeCache } from "../lib/data-cache.mjs";
 import { readLastLeadsListUrl, saveLastLeadsListUrl } from "../lib/leads-list-url";
 import { notifyToast, runGlobalMutation } from "../lib/toast-feedback";
@@ -107,21 +109,22 @@ import { getListScrollElement, readListScroll, restoreListScroll, saveListScroll
 import { conversationActorLabel, disabledContactReason, websiteDomain } from "../lib/lead-detail-helpers.mjs";
 import { canAccessNav } from "../lib/nav-permissions";
 import { canViewFirstContactQuota, loadOptionalGeo, loadOptionalQuota } from "../lib/dashboard-helpers";
-import { formatReportDate, maskReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
+import { formatReportDate, parseReportDate, quickReportRange } from "../lib/report-date";
 import { waitedLabel } from "../lib/waited-days";
 import { duplicatesFromSearchParams, writeDuplicatesParam, type DuplicateMode } from "../lib/duplicate-mode";
 import { activeLeadFilterCount } from "../lib/lead-filter-count";
 
 import { Pagination, useListPagination } from "./ui";
 
-const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost"];
+const STATUSES = ["new", "contacted", "replied", "interested", "won", "lost", "skipped"];
 const SALES_TRANSITIONS: Record<string, string[]> = {
-  new: ["lost"],
+  new: ["lost", "skipped"],
   contacted: ["replied", "interested", "won", "lost"],
   replied: ["interested", "won", "lost"],
   interested: ["won", "lost"],
   won: [],
   lost: [],
+  skipped: ["new"],
 };
 const statusClass = (value: string) => `status-pill status-${value}`;
 const leadSortFromUrl = (value: string | null) => value === "oldest" ? "createdAt_asc" : value === "newest" || value === "created" ? "createdAt_desc" : value === "score" || value === "name" || !value ? "score_desc" : value;
@@ -171,7 +174,7 @@ function ChannelDots({ lead }: { lead: Lead }) {
 
 function StatusBadge({ lead }: { lead: Lead }) {
   return (
-    <span className={statusClass(lead.status)}>
+    <span className={statusClass(lead.status)} title={lead.status === "skipped" ? `${lead.skipReason ?? "Bỏ qua"}${lead.skipReasonNote ? `: ${lead.skipReasonNote}` : ""}` : undefined}>
       {statusLabel(lead.status)}
       {lead.status === "contacted" && <ChannelDots lead={lead} />}
     </span>
@@ -335,49 +338,6 @@ function Stat({ label, value }: { label: ReactNode; value: ReactNode }) {
       <strong>{value}</strong>
     </article>
   );
-}
-
-function ReportDateField({ label, value, draft, onDraftChange, onChange }: {
-  label: string; value: string; draft: string;
-  onDraftChange: (value: string) => void; onChange: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const initial = value ? new Date(`${value}T00:00:00Z`) : new Date();
-  const [month, setMonth] = useState({ year: initial.getUTCFullYear(), month: initial.getUTCMonth() });
-  const shown = draft;
-  const first = new Date(Date.UTC(month.year, month.month, 1));
-  const offset = (first.getUTCDay() + 6) % 7;
-  const daysCount = new Date(Date.UTC(month.year, month.month + 1, 0)).getUTCDate();
-  const cells = Array.from({ length: offset + daysCount }, (_, index) => index < offset ? null : index - offset + 1);
-  const chooseDay = (day: number) => {
-    const iso = `${month.year}-${String(month.month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    onChange(iso); onDraftChange(formatReportDate(iso)); setOpen(false);
-  };
-  const shiftMonth = (delta: number) => {
-    const next = new Date(Date.UTC(month.year, month.month + delta, 1));
-    setMonth({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
-  };
-  return <label className="report-date-field">
-    {label}
-    <span className="report-date-control">
-      <input aria-label={label} inputMode="numeric" placeholder="dd/mm/yyyy" value={shown} onChange={(event) => {
-        const next = maskReportDate(event.target.value); onDraftChange(next);
-        const parsed = parseReportDate(next); if (parsed) onChange(parsed);
-      }} />
-      <button className="report-calendar-toggle" type="button" aria-label={`Mở lịch ${label.toLowerCase()}`} aria-expanded={open} onClick={() => setOpen(!open)}><CalendarDays size={16} /></button>
-      {open && <div className="report-calendar" role="dialog" aria-label={`Lịch ${label.toLowerCase()}`}>
-        <div className="report-calendar__header">
-          <button type="button" aria-label="Tháng trước" onClick={() => shiftMonth(-1)}><ChevronLeft size={16} /></button>
-          <strong>{["Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6", "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"][month.month]} {month.year}</strong>
-          <button type="button" aria-label="Tháng sau" onClick={() => shiftMonth(1)}><ChevronRight size={16} /></button>
-        </div>
-        <div className="report-calendar__grid">
-          {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((day) => <span className="report-calendar__weekday" key={day}>{day}</span>)}
-          {cells.map((day, index) => day === null ? <span key={`blank-${index}`} /> : <button type="button" key={day} aria-pressed={value === `${month.year}-${String(month.month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`} onClick={() => chooseDay(day)}>{day}</button>)}
-        </div>
-      </div>}
-    </span>
-  </label>;
 }
 
 export function SystemLeads() {
@@ -758,7 +718,7 @@ export function SystemLeadDetail() {
   const [leadsListUrl, setLeadsListUrl] = useState("/leads");
   useEffect(() => setLeadsListUrl(readLastLeadsListUrl()), []);
   const [lead, setLead] = useState<Lead | null>(() => readCache<{ lead: Lead }>(`lead:${id}`)?.value?.lead ?? null);
-  const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string }>; orders: CommercialDoc[]; quotes?: CommercialDoc[] }>(`lead:${id}`)?.value;
+  const detailCache = readCache<{ lead: Lead; messages: LeadMessage[]; history: Array<{ from?: string; to: string; at: string; actorLabel?: string; lostReason?: string; skipReason?: string; skipReasonNote?: string }>; orders: CommercialDoc[]; quotes?: CommercialDoc[] }>(`lead:${id}`)?.value;
   const [messages, setMessages] = useState<LeadMessage[]>(detailCache?.messages ?? []);
   const [scoreHistory, setScoreHistory] = useState<ScoreEvent[]>([]);
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
@@ -770,6 +730,8 @@ export function SystemLeadDetail() {
       at: string;
       actorLabel?: string;
       lostReason?: string;
+      skipReason?: string;
+      skipReasonNote?: string;
     }>
   >(() => detailCache?.history ?? []);
   const [orders, setOrders] = useState<CommercialDoc[]>(detailCache?.orders ?? []);
@@ -779,6 +741,7 @@ export function SystemLeadDetail() {
   const [orderTotal, setOrderTotal] = useState("");
   const [orderCurrency, setOrderCurrency] = useState("USD");
   const [lostDialogOpen, setLostDialogOpen] = useState(false);
+  const [skippedDialogOpen, setSkippedDialogOpen] = useState(false);
   const [dncReasons, setDncReasons] = useState(["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
   const [error, setError] = useState("");
   const [dncReason, setDncReason] = useState("");
@@ -829,7 +792,7 @@ export function SystemLeadDetail() {
   const canSell = admin || session?.role === "sales_lead";
   const ownsLead = Boolean(lead?.ownerId && lead.ownerId === session?.id);
   const inboundAvailable = Boolean(lead && !lead.doNotContact && canSell && (admin || ownsLead || (!lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id))));
-  const canSendOutbound = Boolean(lead && !lead.doNotContact && lead.status !== "lost" && (admin || (canSell && (lead.ownerId ?? lead.holdBy) === session?.id)));
+  const canSendOutbound = Boolean(lead && !lead.doNotContact && !["lost", "skipped"].includes(lead.status) && (admin || (canSell && (lead.ownerId ?? lead.holdBy) === session?.id)));
   useEffect(() => {
     if (entryDirection === "inbound" && !inboundAvailable && canSendOutbound) setEntryDirection("outbound");
     else if (entryDirection === "outbound" && !canSendOutbound && inboundAvailable) setEntryDirection("inbound");
@@ -843,6 +806,7 @@ export function SystemLeadDetail() {
   async function changeStatus(next: string) {
     if (!lead) return;
     if (next === "lost" && lead.status !== "lost") { setLostDialogOpen(true); return; }
+    if (next === "skipped" && lead.status !== "skipped") { setSkippedDialogOpen(true); return; }
     try {
       await updateLeadStatus(id, { status: next });
       notifyToast("Đã cập nhật trạng thái.");
@@ -896,6 +860,12 @@ export function SystemLeadDetail() {
     setLostDialogOpen(false);
     setError("");
     await load();
+  }
+  async function saveSkipped(reason: string, note?: string) {
+    await updateLeadStatus(id, { status: "skipped", skipReason: reason, skipReasonNote: note });
+    notifyToast("Đã cập nhật trạng thái.");
+    invalidateCache(`lead:${id}`); invalidateCache("leads"); invalidateCache("overview"); invalidateCache("outreach"); invalidateCachePrefix("reports:");
+    setSkippedDialogOpen(false); setError(""); await load();
   }
   async function toggleDnc() {
     try {
@@ -1098,12 +1068,12 @@ export function SystemLeadDetail() {
             <label className="subtle">Cập nhật trạng thái</label>
             <div className="action-row">
               {STATUSES.filter(
-                (s) => s !== "new" || lead.status === "lost",
+                (s) => s !== "new" || ["lost", "skipped"].includes(lead.status),
               ).map((s) => (
                 <button
                   key={s}
                   className="outline-button"
-                  disabled={!canSell || (!admin && !SALES_TRANSITIONS[lead.status]?.includes(s)) || s === lead.status || (s === "new" && !admin)}
+                  disabled={!canSell || (!admin && !SALES_TRANSITIONS[lead.status]?.includes(s)) || s === lead.status || (s === "new" && ["lost", "skipped"].includes(lead.status) && !admin)}
                   title={!admin && !SALES_TRANSITIONS[lead.status]?.includes(s) ? "Trạng thái này chưa thể chọn ở bước hiện tại." : undefined}
                   onClick={() => void changeStatus(s)}
                 >
@@ -1111,6 +1081,7 @@ export function SystemLeadDetail() {
                 </button>
               ))}
             </div>
+            {lead.status === "skipped" && <p className="disabled-reason">Lý do Bỏ qua: {lead.skipReason}{lead.skipReasonNote ? ` · ${lead.skipReasonNote}` : ""} · {lead.skippedByLabel || lead.skippedBy || "Không rõ"} · {lead.skippedAt ? dateText(lead.skippedAt) : "—"}</p>}
             {!admin && lead.status === "lost" && (
               <small className="disabled-reason">
                 Chỉ Admin được mở lại khách Không thành.
@@ -1220,13 +1191,7 @@ export function SystemLeadDetail() {
               />
               {entryText.match(/\[[^\]]+\]/) && <small className="disabled-reason">Nội dung còn chỗ giữ trong ngoặc vuông; hãy thay bằng thông tin khách trước khi gửi.</small>}
               <label className="field-label" htmlFor="message-occurred-at">Thời điểm thực tế</label>
-              <input
-                id="message-occurred-at"
-                type="datetime-local"
-                value={entryOccurredAt}
-                disabled={!canLog}
-                onChange={(e) => setEntryOccurredAt(e.target.value)}
-              />
+              <div className="lead-datetime-control"><SharedDatePicker label="Ngày thực tế" value={entryOccurredAt.slice(0, 10)} onChange={(day) => setEntryOccurredAt(`${day}${entryOccurredAt.slice(10) || "T12:00"}`)} /><label className="field-label" htmlFor="message-occurred-time">Giờ<input id="message-occurred-time" type="time" value={entryOccurredAt.slice(11, 16)} disabled={!canLog} onChange={(e) => setEntryOccurredAt(`${entryOccurredAt.slice(0, 10)}T${e.target.value}`)} /></label></div>
               <button
                 className="outline-button"
                 disabled={!canLog || !entryText.trim()}
@@ -1285,7 +1250,7 @@ export function SystemLeadDetail() {
                 {statusLabel(event.from || "new")} →{" "}
                 <b>{statusLabel(event.to)}</b> · {dateText(event.at)} ·{" "}
                 {event.actorLabel || "—"}
-                {event.lostReason ? ` · ${event.lostReason}` : ""}
+                {event.lostReason ? ` · ${event.lostReason}` : ""}{event.skipReason ? ` · ${event.skipReason}${event.skipReasonNote ? `: ${event.skipReasonNote}` : ""}` : ""}
               </p>
             ))}
           </section>
@@ -1315,6 +1280,7 @@ export function SystemLeadDetail() {
         </section>
       </div>
       {lostDialogOpen && <LostReasonDialog noOutbound={!messages.some((message) => ['outbound', 'sent'].includes(message.direction))} onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
+      {skippedDialogOpen && <SkippedReasonDialog onClose={() => setSkippedDialogOpen(false)} onConfirm={saveSkipped} />}
     </AppShell>
   );
 }
@@ -1956,8 +1922,8 @@ export function SystemReports() {
         ) : <>
         {error && <p className="notice">{error}</p>}
         <div className="toolbar">
-          <ReportDateField label="Từ ngày" value={from} draft={fromDraft} onDraftChange={setFromDraft} onChange={setFrom} />
-          <ReportDateField label="Đến ngày" value={to} draft={toDraft} onDraftChange={setToDraft} onChange={setTo} />
+          <SharedDatePicker label="Từ ngày" value={from} onChange={(value) => { setFrom(value); setFromDraft(formatReportDate(value)); }} />
+          <SharedDatePicker label="Đến ngày" value={to} onChange={(value) => { setTo(value); setToDraft(formatReportDate(value)); }} />
           <div className="report-quick-ranges" aria-label="Khoảng ngày nhanh">
             {([["today", "Hôm nay"], ["7", "7 ngày"], ["30", "30 ngày"], ["month", "Tháng này"]] as const).map(([preset, label]) => (
               <button className="outline-button" type="button" key={preset} onClick={() => chooseQuickRange(preset)}>{label}</button>
@@ -2517,12 +2483,12 @@ function SeedingSettings({ admin, role }: { admin: boolean; role: string }) {
     {networkEditor && <div className="seeding-modal-backdrop"><section className="seeding-modal seeding-form-modal" role="dialog" aria-modal="true"><header><h2>{networkEditor.id ? "Đổi tên phân loại" : "Thêm phân loại"}</h2><button className="outline-button" onClick={() => setNetworkEditor(null)}>Hủy</button></header><form className="seeding-modal-body" onSubmit={(e) => { e.preventDefault(); const action = networkEditor.id ? updateSeedingNetwork(networkEditor.id, { name: networkEditor.name }) : createSeedingNetwork(networkEditor.name); void action.then(() => { setNetworkEditor(null); return reload(); }).catch(() => setError("Tên phân loại không hợp lệ hoặc đã tồn tại.")); }}><label>Tên phân loại<input required maxLength={80} value={networkEditor.name} onChange={(e) => setNetworkEditor({ ...networkEditor, name: e.target.value })} /></label><div className="action-row"><button type="button" className="outline-button" onClick={() => setNetworkEditor(null)}>Hủy</button><button className="primary-button">Lưu</button></div></form></section></div>}
     {accountEditor && <div className="seeding-modal-backdrop"><section className="seeding-modal seeding-form-modal" role="dialog" aria-modal="true"><header><h2>{editingAccount ? "Sửa tài khoản seeding" : "Thêm tài khoản seeding"}</h2><button className="outline-button" onClick={() => setAccountEditor(false)}>Đóng</button></header><form className="seeding-modal-body" onSubmit={submitAccount}><label>Mạng xã hội<select required value={accountForm.networkId} onChange={(e) => setAccountForm({ ...accountForm, networkId: e.target.value })}>{networks.map((n) => <option key={n._id} value={n._id} disabled={!n.active && n._id !== accountForm.networkId}>{n.name}{n.active ? "" : " · Ngừng dùng"}</option>)}</select></label><label>Handle<input required value={accountForm.handle} onChange={(e) => setAccountForm({ ...accountForm, handle: e.target.value })} placeholder="@ten_tai_khoan" /></label>{accountFieldErrors.handle && <small role="alert">{accountFieldErrors.handle}</small>}<label>Link trang cá nhân<input type="url" value={accountForm.profileUrl} onChange={(e) => setAccountForm({ ...accountForm, profileUrl: e.target.value })} /></label>{accountFieldErrors.profileUrl && <small role="alert">{accountFieldErrors.profileUrl}</small>}<label>Tên hiển thị<input value={accountForm.displayName} onChange={(e) => setAccountForm({ ...accountForm, displayName: e.target.value })} /></label><label>Ghi chú<textarea value={accountForm.note} onChange={(e) => setAccountForm({ ...accountForm, note: e.target.value })} /></label><label className="seeding-checkbox-label"><input type="checkbox" checked={accountForm.active} onChange={(e) => setAccountForm({ ...accountForm, active: e.target.checked })} /> Đang dùng</label><div className="action-row"><button type="button" className="outline-button" onClick={() => setAccountEditor(false)}>Hủy</button><button className="primary-button">Lưu tài khoản</button></div></form></section></div>}
     {selected && <div className="seeding-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}><section className="seeding-modal" role="dialog" aria-modal="true" aria-label={`Seeding @${selected.handle}`}><header><div><h2>@{selected.handle}</h2><p>{networks.find((n) => n._id === selected.networkId)?.name} · {selected.displayName}</p></div><button className="outline-button" onClick={() => setSelected(null)}>Đóng</button></header><div className="seeding-modal-body"><p>{selected.note}</p>{selected.profileUrl && <a href={selected.profileUrl} target="_blank" rel="noopener noreferrer">Mở trang cá nhân ↗</a>}
-      {(admin || role === "viewer") && <div className="seeding-activity-filters"><label>Sales<select aria-label="Lọc theo sales" value={activityUser} onChange={(e) => { const userId = e.target.value; setActivityUser(userId); void loadActivity(selected._id, { userId, from: activityFrom, to: activityTo }); }}><option value="">Mọi sales và key</option>{activityPeople.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label>Từ ngày<input type="date" value={activityFrom} onChange={(e) => { const from = e.target.value; setActivityFrom(from); void loadActivity(selected._id, { userId: activityUser, from, to: activityTo }); }} /></label><label>Đến ngày<input type="date" value={activityTo} onChange={(e) => { const to = e.target.value; setActivityTo(to); void loadActivity(selected._id, { userId: activityUser, from: activityFrom, to }); }} /></label></div>}
+      {(admin || role === "viewer") && <div className="seeding-activity-filters"><label>Sales<select aria-label="Lọc theo sales" value={activityUser} onChange={(e) => { const userId = e.target.value; setActivityUser(userId); void loadActivity(selected._id, { userId, from: activityFrom, to: activityTo }); }}><option value="">Mọi sales và key</option>{activityPeople.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><SharedDatePicker label="Từ ngày" value={activityFrom} onChange={(from) => { setActivityFrom(from); void loadActivity(selected._id, { userId: activityUser, from, to: activityTo }); }} /><SharedDatePicker label="Đến ngày" value={activityTo} onChange={(to) => { setActivityTo(to); void loadActivity(selected._id, { userId: activityUser, from: activityFrom, to }); }} /></div>}
       <h3>Lịch sử tick</h3>{ticks.map((tick) => <article className="seeding-post" key={`${tick.userId}-${tick.day}`}><strong>{tick.day}</strong><small>{tick.userName}</small>{admin && <button className="outline-button danger-button" onClick={() => void tickSeeding(selected._id, tick.day, false, tick.userId).then(() => loadActivity(selected._id))}>Bỏ tick</button>}</article>)}
-      {admin && <div className="action-row"><select aria-label="Sales để chỉnh tick" value={adminTickUser} onChange={(e) => setAdminTickUser(e.target.value)}><option value="">Chọn sales</option>{activityPeople.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><input aria-label="Ngày tick cần chỉnh" type="date" value={adminTickDay} onChange={(e) => setAdminTickDay(e.target.value)} /><label className="seeding-checkbox-label"><input type="checkbox" checked={adminTicked} onChange={(e) => setAdminTicked(e.target.checked)} /> Đã tương tác</label><button className="outline-button" disabled={!adminTickUser || !adminTickDay} onClick={() => void tickSeeding(selected._id, adminTickDay, adminTicked, adminTickUser).then(() => loadActivity(selected._id)).catch(() => setError("Không cập nhật được tick."))}>Lưu tick</button></div>}
+      {admin && <div className="action-row"><select aria-label="Sales để chỉnh tick" value={adminTickUser} onChange={(e) => setAdminTickUser(e.target.value)}><option value="">Chọn sales</option>{activityPeople.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><SharedDatePicker label="Ngày tick cần chỉnh" value={adminTickDay} onChange={setAdminTickDay} /><label className="seeding-checkbox-label"><input type="checkbox" checked={adminTicked} onChange={(e) => setAdminTicked(e.target.checked)} /> Đã tương tác</label><button className="outline-button" disabled={!adminTickUser || !adminTickDay} onClick={() => void tickSeeding(selected._id, adminTickDay, adminTicked, adminTickUser).then(() => loadActivity(selected._id)).catch(() => setError("Không cập nhật được tick."))}>Lưu tick</button></div>}
       <label className="seeding-tick"><input type="checkbox" checked={Boolean(selected.tickedToday)} disabled={!writeAllowed} onChange={(e) => { const checked = e.currentTarget.checked; const accountId = selected._id; void tickSeeding(accountId, today, checked).then(() => { setSelected((current) => current?._id === accountId ? { ...current, tickedToday: checked } : current); void reload(); void loadActivity(accountId); }).catch(() => setError("Không lưu được tick.")); }} /> Hôm nay tôi đã tương tác</label>
       <h3>Bài viết tương tác</h3>{posts.map((post) => <article className="seeding-post" key={post._id}><a href={post.url} target="_blank" rel="noopener noreferrer">{post.url}</a><small>{post.day} · {post.userName}{post.note ? ` · ${post.note}` : ""}</small>{writeAllowed && <div className="action-row"><button className="outline-button" onClick={() => { setEditingPost(post._id); setPostUrl(post.url); setPostNote(post.note ?? ""); setPostDay(post.day); }}>Sửa</button><button className="outline-button danger-button" onClick={() => void deleteSeedingPost(post._id).then(() => loadActivity(selected._id)).catch(() => setError("Không xóa được bài viết."))}>Xóa</button></div>}</article>)}
-      {writeAllowed && <form className="seeding-post-form" onSubmit={savePost}><input required type="url" maxLength={500} placeholder="Link bài viết http/https" value={postUrl} onChange={(e) => setPostUrl(e.target.value)} /><input type="date" required max={today} aria-label="Ngày tương tác" value={postDay || today} onChange={(e) => setPostDay(e.target.value)} /><input maxLength={500} placeholder="Ghi chú (không bắt buộc)" value={postNote} onChange={(e) => setPostNote(e.target.value)} /><button className="primary-button">{editingPost ? "Lưu chỉnh sửa" : "Lưu bài viết"}</button>{editingPost && <button type="button" className="outline-button" onClick={() => { setEditingPost(null); setPostUrl(""); setPostNote(""); setPostDay(today); }}>Hủy sửa</button>}</form>}</div></section></div>}
+      {writeAllowed && <form className="seeding-post-form" onSubmit={savePost}><input required type="url" maxLength={500} placeholder="Link bài viết http/https" value={postUrl} onChange={(e) => setPostUrl(e.target.value)} /><SharedDatePicker label="Ngày tương tác" value={postDay || today} max={today} onChange={setPostDay} /><input maxLength={500} placeholder="Ghi chú (không bắt buộc)" value={postNote} onChange={(e) => setPostNote(e.target.value)} /><button className="primary-button">{editingPost ? "Lưu chỉnh sửa" : "Lưu bài viết"}</button>{editingPost && <button type="button" className="outline-button" onClick={() => { setEditingPost(null); setPostUrl(""); setPostNote(""); setPostDay(today); }}>Hủy sửa</button>}</form>}</div></section></div>}
   </section>;
 }
 

@@ -138,6 +138,27 @@ export class Lead {
   lostReason?: string;
 
   @Prop()
+  skipReason?: string;
+
+  @Prop()
+  skipReasonNote?: string;
+
+  @Prop()
+  skippedBy?: string;
+
+  @Prop()
+  skippedByLabel?: string;
+
+  @Prop()
+  skippedAt?: Date;
+
+  @Prop({ index: true })
+  skipQuotaAt?: Date;
+
+  @Prop({ index: true })
+  skipQuotaBy?: string;
+
+  @Prop()
   orderValue?: number;
 
   @Prop()

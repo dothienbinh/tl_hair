@@ -54,7 +54,7 @@ describe('customer list order and not-messaged filter', () => {
     expect(exported.map((row: any) => row._id)).toEqual(allRows.map((row) => row._id));
   });
 
-  it('limits Sales list queries to their ownership, contact history and current queue', async () => {
+  it('limits Sales list queries to their ownership, contact history, skipped leads and current queue', async () => {
     const { service, aggregate } = listService();
     aggregate.mockReturnValue({ collation() { return this; }, ...queryResult() });
     const sales = { kind: 'user', id: 'sales-a', role: 'sales_lead', label: 'Sales A' } as any;
@@ -66,6 +66,7 @@ describe('customer list order and not-messaged filter', () => {
       { ownerId: { $in: ['sales-a', 'key-a'] } },
       { holdBy: { $in: ['sales-a', 'key-a'] } },
       { contacted_by: { $in: ['sales-a', 'key-a'] } },
+      { skippedBy: { $in: ['sales-a', 'key-a'] } },
       { _id: { $in: ['queue-lead'] } },
     ] });
     expect(service.currentQueue).toHaveBeenCalled();

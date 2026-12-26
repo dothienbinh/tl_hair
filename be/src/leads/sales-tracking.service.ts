@@ -242,6 +242,7 @@ export class SalesTrackingService {
           holding,
           contactedRows,
           dropped,
+          skipped,
           caring,
           usage,
         ] = await Promise.all([
@@ -286,6 +287,7 @@ export class SalesTrackingService {
               'droppedBeforeMessage.at': { $gte: start, $lt: end },
             })
             .exec(),
+          this.leads.countDocuments({ skippedBy: { $in: actorIds }, skippedAt: { $gte: start, $lt: end } }).exec(),
           this.leads.countDocuments({ ownerId: { $in: actorIds } }).exec(),
           Promise.resolve(this.trackingActor(entity.actorId, entity.name, entity.userId)).then(
             (queueActor) => this.leadService.currentQueue(queueActor),
@@ -316,6 +318,7 @@ export class SalesTrackingService {
             return totals;
           }, {}),
           lost: contactedRows.filter((x) => x.status === 'lost').length,
+          skipped,
           droppedBeforeMessage: dropped,
           caring,
         };
@@ -619,6 +622,7 @@ export class SalesTrackingService {
       interested: 'Quan tâm',
       won: 'Thành công',
       lost: 'Không thành',
+      skipped: 'Bỏ qua',
     };
     const categoryLabels: Record<string, string> = {
       'hair extension technician': 'Thợ nối tóc',

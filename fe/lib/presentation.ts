@@ -13,6 +13,7 @@ export const statusLabels: Record<string, string> = {
   sample: 'Đã gửi mẫu',
   won: 'Thành công',
   lost: 'Không thành',
+  skipped: 'Bỏ qua',
   archived: 'Lưu trữ',
   drafted: 'Đã soạn tin',
   approved: 'Đã duyệt',
@@ -28,15 +29,16 @@ export const statusLabels: Record<string, string> = {
 
 /** Mirrors be/src/common/constants.ts so the status menu only offers a legal next step. */
 const TRANSITIONS: Record<string, readonly string[]> = {
-  new: ['contacted', 'replied', 'lost'],
+  new: ['contacted', 'replied', 'lost', 'skipped'],
   contacted: ['replied', 'interested', 'won', 'lost'],
   replied: ['interested', 'won', 'lost'],
   interested: ['won', 'lost'],
   won: [],
   lost: [],
+  skipped: ['new'],
 };
 
-export const LEAD_STATUSES = ['new', 'contacted', 'replied', 'interested', 'won', 'lost'] as const;
+export const LEAD_STATUSES = ['new', 'contacted', 'replied', 'interested', 'won', 'lost', 'skipped'] as const;
 
 export const pipeline: LeadStatus[] = [...LEAD_STATUSES];
 

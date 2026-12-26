@@ -802,6 +802,95 @@ describe('sales lead workflow', () => {
     expect(lead.holdBy).toBeUndefined();
   });
 
+  it('counts an uncontacted held lead as contacted and consumes quota when skipped, releases hold, and preserves attribution after Admin reopen', async () => {
+    const lead: any = { _id: { toString: () => 'lead-skipped' }, status: 'new', holdBy: actor.id, holdByLabel: actor.label, holdUntil: new Date(), holdClaimedAt: new Date(), save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    const rememberFirstContact = jest.spyOn(service as any, 'rememberFirstContact');
+    service.messageModel.countDocuments = jest.fn(() => ({ exec: jest.fn().mockResolvedValue(0) }));
+    await expect(service.updateStatus('lead-skipped', { status: 'skipped', skipReason: 'Khác' }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(service.updateStatus('lead-skipped', { status: 'skipped', skipReason: 'Other' }, actor)).rejects.toMatchObject({ status: 400 });
+    await service.updateStatus('lead-skipped', { status: 'skipped', skipReason: 'Khác', skipReasonNote: 'IG không tìm thấy' }, actor);
+    expect(lead).toMatchObject({ status: 'skipped', skipReason: 'Khác', skipReasonNote: 'IG không tìm thấy', skippedBy: actor.id });
+    expect(lead.skippedAt).toBeInstanceOf(Date);
+    expect(lead.firstContactAt).toEqual(lead.skippedAt);
+    expect(lead.contacted_at).toEqual(lead.skippedAt);
+    expect(lead.contacted_by).toBe(actor.id);
+    expect(lead.skipQuotaAt).toEqual(lead.skippedAt);
+    expect(lead.skipQuotaBy).toBe(actor.id);
+    expect(rememberFirstContact).toHaveBeenCalledTimes(1);
+    expect(lead.holdBy).toBeUndefined(); expect(lead.holdUntil).toBeUndefined(); expect(lead.droppedBeforeMessage).toBeUndefined();
+    await expect(service.updateStatus('lead-skipped', { status: 'new' }, actor)).rejects.toMatchObject({ status: 403 });
+    await service.updateStatus('lead-skipped', { status: 'new' }, { ...actor, role: 'admin' });
+    expect(lead.status).toBe('new'); expect(lead.skipReason).toBeUndefined();
+    expect(lead.contacted_at).toEqual(lead.skipQuotaAt);
+    expect(lead.contacted_by).toBe(actor.id);
+    expect(lead.skipQuotaAt).toBeInstanceOf(Date);
+  });
+
+  it('keeps a skipped lead first-contact attribution and quota slot through reopen, outbound, and re-skip', async () => {
+    const lead: any = { _id: { toString: () => 'lead-skip-reopen-once' }, status: 'new', holdBy: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    await service.updateStatus('lead-skip-reopen-once', { status: 'skipped', skipReason: 'IG không tồn tại' }, actor);
+    const firstAt = lead.contacted_at;
+    const firstBy = lead.contacted_by;
+    const quotaAt = lead.skipQuotaAt;
+    await service.updateStatus('lead-skip-reopen-once', { status: 'new' }, admin);
+    expect(lead.contacted_at).toBe(firstAt);
+    expect(lead.contacted_by).toBe(firstBy);
+    expect(lead.skipQuotaAt).toBe(quotaAt);
+
+    const result = await service.logMessage('lead-skip-reopen-once', { direction: 'outbound', channel: 'instagram', text: 'Xin chào' }, actor);
+    expect(result.firstContact).toBe(false);
+    expect(service.firstContactUsage).not.toHaveBeenCalled();
+    expect(lead.contacted_at).toBe(firstAt);
+    expect(lead.contacted_by).toBe(firstBy);
+
+    await service.updateStatus('lead-skip-reopen-once', { status: 'skipped', skipReason: 'Khác', skipReasonNote: 'Lặp lại' }, actor);
+    expect(lead.skipQuotaAt).toBe(quotaAt);
+    expect(lead.skipQuotaBy).toBe(actor.id);
+    expect(lead.contacted_at).toBe(firstAt);
+    expect(lead.contacted_by).toBe(firstBy);
+  });
+
+  it('keeps a skipped lead visible in the sales list and detail only for its owner or skipper', async () => {
+    const lead: any = { _id: { toString: () => 'lead-skipped-visible' }, status: 'skipped', skippedBy: actor.id, save: jest.fn() };
+    const service = createService(lead);
+    (service as any).actorIdentityIds = jest.fn(async (salesActor) => [salesActor.id]);
+    service.currentQueue = jest.fn().mockResolvedValue({ leads: [] });
+    const queryChain: any = {
+      select() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean() { return this; },
+      exec: jest.fn().mockResolvedValue([lead]),
+    };
+    service.leadModel.find = jest.fn(() => queryChain);
+    service.presentListWithDuplicates = jest.fn(async (rows) => rows);
+    service.decorateLeadRows = jest.fn(async (rows) => rows);
+    await expect(service.findAll({ status: 'skipped', sort: 'createdAt_desc' }, actor)).resolves.toEqual([{ ...lead, inQueue: false, canClaim: false }]);
+    expect(service.leadModel.find).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'skipped', $and: expect.arrayContaining([{ $or: expect.arrayContaining([{ skippedBy: { $in: [actor.id] } }]) }]),
+    }));
+
+    service.view = jest.fn().mockResolvedValue(lead);
+    await expect(service.salesView('lead-skipped-visible', actor)).resolves.toBe(lead);
+    await expect(service.salesView('lead-skipped-visible', { ...actor, id: 'sales-other' })).rejects.toMatchObject({ status: 403 });
+    lead.skippedBy = 'sales-other'; lead.ownerId = actor.id;
+    await expect(service.salesView('lead-skipped-visible', actor)).resolves.toBe(lead);
+  });
+
+  it('allows skipping a contacted lead and preserves its original first-contact fields', async () => {
+    const contactedAt = new Date('2026-12-01T10:00:00.000Z');
+    const lead: any = { _id: { toString: () => 'lead-contacted-ignore' }, status: 'contacted', ownerId: actor.id, contacted_at: contactedAt, contacted_by: 'sales-original', contacted_by_label: 'Original', firstContactAt: new Date(), save: jest.fn().mockResolvedValue(undefined) };
+    const service = createService(lead);
+    await service.updateStatus('lead-contacted-ignore', { status: 'skipped', skipReason: 'IG không tồn tại' }, actor);
+    expect(lead).toMatchObject({ status: 'skipped', contacted_at: contactedAt, contacted_by: 'sales-original', contacted_by_label: 'Original', firstContactAt: expect.any(Date) });
+    expect(lead.skipQuotaAt).toBeUndefined();
+  });
+
+  it('keeps skipped status permission limited to the assigned or holding sales user', async () => {
+    const lead: any = { _id: { toString: () => 'lead-skipped-owner' }, status: 'new', holdBy: 'different-sales' };
+    const service = createService(lead);
+    await expect(service.updateStatus('lead-skipped-owner', { status: 'skipped', skipReason: 'IG không tồn tại' }, actor)).rejects.toMatchObject({ status: 403 });
+  });
+
   it('does not mark a lead dropped or refund quota after an outbound message exists', async () => {
     const lead: any = { _id: { toString: () => 'lead-messaged' }, status: 'contacted', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
     const service = createService(lead);

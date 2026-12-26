@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getAssets, getContent, runAction, type ContentItem, type StoredAsset } from '../lib/api';
 import { formatDate } from '../lib/presentation';
 import { AppShell } from './app-shell';
+import { SharedCalendar } from './shared-date-picker';
 import { EmptyState, Pagination, SectionTitle, StatusBadge, Toast, useListPagination } from './ui';
 
 export function ContentHub() {
@@ -220,16 +221,11 @@ function PeriodPicker({ mode, selectedDate, selectedMonth, calendarMonth, calend
 }) {
   const monthNames = Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('vi-VN', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, index, 1))));
   const [viewYear, viewMonth] = calendarMonth.split('-').map(Number);
-  const firstWeekday = (new Date(Date.UTC(viewYear, viewMonth - 1, 1)).getUTCDay() + 6) % 7;
-  const daysInMonth = new Date(Date.UTC(viewYear, viewMonth, 0)).getUTCDate();
-  const today = getLocalDateValue();
-  const monthLabel = new Intl.DateTimeFormat('vi-VN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(viewYear, viewMonth - 1, 1)));
   const shiftCalendarMonth = (delta: number) => {
     const next = new Date(Date.UTC(viewYear, viewMonth - 1 + delta, 1));
     onCalendarMonthChange(`${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`);
     onCalendarYearChange(next.getUTCFullYear());
   };
-
   return <div className="period-picker-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="period-picker-modal" role="dialog" aria-modal="true" aria-labelledby="period-picker-title">
       <header className="period-picker-header">
@@ -237,26 +233,20 @@ function PeriodPicker({ mode, selectedDate, selectedMonth, calendarMonth, calend
         <button className="media-library-close" type="button" aria-label="Đóng" onClick={onClose}>×</button>
       </header>
       <div className="period-picker-calendar">
-        <div className="period-picker-navigation">
-          <button type="button" aria-label={mode === 'day' ? 'Tháng trước' : 'Năm trước'} onClick={() => mode === 'day' ? shiftCalendarMonth(-1) : onCalendarYearChange(calendarYear - 1)}>‹</button>
-          <strong>{mode === 'day' ? monthLabel : calendarYear}</strong>
-          <button type="button" aria-label={mode === 'day' ? 'Tháng sau' : 'Năm sau'} onClick={() => mode === 'day' ? shiftCalendarMonth(1) : onCalendarYearChange(calendarYear + 1)}>›</button>
-        </div>
-        {mode === 'day' ? <>
-          <div className="period-picker-weekdays">{['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((day) => <span key={day}>{day}</span>)}</div>
-          <div className="period-picker-days">
-            {Array.from({ length: firstWeekday }, (_, index) => <span className="period-picker-blank" key={`blank-${index}`} />)}
-            {Array.from({ length: daysInMonth }, (_, index) => {
-              const date = `${viewYear}-${String(viewMonth).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`;
-              return <button className={`${date === selectedDate ? 'selected' : ''} ${date === today ? 'today' : ''}`} type="button" key={date} aria-pressed={date === selectedDate} onClick={() => onSelectDate(date)}>{index + 1}</button>;
-            })}
+
+        {mode === 'day' ? <SharedCalendar value={selectedDate} month={{ year: viewYear, month: viewMonth - 1 }} onMonthChange={(next) => { onCalendarMonthChange(`${next.year}-${String(next.month + 1).padStart(2, '0')}`); onCalendarYearChange(next.year); }} onSelect={onSelectDate} /> : <>
+          <div className="period-picker-navigation">
+            <button type="button" aria-label="Năm trước" onClick={() => onCalendarYearChange(calendarYear - 1)}>‹</button>
+            <strong>{calendarYear}</strong>
+            <button type="button" aria-label="Năm sau" onClick={() => onCalendarYearChange(calendarYear + 1)}>›</button>
           </div>
-        </> : <div className="period-picker-months">
+          <div className="period-picker-months">
           {monthNames.map((month, index) => {
             const value = `${calendarYear}-${String(index + 1).padStart(2, '0')}`;
             return <button className={value === selectedMonth ? 'selected' : ''} type="button" key={value} aria-pressed={value === selectedMonth} onClick={() => onSelectMonth(value)}>{month}</button>;
           })}
-        </div>}
+          </div>
+        </>}
       </div>
       <footer className="period-picker-footer">
         <span>{mode === 'day' ? `Đang chọn: ${formatSelectedDate(selectedDate)}` : `Đang chọn: ${formatSelectedMonth(selectedMonth)}`}</span>

@@ -8,6 +8,7 @@ import { request } from "../../lib/api";
 import { categoryLabel } from "../../lib/presentation";
 import { todayInVietnam } from "../../lib/sales-tracking";
 import { SalesControls } from "../../components/sales-controls";
+import { SharedDatePicker } from "../../components/shared-date-picker";
 
 type Stat = {
   userId: string;
@@ -26,6 +27,7 @@ type Stat = {
   wonValue: number;
   wonValueByCurrency?: Record<string, number>;
   lost: number;
+  skipped: number;
   droppedBeforeMessage: number;
   caring: number;
 };
@@ -59,6 +61,7 @@ const STATUSES: Record<string, string> = {
   interested: "Quan tâm",
   won: "Thành công",
   lost: "Không thành",
+  skipped: "Bỏ qua",
 };
 
 function dayOffset(day: string, offset: number) {
@@ -139,6 +142,7 @@ function combinedStats(stats: Stat[]): Stat {
       return totals;
     }, {}),
     lost: sum("lost"),
+    skipped: sum("skipped"),
     droppedBeforeMessage: sum("droppedBeforeMessage"),
     caring: sum("caring"),
   };
@@ -356,8 +360,8 @@ export default function SalesTrackingPage() {
           <div className="sales-tracking__shared-datebar">
             <strong>Khoảng thống kê · giờ VN</strong>
             <div className="sales-tracking__quick">{([ ["today", "Hôm nay"], ["yesterday", "Hôm qua"], ["week", "7 ngày"], ["month", "30 ngày"], ["thisMonth", "Tháng này"] ] as const).map(([value, label]) => <button type="button" key={value} onClick={() => chooseRange(value)}>{label}</button>)}</div>
-            <label>Từ ngày<input aria-label="Ngày bắt đầu thống kê" value={fromText} onChange={(event) => syncDate("from", event.target.value)} placeholder="dd/mm/yyyy" /></label>
-            <label>Đến ngày<input aria-label="Ngày kết thúc thống kê" value={toText} onChange={(event) => syncDate("to", event.target.value)} placeholder="dd/mm/yyyy" /></label>
+            <SharedDatePicker label="Từ ngày" value={draftFrom} onChange={(iso) => syncDate("from", toInputDate(iso))} />
+            <SharedDatePicker label="Đến ngày" value={draftTo} onChange={(iso) => syncDate("to", toInputDate(iso))} />
             {(dateError || invalidRange) && <p className="sales-tracking__date-error">{dateError || rangeErrorText}</p>}
           </div>
           <div className="sales-tracking__cards">
@@ -460,8 +464,8 @@ export default function SalesTrackingPage() {
             <div className="sales-tracking__shared-datebar" aria-label="Khoảng thống kê tab 3">
               <strong>Khoảng thống kê · giờ VN</strong>
               <div className="sales-tracking__quick">{([ ["today", "Hôm nay"], ["yesterday", "Hôm qua"], ["week", "7 ngày"], ["month", "30 ngày"], ["thisMonth", "Tháng này"] ] as const).map(([value, label]) => <button type="button" key={value} onClick={() => chooseRange(value)}>{label}</button>)}</div>
-              <label>Từ ngày<input aria-label="Ngày bắt đầu thống kê tab 3" value={fromText} onChange={(event) => syncDate("from", event.target.value)} placeholder="dd/mm/yyyy" /></label>
-              <label>Đến ngày<input aria-label="Ngày kết thúc thống kê tab 3" value={toText} onChange={(event) => syncDate("to", event.target.value)} placeholder="dd/mm/yyyy" /></label>
+              <SharedDatePicker label="Từ ngày" value={draftFrom} onChange={(iso) => syncDate("from", toInputDate(iso))} />
+              <SharedDatePicker label="Đến ngày" value={draftTo} onChange={(iso) => syncDate("to", toInputDate(iso))} />
               {(dateError || invalidRange) && <p className="sales-tracking__date-error">{dateError || rangeErrorText}</p>}
             </div>
             <div className="sales-tracking__datebar">
@@ -710,6 +714,7 @@ function StatCard({
           value={`${stat.won} · ${formatWonValue(stat)}`}
         />
         <StatValue label="Không thành" value={stat.lost} />
+        <StatValue label="Bỏ qua" value={stat.skipped} />
       </div>
       <footer>
         <span>

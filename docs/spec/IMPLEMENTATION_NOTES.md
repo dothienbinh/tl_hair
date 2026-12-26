@@ -11,7 +11,7 @@
 ### Task C — giờ tin nhắn và API hồ sơ đầy đủ
 
 - Hai đường ghi nhật ký (`POST /leads/:id/messages` cho web và `POST /api/leads/:id/conversations` cho bot) nhận `occurredAt` ISO tùy chọn. Thiếu trường này thì dùng giờ hiện tại. Từ chối giờ quá 2 phút trong tương lai (`400`, `Thời điểm tin nhắn không được ở tương lai`) và giờ trước ngày tạo lead hoặc quá một năm (`400`). Mỗi dòng lưu `occurredAt`, `loggedAt` (giờ máy chủ), `loggedBy` (user đã liên kết nếu dùng key), `loggedByKeyId` (nếu ghi qua key) cùng actor hiện hữu. Danh sách sắp theo `occurredAt`; giao diện hiện “ghi lúc …” khi chênh trên một phút.
-- Ngày liên hệ, `contacted_at` và thống kê/sales-tracking theo ngày dùng `occurredAt`. Hạn mức liên hệ lần đầu theo ngày Việt Nam dùng `loggedAt` để không thể đổi ngày quota bằng cách ghi bù; bản ghi cũ thiếu `loggedAt` dùng `occurredAt` làm tương thích. Giữ lượt đang nhận khách vẫn tính theo `holdClaimedAt`.
+- Ngày liên hệ từ tin nhắn, `contacted_at` và thống kê/sales-tracking theo ngày dùng `occurredAt`. Hạn mức liên hệ lần đầu theo ngày Việt Nam dùng `loggedAt` để không thể đổi ngày quota bằng cách ghi bù; bản ghi cũ thiếu `loggedAt` dùng `occurredAt` làm tương thích. Giữ lượt đang nhận khách vẫn tính theo `holdClaimedAt`.
 - `GET /api/leads/:id/full` trả `{ lead, messages, orders, quotes, statusHistory }`. Quyền xem lead giống `GET /api/leads/:id`; Sales chỉ xem lead của mình/đang giữ/đã liên hệ hoặc trong hàng đợi cá nhân; quote lọc theo chủ sở hữu. Bot cần đồng thời `outreach:write`, `leads:read`, `quotes:read`; phiên người dùng cần vai trò Admin hoặc Sales. Không thêm quyền sửa dữ liệu.
 
 ### Điều chỉnh giao diện
@@ -46,6 +46,7 @@ Admin có thể tạo key với các scope bot trên tại `POST /api-keys`; t�
 - `POST /leads/:id/claim`: Sales nhận giữ khách Mới; `POST /leads/:id/release-hold`: Admin thả giữ.
 - `POST /leads/:id/messages`: ghi tin gửi/nhận thủ công; hệ thống không gửi tin cho khách.
 - `PATCH /leads/:id/status`: đổi trạng thái; chuyển sang `lost` cần lý do, chỉ Admin mở lại về `new`.
+- `skipped` (`Bỏ qua`) lưu `skipReason`, `skipReasonNote`, `skippedBy`, `skippedAt`, và status history lưu cùng lý do. Dùng `PATCH /api/leads/{id}/status` với `{"status":"skipped","skipReason":"IG không tồn tại"}` / `Whatsapp không tồn tại`, hoặc `skipReason:"Khác"` cùng `skipReasonNote`. Thiếu/sai lý do hoặc ghi chú Khác trắng trả 400 tiếng Việt; sales ngoài quyền lead trả 403. Cho phép nguồn `new`, `contacted`, `replied`, `interested`; không từ `won` hoặc `lost`. Chỉ Admin được mở lại về `new` và việc đó xóa lý do hiện tại. Theo yêu cầu cập nhật của Bính ngày 26/12/2026, Mới → Bỏ qua được tính là đã tiếp cận từ `skippedAt` (ngày Asia/Ho_Chi_Minh), gán `contacted_at`, `contacted_by`, `contacted_by_label` và `firstContactAt` cho Sales bấm bỏ qua. Nếu đã có first-contact attribution thì giữ ngày/người cũ và không tính trùng. Mỗi lead Mới → Bỏ qua tiêu một lượt quota, lưu bằng `skipQuotaAt`, `skipQuotaBy`; mở lại về Mới không hoàn lượt và giữ sự kiện lịch sử. Bỏ qua thả hold và không tạo `droppedBeforeMessage`. Hai thay đổi về tính contacted và không hoàn quota khác với spec v1.7 mục 6.1b.
 - `PATCH /leads/:id/do-not-contact`: đặt cờ kèm lý do; chỉ Admin gỡ cờ.
 - `GET /reports?from=YYYY-MM-DD&to=YYYY-MM-DD`: báo cáo theo khoảng ngày.
 - `GET /api/settings` và `PATCH /api/settings/:key`: đọc/cập nhật các giá trị cài đặt; cập nhật chỉ Admin.
@@ -155,7 +156,19 @@ Các endpoint dưới đây dùng prefix `/api`. Bot xác thực bằng `Authori
 | Sales | `GET /api/leads/{id}` | `outreach:write` | — | Chi tiết lead nếu thuộc sở hữu/đang giữ hoặc còn trong queue; trường hợp khác trả 403 |
 | Sales | `GET /api/leads/{id}/conversations` | `outreach:write` | — | Hội thoại với cùng điều kiện quyền như chi tiết lead |
 | Sales | `POST /api/leads/{id}/conversations` | `outreach:write` | `{direction,channel,content,template_id?}` | Tin nhắn, lead và trạng thái tính KPI |
-| Sales | `PATCH /api/leads/{id}/status` | `outreach:write` | `{status,lostReason?,lostReasonNote?}` | Lead đã chuyển trạng thái; trước tin gửi chỉ nhận lý do `Sai đối tượng` hoặc `Khác` kèm ghi chú |
+| Sales | `PATCH /api/leads/{id}/status` | `leads:update_status` | `{status,lostReason?,lostReasonNote?,skipReason?,skipReasonNote?}` | Lead đã chuyển trạng thái; `skipped` cần `skipReason` một trong `IG không tồn tại`, `Whatsapp không tồn tại`, `Khác`; `Khác` cần `skipReasonNote` |
+
+Web UI uses `PATCH /leads/{id}/status`; Sales Bot uses `PATCH /api/leads/{id}/status` with scope `leads:update_status`. Both accept the same payload below.
+
+Sales API status example (use a key with `leads:update_status` and a lead assigned to/held by that sales identity):
+
+```sh
+curl -X PATCH 'https://YOUR_HOST/api/leads/LEAD_ID/status' \
+  -H 'Authorization: Bearer YOUR_API_KEY_HERE' -H 'Content-Type: application/json' \
+  -d '{"status":"skipped","skipReason":"Khác","skipReasonNote":"Instagram profile does not exist"}'
+```
+
+Missing reason returns `400` (`Cần chọn lý do Bỏ qua`); a value outside the three allowed reasons returns `400` (`Lý do Bỏ qua không hợp lệ`); blank `skipReasonNote` for `Khác` returns `400` (`Vui lòng ghi chú khi chọn lý do Khác`); a lead outside the caller's ownership/hold scope returns `403`, and an unknown lead returns `404`. `skipped` is accepted from `new`, `contacted`, `replied`, or `interested`; `won` and `lost` are rejected. Admin can mark eligible leads; the owning sales user can mark, but only Admin can reopen to `new`.
 | Sales | `POST /api/leads/{id}/orders` | `outreach:write` | `{currency,lines:[{product,quantity,unitPrice}],note?}` | Đơn hàng đã ghi; cần ghi đơn trước khi chuyển `won` |
 | Sales | `PATCH /api/leads/{id}/do-not-contact` | `outreach:write` | `{doNotContact:true,reason}`; chỉ Admin được gửi `false` | Lead có cờ Không liên hệ; trước outbound sẽ giải phóng lượt giữ và ghi `droppedBeforeMessage` |
 | Sales | `GET /api/system-notes`, `GET /api/templates` | `notes:read`, `outreach:write` | — | Ghi chú đang hoạt động; mẫu hoạt động `{id,name,channel,body}` |

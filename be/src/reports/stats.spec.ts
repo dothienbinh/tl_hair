@@ -38,8 +38,9 @@ describe('bot aggregate stats', () => {
       statuses: { aggregate: jest.fn(() => query([{ _id: 'won', count: 1 }])) },
       crawls: { aggregate: jest.fn(() => query([{ _id: '2026-12-06', runs: 1, received: 2, added: 1, duplicates: 1, errors: 0 }])) },
       leads: {
-        aggregate: jest.fn().mockReturnValueOnce(query([{ _id: 'sales-1', count: 1, orderValue: 99 }]))
+        aggregate: jest.fn(() => query([])).mockReturnValueOnce(query([{ _id: 'sales-1', count: 1, orderValue: 99 }]))
           .mockReturnValueOnce(query([{ _id: 'sales-1', count: 1 }]))
+          .mockReturnValueOnce(query([{ _id: 'sales-1', count: 2 }]))
           .mockReturnValueOnce(query([{ _id: 'sales-1', count: 1 }])),
         countDocuments: jest.fn(() => query(1)),
       },
@@ -47,10 +48,11 @@ describe('bot aggregate stats', () => {
     });
     const result = await service.botReport('2026-12-06', '2026-12-06');
     expect(result.range).toEqual({ from: '2026-12-06', to: '2026-12-06', timezone: 'Asia/Ho_Chi_Minh' });
-    expect(result.funnel).toEqual(['new', 'contacted', 'replied', 'interested', 'won', 'lost'].map((status) => ({ status, count: status === 'new' ? 4 : 0 })));
+    expect(result.funnel).toEqual(['new', 'contacted', 'replied', 'interested', 'won', 'lost', 'skipped'].map((status) => ({ status, count: status === 'new' ? 4 : 0 })));
     expect(result.funnelInRange[4]).toEqual({ status: 'won', count: 1 });
     expect(result.messagesByChannel[0]).toMatchObject({ channel: 'instagram', sent: 2, received: 0 });
-    expect(result.bySales[0]).toMatchObject({ id: 'sales-1', name: 'Sales One', firstContacts: 2, replies: 1, replyRate: result.replyRate, won: 1, orderValue: 99, droppedBeforeMessage: 1 });
+    expect(result.bySales[0]).toMatchObject({ id: 'sales-1', name: 'Sales One', firstContacts: 3, replies: 1, replyRate: 0.3333, won: 1, orderValue: 99, droppedBeforeMessage: 1, skipped: 2 });
+    expect(result.skipped).toBe(2);
     expect(result.scoreDistribution).toEqual(result.scoreDistributionInRange);
     expect(result.repliedLeads).toBe(1);
     expect(result.quota).toMatchObject({ date: zonedDateKey(), timezone: 'Asia/Ho_Chi_Minh', limit: 20 });

@@ -5,7 +5,7 @@ export const formatUsd = (amount, unit = 'dollars') => {
 };
 export const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Number(amount || 0))} ₫`;
 export const formatWeight = (kg) => `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(kg || 0))} kg`;
-export function initialQuoteDestination() { return { country: 'US', group: 'A' }; }
+export function initialQuoteDestination() { return { country: '', group: '' }; }
 export function quoteCountryInputValue(country, countries, query) {
   if (query !== null && query !== undefined) return query;
   return countries?.find((row) => row.code === country)?.label || country || '';

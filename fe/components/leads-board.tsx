@@ -13,6 +13,7 @@ import { ImportHistory } from './import-history';
 import { LeadDrawer, SourceText, contactLinks } from './lead-drawer';
 import { LoadingPanel, Pagination, Toast, useListPagination } from './ui';
 import { LostReasonDialog } from './lost-reason-dialog';
+import { SkippedReasonDialog } from './skipped-reason-dialog';
 
 type Chip = 'all' | 'missing';
 
@@ -44,6 +45,7 @@ export function LeadsBoard() {
   const [creating, setCreating] = useState(false);
   const [bulk, setBulk] = useState<'status' | null>(null);
   const [lostDialogOpen, setLostDialogOpen] = useState(false);
+  const [skippedDialogOpen, setSkippedDialogOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -124,12 +126,13 @@ export function LeadsBoard() {
 
   async function applyStatus(next: string) {
     if (next === 'lost' && leads.some((lead) => selected.includes(lead._id) && lead.status !== 'lost')) { setLostDialogOpen(true); return; }
+    if (next === 'skipped' && leads.some((lead) => selected.includes(lead._id) && lead.status !== 'skipped')) { setSkippedDialogOpen(true); return; }
     await applyStatusConfirmed(next);
   }
 
-  async function applyStatusConfirmed(next: string, lostReason?: string, lostReasonNote?: string) {
+  async function applyStatusConfirmed(next: string, lostReason?: string, lostReasonNote?: string, skipReason?: string, skipReasonNote?: string) {
     await runBulk((lead) => {
-      return updateLeadStatus(lead._id, { status: next, lostReason, lostReasonNote });
+      return updateLeadStatus(lead._id, { status: next, lostReason, lostReasonNote, skipReason, skipReasonNote });
     });
     setLostDialogOpen(false);
   }
@@ -237,7 +240,7 @@ export function LeadsBoard() {
                             {canUpdate && <input className="checkbox" type="checkbox" aria-label={`Chọn ${lead.businessName}`} checked={selected.includes(lead._id)} onChange={() => setSelected((current) => current.includes(lead._id) ? current.filter((item) => item !== lead._id) : [...current, lead._id])} />}
                           </td>
                           <td className="cell-name"><b>{lead.businessName} {isAdmin && lead.suspectedDuplicate && <span className="badge badge--muted">Nghi trùng</span>}</b><span>{place || '—'}</span></td>
-                          <td><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span>{lead.awaitingQuoteReply && <small className="status-pill status-quoted">Đã gửi báo giá, chờ khách</small>}</td>
+                          <td><span className={`badge badge--${lead.status}`} title={lead.status === 'skipped' ? `${lead.skipReason ?? 'Bỏ qua'}${lead.skipReasonNote ? `: ${lead.skipReasonNote}` : ''}` : undefined}>{statusLabel(lead.status)}</span>{lead.awaitingQuoteReply && <small className="status-pill status-quoted">Đã gửi báo giá, chờ khách</small>}</td>
                           <td><SourceText source={lead.source} /></td>
                           <td><span>{lead.phone || lead.whatsapp || '—'}</span>{(lead.phoneE164 || lead.whatsappE164) && <small className="muted" style={{ display: 'block' }}>WhatsApp: {lead.phoneE164 || lead.whatsappE164}</small>}{lead.recommendedChannel && <small className="muted" style={{ display: 'block' }}>Kênh nên dùng: {lead.recommendedChannel === 'instagram' ? 'Instagram' : lead.recommendedChannel === 'whatsapp' ? 'WhatsApp' : lead.recommendedChannel === 'phone' ? 'Điện thoại' : lead.recommendedChannel === 'email' ? 'Email' : 'Website'}</small>}{lead.previouslyContacted && <small className="muted" style={{ display: 'block' }}>Đã từng liên hệ</small>}{lead.phoneNeedsReview && <span className="badge badge--interested" style={{ marginLeft: 6 }}>SĐT cần kiểm tra</span>} <ContactDots lead={lead} /></td>
                         </tr>
@@ -251,6 +254,7 @@ export function LeadsBoard() {
           </section>
         )}
         {lostDialogOpen && <LostReasonDialog noOutbound={selected.length > 0 && selected.every((id) => { const lead = leads.find((row) => row._id === id); return Boolean(lead && !lead.firstContactAt && !lead.lastContactedAt && !lead.contactedChannels?.length); })} onClose={() => setLostDialogOpen(false)} onConfirm={(reason, note) => applyStatusConfirmed('lost', reason, note)} />}
+        {skippedDialogOpen && <SkippedReasonDialog onClose={() => setSkippedDialogOpen(false)} onConfirm={(reason, note) => applyStatusConfirmed('skipped', undefined, undefined, reason, note)} />}
       </div>
       {openId && <LeadDrawer id={openId} onClose={() => setOpenId(null)} onUpdated={(lead) => setLeads((current) => current.map((item) => item._id === lead._id ? lead : item))} />}
       {creating && (

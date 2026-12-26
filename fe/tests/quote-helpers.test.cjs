@@ -56,8 +56,8 @@ test('mass quantity conversion keeps the same weight across unit changes', () =>
   assert.deepEqual(convertQuoteItemUnit({ table: 2, quantity: 3, unit: 'pcs' }, 'kg'), { table: 2, quantity: 1, unit: 'kg' });
 });
 
-test('initial quote destination commits the visible United States and its market group', () => {
-  assert.deepEqual(initialQuoteDestination(), { country: 'US', group: 'A' });
+test('initial quote destination stays empty until a destination is provided', () => {
+  assert.deepEqual(initialQuoteDestination(), { country: '', group: '' });
 });
 
 test('country input follows selected country unless a search is active', () => {
