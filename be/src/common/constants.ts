@@ -10,6 +10,13 @@ export const LEAD_STATUSES = [
 
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
+export const LEAD_SKIP_REASONS = [
+  'IG không tồn tại',
+  'Whatsapp không tồn tại',
+  'IG và Whatsapp không tồn tại',
+  'Khác',
+] as const;
+
 /** Legacy values kept readable until the system-of-record migration rewrites them. */
 export const LEGACY_LEAD_STATUSES = ['qualified', 'assigned', 'drafted', 'approved', 'quoted', 'sample', 'converted', 'archived'] as const;
 

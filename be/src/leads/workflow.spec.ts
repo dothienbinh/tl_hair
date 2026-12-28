@@ -1,6 +1,8 @@
 import { ForbiddenException, BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { LeadsService } from './leads.service';
 import { LeadsController, SalesApiController } from './leads.controller';
+import { validate } from 'class-validator';
+import { UpdateLeadStatusDto } from './dto/update-lead-status.dto';
 
 const actor = { kind: 'user', id: 'sales-a', role: 'sales_lead', scopes: [], label: 'Sales A' } as const;
 const admin = { ...actor, id: 'admin-1', role: 'admin' as const, label: 'Admin' };
@@ -825,6 +827,25 @@ describe('sales lead workflow', () => {
     expect(lead.contacted_at).toEqual(lead.skipQuotaAt);
     expect(lead.contacted_by).toBe(actor.id);
     expect(lead.skipQuotaAt).toBeInstanceOf(Date);
+  });
+
+  it('accepts the combined missing-contact reason without a note through web and sales status handlers', async () => {
+    const reason = 'IG và Whatsapp không tồn tại';
+    const dto = Object.assign(new UpdateLeadStatusDto(), { status: 'skipped', skipReason: reason });
+    expect(await validate(dto)).toHaveLength(0);
+    expect(await validate(Object.assign(new UpdateLeadStatusDto(), { status: 'skipped', skipReason: 'Other' }))).toHaveLength(1);
+
+    const webLead: any = { _id: { toString: () => 'lead-skip-web' }, status: 'new', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const webService = createService(webLead);
+    await LeadsController.prototype.updateStatus.call({ leads: webService } as any, 'lead-skip-web', dto, actor as any);
+    expect(webLead).toMatchObject({ status: 'skipped', skipReason: reason });
+    expect(webLead.skipReasonNote).toBeUndefined();
+
+    const salesLead: any = { _id: { toString: () => 'lead-skip-sales-api' }, status: 'new', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
+    const salesService = createService(salesLead);
+    await SalesApiController.prototype.status.call({ leads: salesService } as any, 'lead-skip-sales-api', dto, actor as any);
+    expect(salesLead).toMatchObject({ status: 'skipped', skipReason: reason });
+    expect(salesLead.skipReasonNote).toBeUndefined();
   });
 
   it('keeps a skipped lead first-contact attribution and quota slot through reopen, outbound, and re-skip', async () => {

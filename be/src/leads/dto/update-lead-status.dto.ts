@@ -1,5 +1,5 @@
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
-import { LEAD_STATUSES } from '../../common/constants';
+import { LEAD_SKIP_REASONS, LEAD_STATUSES } from '../../common/constants';
 
 export class UpdateLeadStatusDto {
   @IsIn(LEAD_STATUSES, { message: 'Trạng thái khách hàng không hợp lệ' })
@@ -21,7 +21,7 @@ export class UpdateLeadStatusDto {
   lostReasonNote?: string;
 
   @IsOptional()
-  @IsIn(['IG không tồn tại', 'Whatsapp không tồn tại', 'Khác'], { message: 'Lý do Bỏ qua không hợp lệ' })
+  @IsIn(LEAD_SKIP_REASONS, { message: 'Lý do Bỏ qua không hợp lệ' })
   skipReason?: string;
 
   @IsOptional()

@@ -129,7 +129,10 @@ test("shows skipped reasons in lead status surfaces and requires a reason in the
   const dialog = fs.readFileSync(path.join(__dirname, "../components/skipped-reason-dialog.tsx"), "utf8");
   assert.match(system, /Lý do Bỏ qua: \{lead\.skipReason/);
   assert.match(board, /lead\.skipReason/);
-  assert.match(dialog, /IG không tồn tại/);
+  const reasons = dialog.match(/LEAD_SKIP_REASONS = \[([\s\S]*?)\] as const/)?.[1]
+    .match(/"([^"]+)"/g)?.map((reason) => reason.slice(1, -1));
+  assert.deepEqual(reasons, ["IG không tồn tại", "Whatsapp không tồn tại", "IG và Whatsapp không tồn tại", "Khác"]);
+  assert.match(dialog, /LEAD_SKIP_REASONS\.map/);
   assert.match(dialog, /disabled=\{!reason \|\| \(reason === "Khác" && !note\.trim\(\)\)/);
 });
 

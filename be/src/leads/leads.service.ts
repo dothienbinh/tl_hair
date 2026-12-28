@@ -6,7 +6,7 @@ import { ApifyService, DEFAULT_APIFY_SEARCH_STRINGS } from '../apify/apify.servi
 import { AssetsService } from '../assets/assets.service';
 import { AuditService } from '../audit/audit.service';
 import type { Actor } from '../auth/roles';
-import { canEnrichLead, canTransition, LEAD_STATUSES } from '../common/constants';
+import { canEnrichLead, canTransition, LEAD_SKIP_REASONS, LEAD_STATUSES } from '../common/constants';
 import { zonedDateKey, zonedDayRange } from '../common/zoned-day';
 import { inspectIdentity, matchFilter, matchedFields, normalizePlaceId, relatedFields, type LeadIdentity } from '../identity/dedupe';
 import { maskLead } from '../identity/privacy';
@@ -956,7 +956,7 @@ export class LeadsService implements OnModuleInit {
       if (!['new', 'contacted', 'replied', 'interested'].includes(lead.status)) {
         throw new BadRequestException('Chỉ có thể bỏ qua khách Mới, Đã liên hệ, Đã phản hồi hoặc Quan tâm');
       }
-      if (!['IG không tồn tại', 'Whatsapp không tồn tại', 'Khác'].includes(input.skipReason?.trim() ?? '')) {
+      if (!(LEAD_SKIP_REASONS as readonly string[]).includes(input.skipReason?.trim() ?? '')) {
         throw new BadRequestException('Cần chọn lý do Bỏ qua');
       }
       if (input.skipReason!.trim() === 'Khác' && !input.skipReasonNote?.trim()) {
