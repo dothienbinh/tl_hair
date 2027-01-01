@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Info } from "lucide-react";
+import { Info, RefreshCw } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -521,8 +521,8 @@ export function SystemLeads() {
     <AppShell
       title="Khách hàng"
       actions={
-        <button className="btn btn--secondary" onClick={() => void load()}>
-          Làm mới danh sách
+        <button className="btn btn--secondary" onClick={() => void load()} aria-label="Làm mới danh sách">
+          <RefreshCw size={16} />Làm mới danh sách
         </button>
       }
     >
@@ -742,6 +742,7 @@ export function SystemLeadDetail() {
   const [orderCurrency, setOrderCurrency] = useState("USD");
   const [lostDialogOpen, setLostDialogOpen] = useState(false);
   const [skippedDialogOpen, setSkippedDialogOpen] = useState(false);
+  const [mobileStatusOpen, setMobileStatusOpen] = useState(false);
   const [dncReasons, setDncReasons] = useState(["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
   const [error, setError] = useState("");
   const [dncReason, setDncReason] = useState("");
@@ -791,6 +792,7 @@ export function SystemLeadDetail() {
   const admin = session?.role === "admin";
   const canSell = admin || session?.role === "sales_lead";
   const ownsLead = Boolean(lead?.ownerId && lead.ownerId === session?.id);
+  const canSkipLead = Boolean(admin || (lead?.status === "new" && SALES_TRANSITIONS[lead.status]?.includes("skipped")));
   const inboundAvailable = Boolean(lead && !lead.doNotContact && canSell && (admin || ownsLead || (!lead.ownerId && (!lead.holdBy || lead.holdBy === session?.id))));
   const canSendOutbound = Boolean(lead && !lead.doNotContact && !["lost", "skipped"].includes(lead.status) && (admin || (canSell && (lead.ownerId ?? lead.holdBy) === session?.id)));
   useEffect(() => {
@@ -978,7 +980,7 @@ export function SystemLeadDetail() {
   const anyDirectionAllowed = inboundAvailable || canSendOutbound;
   const canLog = hasRecordPermission && !firstContactLocked;
   return (
-    <AppShell title="" heading={<div className="detail-page-header"><Link href={leadsListUrl} scroll={false} className="outline-button back-button">← Quay lại</Link></div>}>
+    <AppShell title="" heading={<div className="detail-page-header"><Link href={leadsListUrl} scroll={false} className="outline-button back-button" aria-label="Quay lại khách hàng">← Quay lại</Link><span className="detail-page-header__name">{lead.businessName}</span></div>}>
       <div className="page-body detail-page">
         {error && <p className="notice">{error}</p>}
         {(lead.hiddenAsDuplicate || lead.suspectedDuplicate) && <section className="screen-card duplicate-label"><strong>{lead.suspectedDuplicate ? 'Nghi trùng' : 'Bản trùng'}</strong><p>{lead.suspectedDuplicate ? `Tiêu chí: ${(lead.suspectedDuplicateCriteria ?? ['name', 'city']).join(', ')}` : `Khách chính: ${lead.duplicateMatches?.find((item) => item.id === lead.duplicateOf)?.businessName ?? lead.duplicateOf}`}</p>{lead.duplicateOf && <Link className="link" href={`/leads/${lead.duplicateOf}`}>Mở khách chính</Link>}{admin && <button className="outline-button" type="button" onClick={() => void clearDuplicateLabel(lead._id).then((updated) => { setLead(updated); notifyToast("Đã bỏ nhãn trùng."); invalidateCache('leads'); invalidateCache('outreach'); invalidateCache('overview'); }).catch(() => setError('Không bỏ được nhãn trùng.'))}>Bỏ nhãn trùng</button>}</section>}
@@ -1279,6 +1281,8 @@ export function SystemLeadDetail() {
           </form>
         </section>
       </div>
+      {canSell && <div className="lead-mobile-actions" aria-label="Thao tác khách hàng">{(lead.canClaim || lead.inQueue) && !lead.ownerId && !lead.holdBy ? <button className="lead-mobile-actions__claim" type="button" onClick={() => void claim()}>Nhận khách</button> : <><button type="button" onClick={() => { setEntryDirection(canSendOutbound ? "outbound" : "inbound"); document.getElementById("lead-conversation-entry")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Ghi tin</button><Link href={`/bao-gia?leadId=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link><button type="button" disabled={!canSkipLead} aria-disabled={!canSkipLead} onClick={() => { if (canSkipLead) setSkippedDialogOpen(true); }}>Bỏ qua</button><button className="lead-mobile-actions__primary" type="button" onClick={() => setMobileStatusOpen(true)}>Đổi trạng thái</button></>}</div>}
+      {mobileStatusOpen && <div className="lost-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileStatusOpen(false); }}><section className="lost-dialog lead-status-sheet" role="dialog" aria-modal="true" aria-labelledby="mobile-lead-status-title"><h2 id="mobile-lead-status-title">Đổi trạng thái</h2>{STATUSES.filter((status) => status !== "new" || ["lost", "skipped"].includes(lead.status)).map((status) => { const disabled = !canSell || (!admin && !SALES_TRANSITIONS[lead.status]?.includes(status)) || status === lead.status || (status === "new" && !admin); return <div className="lead-status-sheet__item" key={status}><button className="lead-status-sheet__option" type="button" disabled={disabled} onClick={() => { setMobileStatusOpen(false); void changeStatus(status); }}>{statusLabel(status)}{status === lead.status && <small> (hiện tại)</small>}</button>{status === "skipped" && !admin && !canSkipLead && <small className="lead-status-sheet__reason">Chỉ Bỏ qua khách ở trạng thái Mới.</small>}</div>; })}<button className="lost-dialog__cancel" type="button" onClick={() => setMobileStatusOpen(false)}>Hủy</button></section></div>}
       {lostDialogOpen && <LostReasonDialog noOutbound={!messages.some((message) => ['outbound', 'sent'].includes(message.direction))} onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
       {skippedDialogOpen && <SkippedReasonDialog onClose={() => setSkippedDialogOpen(false)} onConfirm={saveSkipped} />}
     </AppShell>

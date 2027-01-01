@@ -13,6 +13,7 @@ import {
   Calculator,
   Tag,
   MessageSquareText,
+  MoreHorizontal,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -273,6 +274,23 @@ function ShellFrame({
         </header>
         <ShellContext.Provider value={shellContext}>{children}</ShellContext.Provider>
       </main>
+      <nav className="mobile-tabbar" aria-label="Điều hướng chính">
+        {(salesTraining ? [
+          { href: "/bao-gia", label: "Báo giá", icon: Calculator },
+          { href: "/mau-tin", label: "Mẫu tin", icon: MessageSquareText },
+          { href: "/them", label: "Thêm", icon: MoreHorizontal },
+        ] : [
+          { href: "/", label: "Tổng quan", icon: LayoutDashboard },
+          { href: leadsListUrl, activeHref: "/leads", label: "Khách hàng", icon: Users },
+          { href: "/bao-gia", label: "Báo giá", icon: Calculator },
+          { href: "/theo-doi-sales", label: "Theo dõi", icon: Activity },
+          { href: "/them", label: "Thêm", icon: MoreHorizontal },
+        ]).filter((item) => salesTraining || item.href === "/them" || canAccessNav(session?.role ?? "", (item.activeHref ?? item.href) as NavHref)).map((item) => {
+          const Icon = item.icon;
+          const isActive = item.href === "/them" ? pathname === "/them" || pathname === "/change-password" || links.some((link) => link.href !== "/" && pathname.startsWith(link.href)) && !["/leads", "/bao-gia", "/theo-doi-sales"].some((href) => pathname.startsWith(href)) : active(item.activeHref ?? item.href);
+          return <Link key={item.label} href={item.href} className={`mobile-tabbar__item${isActive ? " is-active" : ""}`} aria-current={isActive ? "page" : undefined}><Icon size={22} strokeWidth={1.8}/><span>{item.label}</span></Link>;
+        })}
+      </nav>
     </div>
   );
 }

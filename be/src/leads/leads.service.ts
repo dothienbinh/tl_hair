@@ -931,6 +931,11 @@ export class LeadsService implements OnModuleInit {
     if (actor.role !== 'admin' && !canTransition(lead.status, input.status)) {
       throw new BadRequestException('Không thể chuyển khách hàng sang trạng thái này');
     }
+    // Re-submitting skipped is an idempotent no-op. Preserve the original
+    // skip metadata and avoid writing a duplicate status history event.
+    if (lead.status === 'skipped' && input.status === 'skipped') {
+      return this.present(lead, actor);
+    }
     const previous = lead.status;
     if (previous !== input.status) {
       const changedAt = this.now();

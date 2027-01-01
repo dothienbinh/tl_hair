@@ -8,12 +8,15 @@ import './design-extra.css';
 import './phase-two.css';
 import './pricing.css';
 import './sales-tracking.css';
+import './mobile.css';
 
 export const metadata: Metadata = {
   title: 'TL Hair',
   description: 'Khách hàng và báo cáo của TL Hair.',
   icons: { icon: '/logo-icon.svg' },
 };
+
+export const viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

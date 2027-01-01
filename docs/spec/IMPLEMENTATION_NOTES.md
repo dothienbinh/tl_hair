@@ -1,5 +1,16 @@
 # Ghi chú triển khai
 
+## Mobile v1 — 01/01/2027
+
+- `AppShell` dùng thanh tab 5 mục ở ≤720px; `/them` tổng hợp liên kết theo quyền và có Đổi mật khẩu/Đăng xuất. Sales đang tạm dừng có Báo giá, Mẫu tin, Thêm.
+- Danh sách khách có thẻ mobile với nút Nhận khách/Mở. Chi tiết khách có thanh thao tác cố định và sheet đổi trạng thái; sheet Bỏ qua dùng đủ bốn lý do, yêu cầu ghi chú với Khác.
+- `/cai-dat-gia` ở ≤1023px hiển thị dữ liệu chỉ đọc qua bốn tab và liên kết Mở Báo giá; màn cấu hình desktop được giữ nguyên. Không thay đổi API hay schema.
+- CSS responsive chung xử lý font nhập 16px, vùng chạm, safe area, nav/dialog z-index, bảng/card, và bố cục dashboard/quote/settings trên mobile.
+- Báo giá đã lưu định dạng ngày qua `formatDateOnly` để luôn có dd/mm/yyyy.
+- Backend `skipped → skipped` là no-op; giữ toàn bộ metadata Bỏ qua và không tạo `status_event` mới.
+- Kiểm tra: 386 test BE và 115 test FE; build BE/FE thành công. Playwright Chromium đã quét 16 route, 2 vai trò mẫu và 5 viewport (360/390/430/768/1280px), tạo 160 ảnh; bộ quét không ghi nhận lỗi. API được stub với dữ liệu tổng hợp để không dùng dữ liệu production. Đã kiểm tra tràn ngang, input dưới 16px, nav mobile, nút thao tác chi tiết khách, filter/status sheet và quyền chỉ đọc của bảng giá dưới 1024px.
+- Sandbox từ chối ghi `/home/dothienbinh/tlhair/screenshots-mobile/` vì thư mục nằm ngoài vùng ghi; ảnh được lưu tại `/tmp/screenshots-mobile/`.
+
 ## Thứ tự danh sách Mới và nhãn bản trùng
 
 - Mọi hàng đợi Mới dùng `potentialScore` (fallback `score`) giảm dần, `createdAt` mới nhất trước, `reviewsCount` giảm dần (thiếu/null đứng cuối), rồi `businessName` tăng dần với MongoDB collation `locale: 'vi'`. Aggregation tính khóa điểm và số đánh giá để giữ đúng fallback/null-last; index bổ trợ `lead_new_queue_sort` trên `{ status, potentialScore, createdAt, reviewsCount, businessName }`.

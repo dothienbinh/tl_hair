@@ -7,6 +7,7 @@ import { vpnStatusView, type VpnCheckResult } from "../lib/vpn-status";
 export function VpnStatusControl() {
   const [state, setState] = useState<"loading" | "result" | "error">("loading");
   const [result, setResult] = useState<VpnCheckResult>();
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const check = useCallback(async () => {
     setState("loading");
@@ -34,6 +35,8 @@ export function VpnStatusControl() {
       <button type="button" className="vpn-status__button" onClick={() => void check()} disabled={state === "loading"}>
         {state === "loading" ? "Đang kiểm tra…" : "Kiểm tra VPN"}
       </button>
+      <button type="button" className="vpn-status__mobile-trigger" onClick={() => setDetailsOpen(true)} aria-label={`Chi tiết VPN: ${view.label}`}>{view.label}</button>
+      {detailsOpen && <div className="lost-dialog-backdrop vpn-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailsOpen(false); }}><section className="lost-dialog vpn-detail-sheet" role="dialog" aria-modal="true" aria-label="Trạng thái VPN"><h2>Trạng thái VPN</h2><strong>{view.icon} {view.label}</strong>{view.detail && <p>{view.detail}</p>}{view.client && <p>IP / ISP: {view.client}</p>}<div className="lost-dialog__actions"><button className="lost-dialog__cancel" type="button" onClick={() => setDetailsOpen(false)}>Đóng</button><button className="lost-dialog__confirm" type="button" disabled={state === "loading"} onClick={() => void check()}>Kiểm tra VPN</button></div></section></div>}
     </div>
   );
 }

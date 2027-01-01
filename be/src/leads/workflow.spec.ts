@@ -42,6 +42,36 @@ function createService(lead: Record<string, any>) {
 }
 
 describe('sales lead workflow', () => {
+  it('treats skipped to skipped as a no-op and preserves skip metadata', async () => {
+    const skippedAt = new Date('2026-12-01T08:00:00.000Z');
+    const lead: any = {
+      _id: { toString: () => 'lead-already-skipped' },
+      status: 'skipped',
+      ownerId: admin.id,
+      skipReason: 'Khác',
+      skipReasonNote: 'Không có tài khoản liên hệ',
+      skippedBy: 'sales-a',
+      skippedByLabel: 'Sales A',
+      skippedAt,
+      skipQuotaAt: skippedAt,
+      skipQuotaBy: 'sales-a',
+      skipAccessBy: 'sales-a',
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = createService(lead);
+    service.present = jest.fn(() => ({ ...lead }));
+
+    const result = await service.updateStatus('lead-already-skipped', { status: 'skipped' }, admin);
+
+    expect(result).toMatchObject({
+      status: 'skipped', skipReason: 'Khác', skipReasonNote: 'Không có tài khoản liên hệ',
+      skippedBy: 'sales-a', skippedByLabel: 'Sales A', skippedAt,
+      skipQuotaAt: skippedAt, skipQuotaBy: 'sales-a', skipAccessBy: 'sales-a',
+    });
+    expect(lead.save).not.toHaveBeenCalled();
+    expect(service.rememberStatus).not.toHaveBeenCalled();
+  });
+
   it('rejects outbound notes on lost leads and warns while preserving lost inbound notes', async () => {
     const lead = { _id: { toString: () => 'lead-lost' }, status: 'lost', ownerId: actor.id, save: jest.fn().mockResolvedValue(undefined) };
     const service = createService(lead);

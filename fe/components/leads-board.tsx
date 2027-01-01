@@ -4,7 +4,7 @@ import { Globe, Mail, MessageCircle, Phone, Plus, RefreshCw, Search, Upload } fr
 import { IgIcon } from './ig-icon';
 import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ApiError, createLead, getAllLeads, updateLeadStatus, type Lead } from '../lib/api';
+import { ApiError, claimLead, createLead, getAllLeads, updateLeadStatus, type Lead } from '../lib/api';
 import { lacksUsableContact } from '../lib/channels';
 import { LEAD_STATUSES, countryName, isOpenLead, sourceLabel, statusLabel } from '../lib/presentation';
 import { useSession } from './auth-gate';
@@ -35,6 +35,7 @@ export function LeadsBoard() {
   const [source, setSource] = useState('all');
   const [country, setCountry] = useState('all');
   const [phoneReview, setPhoneReview] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [chip, setChip] = useState<Chip>(readChip(params.get('chip')));
   const [tab, setTab] = useState(params.get('tab') === 'imports' ? 'imports' : 'customers');
   const [selected, setSelected] = useState<string[]>([]);
@@ -94,6 +95,7 @@ export function LeadsBoard() {
   const { currentPage, pageSize, pageItems: pageLeads, setPage } = pagination;
   const pageIds = pageLeads.map((lead) => lead._id);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
+  const activeFilterCount = Number(status !== 'all') + Number(source !== 'all') + Number(country !== 'all') + Number(phoneReview);
 
   function remember(nextChip: Chip, nextTab: string) {
     const url = new URL(window.location.href);
@@ -135,6 +137,11 @@ export function LeadsBoard() {
       return updateLeadStatus(lead._id, { status: next, lostReason, lostReasonNote, skipReason, skipReasonNote });
     });
     setLostDialogOpen(false);
+  }
+
+  async function receiveLead(id: string) {
+    try { await claimLead(id); setNotice('Đã nhận khách.'); await load(); }
+    catch (cause) { setNotice(cause instanceof ApiError ? cause.message : 'Không thể nhận khách này.'); }
   }
 
   async function addLead(event: FormEvent<HTMLFormElement>) {
@@ -180,6 +187,7 @@ export function LeadsBoard() {
           <section className="card list-card">
             <div className="toolbar">
               <label className="search"><Search size={16} /><input className="input" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, thành phố, số điện thoại…" /></label>
+              <button className="mobile-filter-trigger" type="button" onClick={() => setFiltersOpen(true)}>Bộ lọc ({activeFilterCount})</button>
               <span className="spacer" />
               <select className="select select--auto" aria-label="Trạng thái" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
                 <option value="all">Trạng thái</option>
@@ -198,6 +206,7 @@ export function LeadsBoard() {
                 <option value="1">SĐT cần kiểm tra</option>
               </select>
             </div>
+            {filtersOpen && <div className="lost-dialog-backdrop mobile-filter-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setFiltersOpen(false); }}><section className="lost-dialog mobile-filter-sheet" role="dialog" aria-modal="true" aria-labelledby="lead-filter-title"><h2 id="lead-filter-title">Bộ lọc khách hàng</h2><label className="lost-dialog__field">Trạng thái<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Tất cả trạng thái</option>{LEAD_STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}</select></label><label className="lost-dialog__field">Nguồn<select value={source} onChange={(event) => setSource(event.target.value)}><option value="all">Mọi nguồn</option>{sources.map((item) => <option value={item} key={item}>{item}</option>)}</select></label><label className="lost-dialog__field">Thị trường<select value={country} onChange={(event) => setCountry(event.target.value)}><option value="all">Tất cả quốc gia</option>{countries.map((item) => <option value={item} key={item}>{countryName(item)}</option>)}</select></label><label className="mobile-filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => setPhoneReview(event.target.checked)} /> SĐT cần kiểm tra</label><div className="lost-dialog__actions"><button className="lost-dialog__cancel" type="button" onClick={() => { setStatus('all'); setSource('all'); setCountry('all'); setPhoneReview(false); }}>Xoá lọc</button><button className="lost-dialog__confirm" type="button" onClick={() => { setPage(1); setFiltersOpen(false); }}>Xem {filtered.length} khách</button></div></section></div>}
             <div className="toolbar toolbar--chips">
               <div className="chips">
                 {chips.map((item) => (
@@ -219,6 +228,7 @@ export function LeadsBoard() {
               </div>
             )}
             {loading ? <LoadingPanel /> : error ? <p className="empty">{error}</p> : pageLeads.length ? (
+              <>
               <div className="table-wrap list-scroll-region">
                 <table className="table">
                   <thead>
@@ -249,6 +259,18 @@ export function LeadsBoard() {
                   </tbody>
                 </table>
               </div>
+              <div className="mobile-lead-cards">
+                {pageLeads.map((lead) => {
+                  const place = [lead.city, countryName(lead.countryInfo?.code || lead.countryCode || lead.countryInfo?.name || lead.country)].filter(Boolean).join(', ');
+                  return <article className="mobile-lead-card" key={lead._id}>
+                    <div className="mobile-lead-card__head"><strong>{lead.businessName}</strong><span className="badge badge--muted">{lead.potentialScore ?? lead.score ?? '—'}</span></div>
+                    <p>{lead.type || 'Khách hàng'}{place ? ` · ${place}` : ''}</p>
+                    <div className="mobile-lead-card__meta"><span className={`badge badge--${lead.status}`}>{statusLabel(lead.status)}</span><span>{sourceLabel(lead.source)}</span></div>
+                    <div className="mobile-lead-card__foot"><span>{lead.ownerLabel ? `Đang giữ · ${lead.ownerLabel}` : 'Chưa ai giữ'}</span><button className="btn btn--primary" type="button" onClick={() => lead.canClaim ? void receiveLead(lead._id) : setOpenId(lead._id)}>{lead.canClaim ? 'Nhận khách' : 'Mở'}</button></div>
+                  </article>;
+                })}
+              </div>
+              </>
             ) : <p className="empty">Không có khách nào khớp bộ lọc.</p>}
             {filtered.length > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} onPageSizeChange={pagination.setPageSize} />}
           </section>
