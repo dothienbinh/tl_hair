@@ -133,7 +133,8 @@ export function formatDate(value?: string) {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: APP_TZ }).format(date);
+  const parts = zonedParts(date);
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 export function formatDateOnly(value?: string) {
@@ -155,7 +156,7 @@ export function formatClock(value?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   const parts = zonedParts(date);
-  return `${parts.day}/${parts.month}, ${parts.hour}:${parts.minute}`;
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 const regionNames = new Intl.DisplayNames(['vi'], { type: 'region' });
@@ -350,10 +351,11 @@ function zonedParts(date: Date) {
     timeZone: APP_TZ,
     day: '2-digit',
     month: '2-digit',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  }).formatToParts(date).map(({ type, value }) => [type, value])) as { day: string; month: string; hour: string; minute: string };
+  }).formatToParts(date).map(({ type, value }) => [type, value])) as { day: string; month: string; year: string; hour: string; minute: string };
 }
 
 export function formatDay(value?: string) {

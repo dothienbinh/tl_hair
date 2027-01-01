@@ -72,7 +72,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (passwordChangeRequired && pathname === '/change-password') return children;
   if (!user) return <p className="page-content">Đang kiểm tra phiên đăng nhập…</p>;
   const salesTraining = salesPaused && user.role === 'sales_lead' && !user.mustChangePassword;
-  const trainingAllowed = pathname === '/change-password' || pathname === '/mau-tin' || pathname === '/bao-gia';
+  const trainingAllowed = pathname === '/change-password' || pathname === '/mau-tin' || pathname === '/bao-gia' || pathname === '/them';
   if (salesTraining && !trainingAllowed) return <main className="page-content"><section className="sales-training-blocked"><h1>Sales đang tạm dừng</h1><p>Sales đang tạm dừng, vui lòng chờ admin bật lại.</p><a href="/bao-gia">Mở máy tính báo giá</a></section></main>;
 
   const outsideShell = pathname === '/change-password';

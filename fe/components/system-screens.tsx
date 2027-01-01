@@ -499,8 +499,10 @@ export function SystemLeads() {
           .includes(query.toLowerCase()),
     );
   const pagination = useListPagination(filtered);
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(30);
   const activeFilterCount = activeLeadFilterCount({ status, country, market, channel: channelFilter, duplicates, includeDoNotContact, phoneReview });
   useEffect(() => { pagination.setPage(1); }, [filterUrl]);
+  useEffect(() => { setMobileVisibleCount(30); }, [filterUrl, query]);
   const canClaim = session?.role === "admin" || session?.role === "sales_lead";
   async function claim(lead: Lead) {
     try {
@@ -526,7 +528,7 @@ export function SystemLeads() {
         </button>
       }
     >
-      <div className="page-body list-page">
+      <div className="page-body list-page leads-page">
         {error && <p className="notice">{error}</p>}
         <p className="outreach-quota-line leads-quota-line">{session?.role === "admin" ? "Admin không giới hạn" : limits ? `Đã nhận ${limits.used}/${limits.limit} hôm nay` : <SkeletonBlock />}</p>
         <div className="toolbar">
@@ -705,6 +707,20 @@ export function SystemLeads() {
             <p className="screen-card subtle">Không có khách phù hợp bộ lọc.</p>
           )}
         </div>
+        <div className="leads-mobile-cards">
+          {filtered.slice(0, mobileVisibleCount).map((lead) => {
+            const place = [lead.city, lead.countryInfo?.name || countryName(lead.countryCode || lead.country)].filter(Boolean).join(" · ");
+            const mayClaim = lead.status === "new" && !lead.doNotContact && canClaim && lead.canClaim;
+            return <article className="leads-mobile-card" key={lead._id}>
+              <header><Link href={`/leads/${lead._id}`} scroll={false}>{lead.businessName}</Link><LeadListScore lead={lead} /></header>
+              <p>{categoryLabel(lead.type || lead.customerType) || "Khách hàng"}{place ? ` · ${place}` : ""}</p>
+              <div className="leads-mobile-card__meta"><StatusBadge lead={lead} />{lead.awaitingQuoteReply && <span className="status-pill status-quoted">Chờ khách</span>}{lead.hiddenAsDuplicate && <span className="badge badge--muted">Bản trùng</span>}</div>
+              <small>{lead.holdBy ? `Đang giữ · ${lead.holdByLabel || "Sales"} · còn ${hoursText(lead.holdUntil)}` : lead.ownerLabel ? `Đang giữ · ${lead.ownerLabel}` : "Chưa ai giữ"}</small>
+              <footer>{mayClaim ? <button className="primary-button" type="button" disabled={session?.role !== "admin" && Boolean(limits && limits.used >= limits.limit)} onClick={() => void claim(lead)}>Nhận khách</button> : <Link className="outline-button" href={`/leads/${lead._id}`} scroll={false}>Mở</Link>}</footer>
+            </article>;
+          })}
+        </div>
+        {filtered.length > mobileVisibleCount && <button className="leads-mobile-more" type="button" onClick={() => setMobileVisibleCount((count) => count + 30)}>Xem thêm 30 khách</button>}
         {filtered.length > 0 && <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={filtered.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />}
       </div>
     </AppShell>
@@ -743,6 +759,8 @@ export function SystemLeadDetail() {
   const [lostDialogOpen, setLostDialogOpen] = useState(false);
   const [skippedDialogOpen, setSkippedDialogOpen] = useState(false);
   const [mobileStatusOpen, setMobileStatusOpen] = useState(false);
+  const [mobileComposerOpen, setMobileComposerOpen] = useState(false);
+  const [mobileDetailTab, setMobileDetailTab] = useState<"overview" | "exchange" | "quotes" | "orders" | "notes">("overview");
   const [dncReasons, setDncReasons] = useState(["Khách yêu cầu không liên hệ", "Thông tin không phù hợp", "Khác"]);
   const [error, setError] = useState("");
   const [dncReason, setDncReason] = useState("");
@@ -789,6 +807,18 @@ export function SystemLeadDetail() {
     entryChannelManuallyChanged.current = false;
     void load();
   }, [id]);
+  useEffect(() => {
+    if (!mobileStatusOpen && !mobileComposerOpen && !skippedDialogOpen && !lostDialogOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (mobileComposerOpen) setMobileComposerOpen(false);
+      else if (mobileStatusOpen) setMobileStatusOpen(false);
+      else if (skippedDialogOpen) setSkippedDialogOpen(false);
+      else if (lostDialogOpen) setLostDialogOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileStatusOpen, mobileComposerOpen, skippedDialogOpen, lostDialogOpen]);
   const admin = session?.role === "admin";
   const canSell = admin || session?.role === "sales_lead";
   const ownsLead = Boolean(lead?.ownerId && lead.ownerId === session?.id);
@@ -892,7 +922,7 @@ export function SystemLeadDetail() {
     }
   }
   async function logExchange() {
-    if (!entryText.trim()) return;
+    if (!entryText.trim()) return false;
     try {
       const result = await logLeadMessage(id, {
         direction: entryDirection,
@@ -906,8 +936,10 @@ export function SystemLeadDetail() {
       setEntryOccurredAt("");
       setError("");
       await load();
+      return true;
     } catch (cause) {
       setError(messageErrorText(cause));
+      return false;
     }
   }
   async function copyTemplate() {
@@ -1030,8 +1062,11 @@ export function SystemLeadDetail() {
             <button className="outline-button" type="button" disabled={!canSendOutbound || !selectedTemplateId || firstContactLocked} title={!canSendOutbound ? outboundDisabledReason : firstContactLocked ? kpiCounterText(limits?.used ?? 0, limits?.limit ?? 20) : !selectedTemplateId ? "Chọn mẫu tin trước" : undefined} onClick={() => void markDirectMessage()}>Đánh dấu đã DM</button>
           </div>
         </section>
-        <div className="screen-grid cols-2">
-          <section className="screen-card">
+        <nav className="lead-detail-tabs" aria-label="Chi tiết khách">
+          {([['overview', 'Tổng quan'], ['exchange', `Trao đổi (${messages.length})`], ['quotes', `Báo giá (${quotes.length})`], ['orders', 'Đơn hàng'], ['notes', 'Ghi chú']] as const).map(([key, label]) => <button key={key} type="button" className={mobileDetailTab === key ? "is-active" : ""} aria-current={mobileDetailTab === key ? "page" : undefined} onClick={() => setMobileDetailTab(key)}>{label}</button>)}
+        </nav>
+        <div className="screen-grid cols-2 lead-detail-sections" data-mobile-tab={mobileDetailTab}>
+          <section className="screen-card" data-detail-tab="overview">
             <div className="contact-section-heading">
               <h2>Liên hệ</h2>
               {admin && !contactEditorOpen && <button className="outline-button" type="button" onClick={() => { setContactDraft({ phone: lead.phone ?? "", whatsapp: lead.whatsapp ?? "", instagramUrl: lead.instagramUrl ?? lead.instagramHandle ?? "", email: lead.email ?? "", website: lead.website ?? "", facebook: lead.facebook ?? "", address: lead.address ?? "", street: lead.street ?? "" }); setContactEditorOpen(true); }}>Chỉnh sửa</button>}
@@ -1065,7 +1100,7 @@ export function SystemLeadDetail() {
               />
             ))}
           </section>
-          <section className="screen-card">
+          <section className="screen-card" data-detail-tab="overview">
             <h2>Trạng thái và quyền liên hệ</h2>
             <label className="subtle">Cập nhật trạng thái</label>
             <div className="action-row">
@@ -1115,7 +1150,7 @@ export function SystemLeadDetail() {
               </button>
             )}
           </section>
-          <section className="screen-card">
+          <section className="screen-card" data-detail-tab="exchange">
             <h2>Nhật ký trao đổi</h2>
             {messages.map((m) => (
               <div className="history-row" key={m._id}>
@@ -1214,12 +1249,12 @@ export function SystemLeadDetail() {
               )}
             </div>
           </section>
-          <section className="screen-card">
+          <section className="screen-card" data-detail-tab="exchange">
             <h2>Lịch sử điểm</h2>
             {scoreHistory.length === 0 && <p className="subtle">Chưa có lịch sử điểm</p>}
             {scoreHistory.map((event, index) => <p className="history-line" key={`${event.at}-${index}`}>{event.oldScore} → {event.newScore} · {conversationActorLabel(event.actorType, event.actorLabel)} · {dateText(event.at)}</p>)}
           </section>
-          <section className="screen-card">
+          <section className="screen-card" data-detail-tab="quotes">
             <h2>Báo giá</h2>
             {quotes.map((quote) => <div className="history-row" key={quote._id}>
               <div><strong>{quote.quoteNumber ?? quote.lines.map((line) => line.product).join(", ") ?? "Báo giá"}</strong> · {formatMoney(quote.total, quote.currency)} · {dateText(quote.createdAt)} · Hạn {dateText(quote.validUntil)} · {quote.orderCreated ? "Đã tạo đơn" : "Chưa tạo đơn"}{quote.sentAt && <small className="history-line"> · Đã gửi {dateText(quote.sentAt)}</small>}</div>
@@ -1233,7 +1268,7 @@ export function SystemLeadDetail() {
             </div>)}
             {quotes.length === 0 && <p className="subtle">Chưa có báo giá.</p>}
           </section>
-          <section className="screen-card">
+          <section className="screen-card" data-detail-tab="orders">
             <h2>Đơn hàng</h2>
             {orders.map((order) => <div className="history-row" key={order._id}><span style={order.cancelled ? { textDecoration: "line-through", opacity: 0.65 } : undefined}>{order.lines.map((line) => `${line.product} · ${line.quantity} ${line.unit ?? ""} × ${formatMoney(line.unitPrice, order.currency)} = ${formatMoney(line.lineTotal ?? line.quantity * line.unitPrice, order.currency)}`).join("; ")} · {order.discount ? `Giảm giá ${formatMoney(order.discount, order.currency)} · ` : ""}{formatMoney(order.total, order.currency)} · {dateText(order.createdAt)}</span>{order.cancelled ? <> · <strong>Đã hủy</strong>{order.cancelReason ? `: ${order.cancelReason}` : ""}</> : admin && <><button className="outline-button" type="button" onClick={() => void editLeadOrder(order)}>Sửa đơn</button> <button className="outline-button" type="button" onClick={() => void cancelLeadOrder(order)}>Hủy đơn</button></>}</div>)}
             {orders.length === 0 && <p className="subtle">Chưa ghi nhận đơn hàng.</p>}
@@ -1244,7 +1279,7 @@ export function SystemLeadDetail() {
               <button className="outline-button" disabled={!orderProduct.trim() || !orderTotal || Number(orderTotal) <= 0} onClick={() => void saveOrder()}>Ghi nhận đơn</button>
             </div>}
           </section>
-          <section className="screen-card">
+          <section className="screen-card" data-detail-tab="exchange">
             <h2>Thay đổi trạng thái</h2>
             {history.length === 0 && <p className="subtle">Chưa có thay đổi trạng thái</p>}
             {history.map((event, i) => (
@@ -1281,7 +1316,8 @@ export function SystemLeadDetail() {
           </form>
         </section>
       </div>
-      {canSell && <div className="lead-mobile-actions" aria-label="Thao tác khách hàng">{(lead.canClaim || lead.inQueue) && !lead.ownerId && !lead.holdBy ? <button className="lead-mobile-actions__claim" type="button" onClick={() => void claim()}>Nhận khách</button> : <><button type="button" onClick={() => { setEntryDirection(canSendOutbound ? "outbound" : "inbound"); document.getElementById("lead-conversation-entry")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Ghi tin</button><Link href={`/bao-gia?leadId=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link><button type="button" disabled={!canSkipLead} aria-disabled={!canSkipLead} onClick={() => { if (canSkipLead) setSkippedDialogOpen(true); }}>Bỏ qua</button><button className="lead-mobile-actions__primary" type="button" onClick={() => setMobileStatusOpen(true)}>Đổi trạng thái</button></>}</div>}
+      {canSell && <div className="lead-mobile-actions" aria-label="Thao tác khách hàng">{(lead.canClaim || lead.inQueue) && !lead.ownerId && !lead.holdBy ? <button className="lead-mobile-actions__claim" type="button" onClick={() => void claim()}>Nhận khách</button> : <><button type="button" onClick={() => { setEntryDirection(canSendOutbound ? "outbound" : "inbound"); setMobileComposerOpen(true); }}>Ghi tin</button><Link href={`/bao-gia?leadId=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link><button type="button" disabled={!canSkipLead} aria-disabled={!canSkipLead} onClick={() => { if (canSkipLead) setSkippedDialogOpen(true); }}>Bỏ qua</button><button className="lead-mobile-actions__primary" type="button" onClick={() => setMobileStatusOpen(true)}>Đổi trạng thái</button></>}</div>}
+      {mobileComposerOpen && <div className="lost-dialog-backdrop mobile-composer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileComposerOpen(false); }}><form className="lost-dialog lead-compose-sheet" role="dialog" aria-modal="true" aria-labelledby="lead-compose-title" onSubmit={(event) => { event.preventDefault(); void logExchange().then((saved) => { if (saved) setMobileComposerOpen(false); }); }}><header><h2 id="lead-compose-title">Ghi tin</h2><button type="button" aria-label="Đóng" className="sheet-close" onClick={() => setMobileComposerOpen(false)}>×</button></header><div className="lead-compose-directions"><button type="button" className={entryDirection === "outbound" ? "is-active" : ""} disabled={!canSendOutbound} onClick={() => setEntryDirection("outbound")}>Mình đã gửi</button><button type="button" className={entryDirection === "inbound" ? "is-active" : ""} disabled={!inboundAvailable} onClick={() => setEntryDirection("inbound")}>Khách nhắn</button></div><label className="field-label">Kênh<select value={entryChannel} disabled={!canLog} onChange={(event) => setEntryChannel(event.target.value as "instagram" | "whatsapp" | "other")}><option value="instagram">Instagram</option><option value="whatsapp">WhatsApp</option><option value="other">Khác</option></select></label><label className="field-label">Nội dung<textarea value={entryText} disabled={!canLog} onChange={(event) => setEntryText(event.target.value)} placeholder="Ghi nội dung trao đổi đã diễn ra" /></label><div className="lead-datetime-control"><SharedDatePicker label="Ngày thực tế" value={entryOccurredAt.slice(0, 10)} onChange={(day) => setEntryOccurredAt(`${day}${entryOccurredAt.slice(10) || "T12:00"}`)} /><label className="field-label" htmlFor="mobile-message-occurred-time">Giờ<input id="mobile-message-occurred-time" type="time" value={entryOccurredAt.slice(11, 16)} disabled={!canLog} onChange={(event) => setEntryOccurredAt(`${entryOccurredAt.slice(0, 10)}T${event.target.value}`)} /></label></div><small className="muted">Để trống = bây giờ</small><footer><button className="outline-button" type="button" onClick={() => setMobileComposerOpen(false)}>Hủy</button><button className="primary-button" type="submit" disabled={!canLog || !entryText.trim()}>Ghi nhật ký</button></footer></form></div>}
       {mobileStatusOpen && <div className="lost-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileStatusOpen(false); }}><section className="lost-dialog lead-status-sheet" role="dialog" aria-modal="true" aria-labelledby="mobile-lead-status-title"><h2 id="mobile-lead-status-title">Đổi trạng thái</h2>{STATUSES.filter((status) => status !== "new" || ["lost", "skipped"].includes(lead.status)).map((status) => { const disabled = !canSell || (!admin && !SALES_TRANSITIONS[lead.status]?.includes(status)) || status === lead.status || (status === "new" && !admin); return <div className="lead-status-sheet__item" key={status}><button className="lead-status-sheet__option" type="button" disabled={disabled} onClick={() => { setMobileStatusOpen(false); void changeStatus(status); }}>{statusLabel(status)}{status === lead.status && <small> (hiện tại)</small>}</button>{status === "skipped" && !admin && !canSkipLead && <small className="lead-status-sheet__reason">Chỉ Bỏ qua khách ở trạng thái Mới.</small>}</div>; })}<button className="lost-dialog__cancel" type="button" onClick={() => setMobileStatusOpen(false)}>Hủy</button></section></div>}
       {lostDialogOpen && <LostReasonDialog noOutbound={!messages.some((message) => ['outbound', 'sent'].includes(message.direction))} onClose={() => setLostDialogOpen(false)} onConfirm={saveLost} />}
       {skippedDialogOpen && <SkippedReasonDialog onClose={() => setSkippedDialogOpen(false)} onConfirm={saveSkipped} />}
