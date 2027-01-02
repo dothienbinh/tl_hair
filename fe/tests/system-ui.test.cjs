@@ -206,7 +206,7 @@ test("catalog settings use the main page scroll and keep both cards at natural h
   const templateSettings = componentSource.slice(componentSource.indexOf("function TemplateSettings("), componentSource.indexOf("function CatalogSettings("));
 
   assert.match(templateSettings, /className="screen-card template-settings-card"/);
-  assert.match(componentSource, /className=\{`page-body list-page settings-page\$\{tab === "catalog" \? " settings-page--catalog" : ""\}`\}/);
+  assert.match(componentSource, /className=\{`page-body list-page settings-page\$\{tab === "catalog" \? " settings-page--catalog" : ""\}[\s\S]*?`\}/);
   assert.match(phaseTwoCss, /\.main:has\(\.settings-page--catalog\)\{[^}]*overflow-x:hidden;overflow-y:auto/);
   assert.match(phaseTwoCss, /\.main:has\(\.settings-page--catalog\)>\.settings-page--catalog\{[^}]*flex:0 0 auto;min-height:max-content;overflow:visible/);
   assert.match(phaseTwoCss, /\.settings-page--catalog>\.template-settings-card,\.settings-page--catalog>\.catalog-settings\{[^}]*flex:0 0 auto;min-height:auto;overflow:visible/);

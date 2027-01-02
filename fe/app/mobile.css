@@ -160,6 +160,13 @@
   .lead-detail-sections[data-mobile-tab="exchange"] [data-detail-tab]:not([data-detail-tab="exchange"]),
   .lead-detail-sections[data-mobile-tab="quotes"] [data-detail-tab]:not([data-detail-tab="quotes"]),
   .lead-detail-sections[data-mobile-tab="orders"] [data-detail-tab]:not([data-detail-tab="orders"]) { display: none !important; }
+  .lead-detail-sections[data-mobile-tab="notes"] [data-detail-tab]:not([data-detail-tab="notes"]) { display: none !important; }
+  .detail-header .page-eyebrow, .sales-tracking__eyebrow { display:none; }
+  .detail-page .outline-button, .detail-page .primary-button { min-height:44px; }
+  .lead-status-sheet { position:relative; padding-top:20px; }
+  .lead-status-sheet::before { content:""; display:block; width:36px; height:4px; margin:0 auto 12px; border-radius:99px; background:#c8cecf; }
+  .lead-status-sheet__header { display:flex; align-items:center; justify-content:space-between; }
+  .lead-status-sheet__header button { width:44px; height:44px; border:0; border-radius:50%; background:#f2f4f3; font-size:24px; }
   .detail-page .lead-note-card { display: none; }
   .detail-page:has(.lead-detail-tabs button.is-active:last-child) .lead-note-card { display: block; }
   .mobile-composer-backdrop { z-index: 3100 !important; }
@@ -206,7 +213,7 @@
   .quote-mobile-total > .quote-mobile-detail { border:1px solid #163333; background:#fff; color:#163333; }
   .pricing-readonly__card > strong { margin-bottom:4px; }
   .pricing-readonly__card p { padding-top:3px; }
-  .pricing-readonly__card p:first-of-type { display:none; }
+  .pricing-readonly__card p { min-height:24px; }
   .admin-list-page .table td:nth-child(2) { overflow-wrap:normal; word-break:normal; }
   .admin-list-page .card__header { flex-wrap:wrap; }
   .admin-list-page .card__header .spacer { display:none; }
@@ -220,7 +227,25 @@
   .user-invite-sheet { display:grid; gap:12px; width:min(100%,560px); max-height:90dvh; overflow-y:auto; margin:auto 0 0; padding:18px 16px calc(16px + env(safe-area-inset-bottom)); border-radius:16px 16px 0 0; }
   .user-invite-sheet > input, .user-invite-sheet > select { width:100%; min-width:0; min-height:44px; }
 }
+@media (max-width:720px) { .outline-button, .primary-button { min-height:44px; } }
 @media (min-width: 721px) { .pricing-readonly__mobile-heading { display:none; } }
+@media (max-width:1023px) { .pricing-readonly__mobile-heading { display:flex; } }
+@media (max-width:720px) {
+  .settings-mobile-list { display:grid; gap:8px; }
+  .settings-mobile-list button { display:flex; align-items:center; justify-content:space-between; min-height:52px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); text-align:left; font-weight:700; }
+  .settings-mobile-list button span { font-size:22px; color:var(--muted); }
+  .settings-page:not(.is-mobile-detail) .settings-tabs, .settings-page:not(.is-mobile-detail) > :not(.settings-mobile-list):not(.notice) { display:none !important; }
+  .settings-page.is-mobile-detail .settings-tabs { display:none; }
+  .settings-mobile-back { min-height:44px; margin-bottom:12px; }
+  .leads-filter-panel.is-open { position:fixed; z-index:3500; inset:auto 0 0; max-height:85dvh; overflow-y:auto; padding:20px 16px calc(14px + env(safe-area-inset-bottom)); border-radius:18px 18px 0 0; background:#fff; box-shadow:0 -12px 40px #17203333; }
+  .leads-filter-panel.is-open::before { content:""; display:block; width:36px; height:4px; margin:0 auto 14px; border-radius:9px; background:#c8cecf; }
+  .leads-filter-footer { position:sticky; bottom:0; display:grid; grid-template-columns:1fr 1fr; gap:9px; padding-top:12px; background:#fff; }
+  .leads-filter-footer button { min-height:48px; }
+  .user-invite-overlay-mobile { position:fixed; inset:0; z-index:3000; display:flex; align-items:flex-end; padding:0; background:#11182799; }
+  .user-invite-inline { position:static; display:block; padding:0; background:transparent; }
+  .user-invite-inline .user-invite-sheet { display:grid; width:100%; max-height:none; margin:0; padding:0; border:0; box-shadow:none; }
+}
+@media (min-width:721px) { .user-invite-open { display:none; } }
 @media (min-width: 721px) and (max-width: 1023px) {
   html, body { overflow-x: clip; }
   .pricing-readonly { min-width: 0; max-width: 760px; margin: 0 auto; overflow-x: clip; }

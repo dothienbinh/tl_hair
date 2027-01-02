@@ -3,9 +3,8 @@ import { mkdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3100';
 const credentialFile = process.env.STAGING_CREDENTIALS_FILE || '/home/dothienbinh/tlhair/staging/STAGING_CREDENTIALS.txt';
-const screenshotRoot = '/tmp/screenshots-mobile-v4';
+const screenshotRoot = process.env.MOBILE_SCREENSHOT_DIR || '/tmp/screenshots-mobile-v5';
 
 function loadCredentials() {
   const raw = readFileSync(credentialFile, 'utf8');
@@ -104,8 +103,8 @@ test.describe('mobile v4 staging acceptance matrix', () => {
 
   test('sales can claim a staging lead and open lead action sheets on mobile', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 }); await login(page, 'sales'); await page.goto('/leads');
-    const claim = page.locator('.mobile-lead-card').getByRole('button', { name: 'Nhận khách' }).first();
-    test.skip(!(await claim.isVisible().catch(() => false)), 'Staging has no currently claimable lead in the sales queue');
+    const claim = page.locator('.leads-mobile-card').getByRole('button', { name: 'Nhận khách' }).first();
+    await expect(claim, 'Staging sales account must have a real, claimable queue lead').toBeVisible();
     await claim.click();
     await expect(page).toHaveURL(/\/leads(?:\?|$)/);
     const leadCard = page.locator('.mobile-lead-card').first();
@@ -124,7 +123,7 @@ test.describe('mobile v4 staging acceptance matrix', () => {
   test('admin and sales desktop breakpoint layout at 768, 1024, 1280 and 1440px', async ({ page }) => {
     for (const role of ['admin', 'sales'] as const) {
       await page.setViewportSize({ width: 390, height: 844 }); await login(page, role);
-      for (const width of [768, 1024, 1280, 1440]) {
+      for (const width of [720, 721, 768, 1023, 1024, 1280, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         for (const [name, route] of screens) {
           if (name === 'cai-dat-gia' && role !== 'admin') continue;
