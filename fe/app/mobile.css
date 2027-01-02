@@ -230,6 +230,10 @@
   .user-invite-sheet > input, .user-invite-sheet > select { width:100%; min-width:0; min-height:44px; }
 }
 @media (max-width:720px) { .outline-button, .primary-button { min-height:44px; } }
+@media (min-width:721px) { .detail-mobile-contact-links { display:none !important; } }
+@media (min-width:721px) { .settings-mobile-back { display:none !important; } }
+@media (max-width:1023px) { .settings-tabs { min-width:0; max-width:100%; overflow-x:auto; overflow-y:hidden; white-space:nowrap; scrollbar-width:thin; } .settings-tabs > * { flex:none; } }
+@media (max-width:720px) { .user-invite-sheet > select { min-height:44px; } }
 @media (min-width: 721px) { .pricing-readonly__mobile-heading { display:none; } }
 @media (max-width:1023px) { .pricing-readonly__mobile-heading { display:flex; } }
 @media (max-width:720px) {
@@ -259,11 +263,18 @@
   .user-invite-inline { position:static; display:block; padding:0; background:transparent; }
   .user-invite-inline .user-invite-sheet { display:grid; width:100%; max-height:none; margin:0; padding:0; border:0; box-shadow:none; }
 }
+@media (max-width:720px) {
+  .sales-tracking__card, .sales-tracking__card * { font-size:max(12px, 1em) !important; }
+  .sales-tracking__quota-track span { background:#163333; }
+}
 @media (min-width:721px) { .user-invite-open { display:none; } }
 @media (min-width:721px) {
   .user-invite-inline { position:static; inset:auto; z-index:auto; display:block; padding:0; background:transparent; }
   .user-invite-inline .user-invite-sheet { display:grid; width:100%; max-height:none; margin:12px 0; padding:16px; border:1px solid var(--line); box-shadow:none; }
   .settings-mobile-list { display:none !important; }
+  .settings-page--sales:not(.is-mobile-detail) .settings-mobile-list { display:grid !important; gap:8px; }
+  .settings-page--sales:not(.is-mobile-detail) > .settings-tabs,
+  .settings-page--sales:not(.is-mobile-detail) > :not(.settings-mobile-list):not(.notice) { display:none !important; }
   .leads-filter-footer { display:none !important; }
 }
 @media (min-width: 721px) and (max-width: 1023px) {

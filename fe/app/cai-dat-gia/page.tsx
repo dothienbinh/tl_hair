@@ -12,29 +12,46 @@ import { marketTableButtonLabel, orderMarketPriceGroups } from "../../lib/market
 const tabs = ["Bảng giá sản phẩm", "Phụ phí", "Cước ship", "Voucher", "Nhóm thị trường", "Thông số", "Lịch sử thay đổi", "Tham khảo"] as const;
 const endpoints: Record<string, string> = { "Bảng giá sản phẩm": "prices", "Phụ phí": "surcharges", "Cước ship": "shipping-rates", "Voucher": "vouchers", "Nhóm thị trường": "market-groups", "Thông số": "settings", "Lịch sử thay đổi": "history?limit=50&page=1", "Tham khảo": "reference" };
 const collections: Record<string, string> = { prices: "Bảng giá sản phẩm", surcharges: "Phụ phí", marketGroups: "Nhóm thị trường", shippingRates: "Cước ship", vouchers: "Voucher", settings: "Thông số" };
-const displayValue = (key: string, value: any) => {
+const knownLabels: Record<string, string> = {
+  key: "Mã", value: "Giá trị", name: "Tên", nameVi: "Tên tiếng Việt", title: "Tên bảng", table: "Bảng áp dụng", tableLabel: "Tên bảng", product: "Sản phẩm", productName: "Tên sản phẩm", grade: "Hạng", lengthInch: "Độ dài (inch)", lengthCm: "Độ dài (cm)", cm: "Độ dài (cm)", amountCents: "Số tiền (USD)", minAmountCents: "Mức thấp (USD)", maxAmountCents: "Mức cao (USD)", minOrderCents: "Đơn tối thiểu (USD)", amount: "Giá trị", unit: "Đơn vị", active: "Trạng thái", enabled: "Trạng thái", selectOne: "Chỉ chọn một", selectOneGroup: "Nhóm lựa chọn một", countries: "Quốc gia", defaultForUnlisted: "Mặc định cho nước chưa liệt kê", carrier: "Hãng vận chuyển", zone: "Khu vực", weightKg: "Cân nặng (kg)", vnd: "Cước (VND)", sourceVnd: "Cước nguồn (VND)", isDecreasingCell: "Ô giá giảm theo cân nặng", warning: "Cảnh báo", warnings: "Cảnh báo", code: "Mã voucher", type: "Loại giảm giá", valueBasisPoints: "Mức giảm (%)", scope: "Phạm vi", startsAt: "Ngày bắt đầu", endsAt: "Ngày kết thúc", at: "Thời gian thay đổi", oldValue: "Giá trị cũ", newValue: "Giá trị mới", collection: "Danh mục", actorId: "Người thực hiện", actorLabel: "Người thực hiện", createdAt: "Ngày tạo", updatedAt: "Cập nhật lúc", market: "Nhóm thị trường", priceTable: "Bảng giá áp dụng", exchangeRateVndUsd: "Tỷ giá (VND/USD)", packagingKgPerParcel: "Bao bì cơ bản mỗi kiện", packagingPercent: "Bao bì theo tỷ lệ cân hàng (%)", closureWeightKg: "Cân nặng mỗi Closure (kg/cái)", frontalWeightKg: "Cân nặng mỗi Frontal (kg/cái)", volumetricDivisor: "Hệ số quy đổi cân thể tích", quoteValidityDays: "Thời hạn hiệu lực báo giá (ngày)", luxuryPercent: "Phụ phí Luxury (%)", safetyMarginPercent: "Biên an toàn cước ship (%)", roundUpStepKg: "Bước làm tròn cân tính cước (kg)", colorRangeThresholdInch: "Mốc độ dài chọn phụ phí màu (inch)", bulkGroupBPriceTable: "Bảng giá Bulk áp dụng cho nhóm B", shippingDuplicateZoneCountries: "Các nước có nhiều vùng vận chuyển", uploadedReferences: "Ảnh tham khảo đã tải lên", fuelIncluded: "Phụ phí nhiên liệu", status: "Trạng thái", reason: "Lý do", actor: "Người thực hiện", changes: "Nội dung thay đổi", option: "Tùy chọn", imageUrl: "Ảnh tham khảo", url: "Đường dẫn"
+};
+const keyValueLabels: Record<string, string> = {
+  color: "Màu sắc", texture: "Kiểu tóc", length: "Độ dài", quality: "Chất lượng", construction: "Kiểu nối",
+  "bulk-tape": "Tóc nối Tape", "bulk-weft": "Tóc may thành mành", "bulk-curly": "Xoăn", "bulk-wavy": "Gợn sóng", "bulk-u": "Tóc nối chữ U", "bulk-i": "Tóc nối chữ I", "bulk-v": "Tóc nối chữ V", "bulk-flat-tip": "Tóc nối đầu dẹt", "bulk-clip-in": "Tóc kẹp", "bulk-ponytail": "Tóc đuôi ngựa", "bulk-color-2-18": "Màu #2–#18", "bulk-color-light": "Màu sáng #24, #613, #60",
+  "closure-texture-wave": "Gợn sóng", "closure-texture-curly": "Xoăn", "closure-texture-bone-straight": "Thẳng", "closure-dark-color": "Màu tối", "closure-light-color": "Màu sáng", "frontal-texture-wave": "Gợn sóng", "frontal-texture-curly": "Xoăn", "frontal-texture-bone-straight": "Thẳng", "frontal-dark-color": "Màu tối", "frontal-light-color": "Màu sáng", "weft-curly": "Xoăn", "weft-wavy": "Gợn sóng", "weft-bone-straight": "Thẳng", "weft-color-2-18": "Màu #2–#18", "weft-color-light": "Màu sáng #24, #613, #60", "weft-color-fashion": "Màu nhuộm thời trang",
+  "closure_4x4": "Closure 4 × 4", "closure_5x5": "Closure 5 × 5", "closure_6x6": "Closure 6 × 6", "frontal_13x4": "Frontal 13 × 4", "frontal_13x6": "Frontal 13 × 6", "bulkGroupBPriceTable": "Bảng giá Bulk áp dụng cho nhóm B", "prices": "Bảng giá sản phẩm", "surcharges": "Phụ phí", "shippingRates": "Cước ship", "marketGroups": "Nhóm thị trường", "vouchers": "Voucher", "settings": "Thông số"
+};
+const humanizeCode = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+const displayValue = (key: string, value: any): string => {
   if (value == null || value === "") return "—";
   if (key.toLowerCase().includes("cents")) return `$${(Number(value) / 100).toFixed(2)}`;
   if (key === "vnd") return `${new Intl.NumberFormat("vi-VN").format(Number(value))} ₫`;
   if (key === "valueBasisPoints") return `${(Number(value) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
-  if (key === "collection") return collections[String(value)] || "Thông tin giá";
+  if (key === "collection") return collections[String(value)] || keyValueLabels[String(value)] || `Danh mục ${humanizeCode(String(value))}`;
+  if (key === "bulkGroupBPriceTable") {
+    const table = Number(value);
+    return table === 3 ? "Nhóm B Weft / Bảng 3" : table === 2 ? "Bảng 2" : table === 1 ? "Nhóm A Bulk / Bảng 1" : String(value);
+  }
   if (key === "table") return `Bảng ${value}`;
   if (key === "type") return ({ percent: "Phần trăm", fixed: "Số tiền cố định" } as Record<string, string>)[String(value)] || "Loại voucher";
   if (key === "product") return ({ bulk: "Tóc Bulk", closure: "Closure", frontal: "Frontal", weft: "Tóc Weft" } as Record<string, string>)[String(value)] || String(value).replace(/^closure_/, "Closure ").replace(/^frontal_/, "Frontal ").replaceAll("_", " × ");
   if (["startsAt", "endsAt", "at", "createdAt", "updatedAt"].includes(key)) return key === "at" || String(value).includes("T") ? formatDate(String(value)) : formatDateOnly(String(value).slice(0, 10));
   if (typeof value === "boolean") return value ? "Có" : "Không";
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "object") return Object.entries(value).map(([k, v]) => `${k}: ${String(v)}`).join(" · ");
-  if (key === "selectOneGroup") return ({ color: "Màu", texture: "Kiểu tóc", length: "Độ dài" } as Record<string, string>)[String(value)] || String(value);
+  if (Array.isArray(value)) return value.map((item) => typeof item === "object" && item !== null ? displayValue(key, item) : displayValue(key, item)).join(", ");
+  if (typeof value === "object") return Object.entries(value).map(([k, v]) => `${fieldLabel(k)}: ${displayValue(k, v)}`).join(" · ");
+  if (typeof value === "string" && keyValueLabels[value]) return keyValueLabels[value];
+  if (key === "key") return keyValueLabels[String(value)] || knownLabels[String(value)] || humanizeCode(String(value));
+  if (key === "selectOneGroup") return ({ color: "Màu", texture: "Kiểu tóc", length: "Độ dài" } as Record<string, string>)[String(value)] || keyValueLabels[String(value)] || humanizeCode(String(value));
   if (key === "sourceVnd") return `${new Intl.NumberFormat("vi-VN").format(Number(value))} ₫`;
   if (key === "fuelIncluded") return value ? "Đã gồm phụ phí nhiên liệu" : "Chưa gồm phụ phí nhiên liệu";
+  if (typeof value === "string" && /(?:[a-z][A-Z]|_[a-z0-9]|-[a-z0-9])/i.test(value)) return humanizeCode(value);
   return String(value);
 };
 const displayHistoryValue = (key: string, value: any) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return displayValue(key, value);
   return Object.entries(value).map(([field, fieldValue]) => `${fieldLabel(field)}: ${displayValue(field, fieldValue)}`).join(" · ") || "—";
 };
-const fieldLabel = (key: string) => ({ lengthInch: "Độ dài (inch)", lengthCm: "Độ dài (cm)", grade: "Hạng", amountCents: "Giá", countries: "Quốc gia", defaultForUnlisted: "Mặc định cho nước chưa liệt kê", table: "Bảng áp dụng", product: "Sản phẩm", unit: "Đơn vị", carrier: "Hãng vận chuyển", zone: "Khu vực", weightKg: "Cân nặng (kg)", vnd: "Cước (VND)", sourceVnd: "Cước nguồn (VND)", code: "Mã", type: "Loại giảm giá", valueBasisPoints: "Mức giảm", amount: "Giá trị", startsAt: "Ngày bắt đầu", endsAt: "Ngày kết thúc", active: "Trạng thái", enabled: "Trạng thái", key: "Thông số", value: "Giá trị", priceTable: "Bảng giá áp dụng", exchangeRateVndUsd: "Tỷ giá (VND/USD)", selectOneGroup: "Nhóm lựa chọn", fuelIncluded: "Phụ phí nhiên liệu", name: "Tên", nameVi: "Tên tiếng Việt", createdAt: "Ngày tạo", updatedAt: "Cập nhật lúc", at: "Thời gian thay đổi", oldValue: "Giá trị cũ", newValue: "Giá trị mới", collection: "Danh mục", actorId: "Người thực hiện", actorLabel: "Người thực hiện", title: "Tên bảng", scope: "Phạm vi", market: "Thị trường", quoteValidityDays: "Thời hạn báo giá (ngày)", packagingKgPerParcel: "Bao bì cơ bản (kg/kiện)", packagingPercent: "Bao bì theo cân (%)", closureWeightKg: "Cân Closure (kg/cái)", frontalWeightKg: "Cân Frontal (kg/cái)", volumetricDivisor: "Hệ số thể tích", roundUpStepKg: "Bước làm tròn cân (kg)", safetyMarginPercent: "Biên an toàn cước (%)", luxuryPercent: "Phụ phí Luxury (%)" } as Record<string, string>)[key] || "Thông tin";
+const fieldLabel = (key: string) => knownLabels[key] || `Thông số ${humanizeCode(key)}`;
 
 function MobilePriceReadOnly() {
   const search = useSearchParams(); const router = useRouter();
@@ -61,8 +78,8 @@ function MobilePriceReadOnly() {
   function choose(name: string) { setTab(name); router.replace(`/cai-dat-gia?tab=${encodeURIComponent(name)}`, { scroll: false }); }
   function cardTitle(row: any, index: number) {
     if (tab === "Bảng giá sản phẩm") return `${row.lengthInch ?? "—"}\" · ${row.lengthCm ?? "—"} cm · ${row.productName || displayValue("product", row.product || "")}`;
-    if (tab === "Lịch sử thay đổi") return `${row.actorLabel || "Người dùng"} · ${collections[row.collection] || "Thay đổi giá"}`;
-    return row.nameVi || row.name || row.code || row.carrier || row.key || (tab === "Tham khảo" ? row.title : "") || `${tab} ${index + 1}`;
+    if (tab === "Lịch sử thay đổi") return `${row.actorLabel || "Người dùng"} · ${collections[row.collection] || keyValueLabels[row.collection] || "Thay đổi giá"}`;
+    return row.nameVi || keyValueLabels[row.name] || row.name || row.code || row.carrier || keyValueLabels[row.key] || row.key || (tab === "Tham khảo" ? row.title : "") || `${tab} ${index + 1}`;
   }
   function fieldsFor(row: any) {
     if (tab === "Bảng giá sản phẩm") return ["grade", "amountCents"].filter((key) => key in row);

@@ -271,7 +271,7 @@ export function SystemDashboard() {
             <h2>Khách theo thành phố</h2>
             {!geoLoaded ? <p className="muted">Đang tải số liệu…</p> : geoError ? <p className="muted">Chưa tải được số liệu địa lý.</p> : geo?.byCity.length ? <>
               <ul className="list">
-                {(showAllCities ? geo.byCity : geo.byCity.slice(0, 8)).map((row) => <li className="list__item" key={`${row.countryCode ?? row.country}-${row.city}`}><span>{row.city}<small className="muted">{countryName(row.countryCode || row.country)}</small></span><b>{formatNumber(row.count)}</b></li>)}
+                {(showAllCities ? geo.byCity : geo.byCity.slice(0, 8)).map((row) => { const code = row.countryCode || row.country; const name = String(code).toUpperCase() === "US" ? "Hoa Kỳ" : countryName(code); return <li className="list__item" key={`${row.countryCode ?? row.country}-${row.city}`}><span>{row.city}<small className="muted">{name ? `, ${name}` : ""}</small>{" "}</span><b>{formatNumber(row.count)}</b></li>; })}
               </ul>
               {geo.byCity.length > 8 && <button className="outline-button" type="button" onClick={() => setShowAllCities((value) => !value)}>{showAllCities ? "Thu gọn" : "Xem thêm"}</button>}
             </> : <p className="muted">Chưa có dữ liệu</p>}
@@ -2121,7 +2121,7 @@ export function SystemSettings() {
   };
   return (
     <AppShell title="Cài đặt">
-      <div className={`page-body list-page settings-page${tab === "catalog" ? " settings-page--catalog" : ""}${mobileSettingOpen ? " is-mobile-detail" : ""}`}>
+      <div className={`page-body list-page settings-page${tab === "catalog" ? " settings-page--catalog" : ""}${isSeedingOnly ? " settings-page--sales" : ""}${mobileSettingOpen ? " is-mobile-detail" : ""}`}>
         {error && <p className="notice">{error}</p>}
         {!mobileSettingOpen && <nav className="settings-mobile-list" aria-label="Mục cài đặt">{SETTING_TABS.filter(([id]) => isAdmin || id === "seeding").map(([id, label]) => <button key={id} type="button" onClick={() => { setTab(id); setMobileSettingOpen(true); }}>{label}<span aria-hidden="true">›</span></button>)}</nav>}
         {mobileSettingOpen && <button className="settings-mobile-back outline-button" type="button" onClick={() => setMobileSettingOpen(false)}>← Quay lại Cài đặt</button>}
@@ -2372,6 +2372,7 @@ function UsersSettings({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [mobileInvite, setMobileInvite] = useState<boolean | null>(null);
   useEffect(() => { const media = window.matchMedia("(max-width: 720px)"); const update = () => setMobileInvite(media.matches); update(); media.addEventListener("change", update); return () => media.removeEventListener("change", update); }, []);
+  useEffect(() => { if (!inviteOpen) return; const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setInviteOpen(false); }; window.addEventListener("keydown", closeOnEscape); return () => window.removeEventListener("keydown", closeOnEscape); }, [inviteOpen]);
   const [resetUser, setResetUser] = useState<{ _id: string; email: string } | null>(null);
   return (
     <section className="screen-card list-card">
