@@ -1039,6 +1039,11 @@ export function SystemLeadDetail() {
               {lead.recommendedChannel && <small className="muted">Kênh nên dùng: {lead.recommendedChannel === "instagram" ? "Instagram" : lead.recommendedChannel === "whatsapp" ? "WhatsApp" : lead.recommendedChannel === "phone" ? "Điện thoại" : lead.recommendedChannel === "email" ? "Email" : "Website"}</small>}
               {canSell && <Link className="outline-button" href={`/bao-gia?lead=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link>}
             </div>
+            <div className="detail-mobile-contact-links">
+              {(lead.instagramUrl || lead.instagramHandle) && <a className="outline-button" href={lead.instagramUrl || `https://www.instagram.com/${String(lead.instagramHandle).replace(/^@/, "")}/`} target="_blank" rel="noreferrer">Mở Instagram</a>}
+              {(lead.whatsapp || lead.phoneE164 || lead.phone) && <a className="outline-button" href={`https://wa.me/${String(lead.phoneE164 || lead.whatsapp || lead.phone).replace(/[^\d]/g, "")}`} target="_blank" rel="noreferrer">Mở WhatsApp</a>}
+              {admin && <details className="detail-mobile-menu"><summary aria-label="Tuỳ chọn khách">⋯</summary><div><button className="outline-button" type="button" onClick={() => { setContactDraft({ phone: lead.phone ?? "", whatsapp: lead.whatsapp ?? "", instagramUrl: lead.instagramUrl ?? lead.instagramHandle ?? "", email: lead.email ?? "", website: lead.website ?? "", facebook: lead.facebook ?? "", address: lead.address ?? "", street: lead.street ?? "" }); setContactEditorOpen(true); }}>Chỉnh sửa</button></div></details>}
+            </div>
             {lead.lastUpdatedBy && <p className="lead-last-updated">Cập nhật lần cuối bởi {lead.lastUpdatedBy.actorLabel || conversationActorLabel(lead.lastUpdatedBy.actorType)} · {dateText(lead.lastUpdatedBy.at)}</p>}
           </div>
           {lead.holdBy ? (
@@ -1306,8 +1311,7 @@ export function SystemLeadDetail() {
               ))}
             </section>
           ) : null}
-        </div>
-        <section className="screen-card lead-note-card">
+        <section className="screen-card lead-note-card" data-detail-tab="notes">
           <form onSubmit={(event) => void saveLeadNote(event)}>
             <label htmlFor="lead-note"><h2>Ghi chú</h2></label>
             <textarea id="lead-note" value={noteDraft} maxLength={5000} rows={5} disabled={readonly || noteSaving} onChange={(event) => { setNoteDraft(event.target.value); setNoteSaveState(""); }} />
@@ -1317,6 +1321,7 @@ export function SystemLeadDetail() {
             </div>
           </form>
         </section>
+        </div>
       </div>
       {canSell && <div className="lead-mobile-actions" aria-label="Thao tác khách hàng">{(lead.canClaim || lead.inQueue) && !lead.ownerId && !lead.holdBy ? <button className="lead-mobile-actions__claim" type="button" onClick={() => void claim()}>Nhận khách</button> : <><button type="button" onClick={() => { setEntryDirection(canSendOutbound ? "outbound" : "inbound"); setMobileComposerOpen(true); }}>Ghi tin</button><Link href={`/bao-gia?leadId=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link><button type="button" disabled={!canSkipLead} aria-disabled={!canSkipLead} onClick={() => { if (canSkipLead) setSkippedDialogOpen(true); }}>Bỏ qua</button><button className="lead-mobile-actions__primary" type="button" onClick={() => setMobileStatusOpen(true)}>Đổi trạng thái</button></>}</div>}
       {mobileComposerOpen && <div className="lost-dialog-backdrop mobile-composer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileComposerOpen(false); }}><form className="lost-dialog lead-compose-sheet" role="dialog" aria-modal="true" aria-labelledby="lead-compose-title" onSubmit={(event) => { event.preventDefault(); void logExchange().then((saved) => { if (saved) setMobileComposerOpen(false); }); }}><header><h2 id="lead-compose-title">Ghi tin</h2><button type="button" aria-label="Đóng" className="sheet-close" onClick={() => setMobileComposerOpen(false)}>×</button></header><div className="lead-compose-directions"><button type="button" className={entryDirection === "outbound" ? "is-active" : ""} disabled={!canSendOutbound} onClick={() => setEntryDirection("outbound")}>Mình đã gửi</button><button type="button" className={entryDirection === "inbound" ? "is-active" : ""} disabled={!inboundAvailable} onClick={() => setEntryDirection("inbound")}>Khách nhắn</button></div><label className="field-label">Kênh<select value={entryChannel} disabled={!canLog} onChange={(event) => setEntryChannel(event.target.value as "instagram" | "whatsapp" | "other")}><option value="instagram">Instagram</option><option value="whatsapp">WhatsApp</option><option value="other">Khác</option></select></label><label className="field-label">Nội dung<textarea value={entryText} disabled={!canLog} onChange={(event) => setEntryText(event.target.value)} placeholder="Ghi nội dung trao đổi đã diễn ra" /></label><div className="lead-datetime-control"><SharedDatePicker label="Ngày thực tế" value={entryOccurredAt.slice(0, 10)} onChange={(day) => setEntryOccurredAt(`${day}${entryOccurredAt.slice(10) || "T12:00"}`)} /><label className="field-label" htmlFor="mobile-message-occurred-time">Giờ<input id="mobile-message-occurred-time" type="time" value={entryOccurredAt.slice(11, 16)} disabled={!canLog} onChange={(event) => setEntryOccurredAt(`${entryOccurredAt.slice(0, 10)}T${event.target.value}`)} /></label></div><small className="muted">Để trống = bây giờ</small><footer><button className="outline-button" type="button" onClick={() => setMobileComposerOpen(false)}>Hủy</button><button className="primary-button" type="submit" disabled={!canLog || !entryText.trim()}>Ghi nhật ký</button></footer></form></div>}
@@ -2365,13 +2370,13 @@ function UsersSettings({
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("sales_lead");
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [mobileInvite, setMobileInvite] = useState(false);
+  const [mobileInvite, setMobileInvite] = useState<boolean | null>(null);
   useEffect(() => { const media = window.matchMedia("(max-width: 720px)"); const update = () => setMobileInvite(media.matches); update(); media.addEventListener("change", update); return () => media.removeEventListener("change", update); }, []);
   const [resetUser, setResetUser] = useState<{ _id: string; email: string } | null>(null);
   return (
     <section className="screen-card list-card">
       <header className="section-title"><h2>Người dùng & vai trò</h2>{isAdmin && <button className="primary-button user-invite-open" type="button" onClick={() => setInviteOpen(true)}>+ Thêm</button>}</header>
-      {(inviteOpen || !mobileInvite) && <div className={`overlay${mobileInvite ? " user-invite-overlay-mobile" : " user-invite-inline"}`} onMouseDown={(event) => { if (event.target === event.currentTarget) setInviteOpen(false); }}><form
+      {mobileInvite !== null && (inviteOpen || !mobileInvite) && <div className={`overlay${mobileInvite ? " user-invite-overlay-mobile" : " user-invite-inline"}`} onMouseDown={(event) => { if (event.target === event.currentTarget) setInviteOpen(false); }}><form
         className="card dialog user-invite-sheet"
         onSubmit={(e) => {
           e.preventDefault();

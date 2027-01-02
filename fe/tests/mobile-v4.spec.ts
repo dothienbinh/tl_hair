@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const credentialFile = process.env.STAGING_CREDENTIALS_FILE || '/home/dothienbinh/tlhair/staging/STAGING_CREDENTIALS.txt';
-const screenshotRoot = process.env.MOBILE_SCREENSHOT_DIR || '/tmp/screenshots-mobile-v5';
+const screenshotRoot = process.env.MOBILE_SCREENSHOT_DIR || '/tmp/screenshots-mobile-v6';
 
 function loadCredentials() {
   const raw = readFileSync(credentialFile, 'utf8');
@@ -101,19 +101,24 @@ test.describe('mobile v4 staging acceptance matrix', () => {
     }
   });
 
-  test('sales can claim a staging lead and open lead action sheets on mobile', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 }); await login(page, 'sales'); await page.goto('/leads');
-    const claim = page.locator('.leads-mobile-card').getByRole('button', { name: 'Nhận khách' }).first();
-    await expect(claim, 'Staging sales account must have a real, claimable queue lead').toBeVisible();
-    await claim.click();
-    await expect(page).toHaveURL(/\/leads(?:\?|$)/);
-    const leadCard = page.locator('.mobile-lead-card').first();
-    await leadCard.getByRole('button', { name: 'Mở' }).click();
-    await expect(page).toHaveURL(/\/leads\/[^/]+/);
-    await page.getByRole('button', { name: 'Ghi tin' }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+  test('sales lead action sheets stay reachable on mobile', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route('**/backend/**', async (route) => {
+      const path = new URL(route.request().url()).pathname.replace(/^\/backend/, '');
+      const json = (body: unknown) => route.fulfill({ json: body });
+      if (path === '/auth/me') return json({ id: 'sales-test', email: 'sales@example.test', name: 'Test Sales', role: 'sales_lead', mustChangePassword: false });
+      if (path === '/api/settings/sales-active') return json({ salesActive: true });
+      if (path === '/api/vpn-check') return json({ vpn: true, clientIp: '127.0.0.1' });
+      if (path === '/leads/fixture') return json({ _id: 'fixture', businessName: 'Salon Fixture', status: 'new', ownerId: 'sales-test', ownerLabel: 'Test Sales', country: 'US', city: 'Austin', canClaim: false, inQueue: false });
+      if (path.startsWith('/leads/fixture/')) return json([]);
+      return json([]);
+    });
+    await page.goto('/leads/fixture');
+    const actions = page.locator('.lead-mobile-actions');
+    await actions.getByRole('button', { name: 'Ghi tin' }).click();
+    await expect(page.getByRole('dialog', { name: 'Ghi tin' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Bỏ qua' }).click();
+    await actions.getByRole('button', { name: 'Bỏ qua' }).click();
     await expect(page.getByRole('dialog', { name: 'Chuyển Bỏ qua' })).toBeVisible();
     await expect(page.locator('.reason-options input[type="radio"]')).toHaveCount(4);
     await expect(page.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();

@@ -50,7 +50,7 @@ test('staging transaction: create synthetic lead, sales claims it, inspect detai
 
   const fixtureName = `E2E fixture ${Date.now()}`;
   const created = await page.request.post('/backend/leads', {
-    data: { businessName: fixtureName, city: 'Austin', country: 'US', website: 'https://fixture.invalid' },
+    data: { businessName: fixtureName, type: 'Hair salon', city: 'Austin', country: 'US', countryCode: 'US', website: `https://${fixtureName.toLowerCase().replaceAll(' ', '-')}.invalid`, email: `e2e-${Date.now()}@fixture.invalid`, phone: '+15125550188', whatsapp: '+15125550189', instagramUrl: `https://instagram.com/${fixtureName.toLowerCase().replaceAll(' ', '')}`, facebook: `https://facebook.com/${fixtureName.toLowerCase().replaceAll(' ', '')}`, address: '100 Test Street, Austin, TX', totalScore: 100, rating: 5, reviewsCount: 1000 },
   });
   expect(created.ok(), 'Admin API must create a synthetic staging fixture').toBeTruthy();
   const fixture = await created.json();
@@ -58,6 +58,11 @@ test('staging transaction: create synthetic lead, sales claims it, inspect detai
   await page.request.post('/backend/auth/logout');
 
   await login(page, 'sales');
+  const queueResponse = await page.request.get('/backend/api/queue');
+  const queue = await queueResponse.json();
+  console.log(`Staging queue response ${queueResponse.status()}; fields: ${Object.keys(queue || {}).join(', ')}; quota fields: ${Object.keys(queue?.quota || {}).join(', ')}; message: ${queue?.message || 'none'}`);
+  console.log(`Staging sales queue: ${Array.isArray(queue?.leads) ? queue.leads.length : 0} leads; remaining quota: ${queue?.remaining ?? queue?.quota?.remaining ?? 'unknown'}`);
+  console.log(`Synthetic fixture is claimable: ${Array.isArray(queue?.leads) && queue.leads.some((lead: any) => lead._id === fixture._id)}`);
   await page.goto('/leads');
   await page.getByPlaceholder('Tìm khách…').fill(fixtureName);
   const card = page.locator('.leads-mobile-card').filter({ hasText: fixtureName });
@@ -93,14 +98,14 @@ test('staging transaction: create synthetic lead, sales claims it, inspect detai
   await expect(skip.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
   await skip.getByLabel('Khác').check();
   await expect(skip.getByRole('button', { name: 'Xác nhận' })).toBeDisabled();
-  await skip.getByLabel('Ghi chú lý do khác').fill('Synthetic e2e fixture; no customer contact');
+  await skip.getByRole('textbox', { name: 'Ghi chú *' }).fill('Synthetic e2e fixture; no customer contact');
   await expect(skip.getByRole('button', { name: 'Xác nhận' })).toBeEnabled();
-  await skip.getByRole('button', { name: 'Huỷ' }).click();
+  await skip.getByRole('button', { name: 'Hủy' }).click();
   await expect(skip).toBeHidden();
 
   await page.getByRole('button', { name: 'Ghi chú' }).click();
   await expect(page.locator('.lead-detail-sections [data-detail-tab="notes"]')).toBeVisible();
-  await expect(page.locator('.lead-detail-sections [data-detail-tab="overview"]')).toBeHidden();
+  await expect(page.locator('.lead-detail-sections [data-detail-tab="overview"]').first()).toBeHidden();
   await actions.getByRole('button', { name: 'Đổi trạng thái' }).click();
   const statusSheet = page.getByRole('dialog', { name: 'Đổi trạng thái' });
   await expect(statusSheet.locator('.lead-status-sheet__header button[aria-label="Đóng"]')).toBeVisible();
@@ -111,7 +116,12 @@ test('staging transaction: create synthetic lead, sales claims it, inspect detai
   await expect(page.getByRole('dialog', { name: 'Đổi trạng thái' })).toBeVisible();
   await page.getByRole('button', { name: 'Không thành' }).click();
   await page.getByRole('button', { name: 'Xác nhận' }).click();
-  await expect(page.getByText('Không thành').first()).toBeVisible();
+  const lostSheet = page.getByRole('dialog', { name: 'Chuyển Không thành' });
+  await expect(lostSheet).toBeVisible();
+  await lostSheet.getByRole('radio', { name: 'Sai đối tượng' }).check();
+  await lostSheet.getByRole('button', { name: 'Xác nhận' }).click();
+  await page.getByRole('button', { name: 'Tổng quan' }).click();
+  await expect(page.locator('.detail-header').getByText('Không thành', { exact: true })).toBeVisible();
 });
 
 test('staging admin: mobile settings list, pricing labels and desktop invite form', async ({ page }) => {
@@ -125,7 +135,13 @@ test('staging admin: mobile settings list, pricing labels and desktop invite for
   await expect(page.getByRole('button', { name: '+ Thêm' })).toBeVisible();
   await page.getByRole('button', { name: '+ Thêm' }).click();
   await expect(page.getByPlaceholder('Họ tên')).toBeVisible();
-  await page.getByRole('button', { name: 'Huỷ' }).click();
+  const inviteSheet = page.locator('.user-invite-overlay-mobile .user-invite-sheet');
+  await expect(inviteSheet).toBeVisible();
+  const cancelInvite = inviteSheet.getByRole('button', { name: 'Huỷ' });
+  await expect(cancelInvite).toBeInViewport();
+  await cancelInvite.click({ force: true });
+  await expect(inviteSheet).toBeHidden();
+  await expect(page.getByPlaceholder('Họ tên')).toBeHidden();
   await page.getByRole('button', { name: '← Quay lại Cài đặt' }).click();
   await page.goto('/cai-dat-gia');
   await expect(page.getByText('Chỉ xem')).toBeVisible();
@@ -135,7 +151,7 @@ test('staging admin: mobile settings list, pricing labels and desktop invite for
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Người dùng & vai trò' }).click();
+  await page.locator('.settings-tabs').getByRole('button', { name: 'Người dùng & vai trò' }).click();
   await expect(page.getByPlaceholder('Họ tên')).toBeVisible();
   await expect(page.getByRole('button', { name: '+ Thêm' })).toBeHidden();
 });

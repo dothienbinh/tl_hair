@@ -24,6 +24,7 @@ test('lead detail keeps a stable hook count while loading the lead', async ({ pa
     if (path === '/leads/first-contact-limits') {
       return json({ channels: [{ channel: 'instagram', used: 0, limit: 50 }] });
     }
+    if (path === '/api/settings/sales-active') return json({ salesActive: true });
     if (path === '/api/settings') return json({ dncReasons: { items: [] } });
     return json([]);
   });

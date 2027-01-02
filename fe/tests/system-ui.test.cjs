@@ -33,14 +33,10 @@ test("keeps the mobile sidebar scrollable and renders its account menu outside t
   assert.match(desktopMenu, /\.sidebar__footer \.menu\s*\{[^}]*left:\s*0;[^}]*right:\s*0;[^}]*bottom:\s*calc\(100% \+ 8px\);[^}]*top:\s*auto/);
 });
 
-test("renders customer notes after all detail sections", () => {
+test("renders customer notes as a mobile detail tab", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
-  const gridEnd = source.indexOf("        </div>\n        <section className=\"screen-card lead-note-card\">");
-  const note = source.indexOf("<section className=\"screen-card lead-note-card\">");
-  assert.notEqual(gridEnd, -1);
-  assert.equal(note, gridEnd + "        </div>\n        ".length);
-  assert.ok(source.lastIndexOf("<h2>Thay đổi trạng thái</h2>") < note);
-  assert.ok(source.lastIndexOf("<h2>Khách trùng</h2>") < note);
+  assert.match(source, /<div className="screen-grid cols-2 lead-detail-sections" data-mobile-tab=\{mobileDetailTab\}>/);
+  assert.match(source, /<section className="screen-card lead-note-card" data-detail-tab="notes">/);
 });
 
 test("lead conversation UI accepts actual occurrence time and labels later logging time", () => {

@@ -12,7 +12,8 @@ export function marketTableButtonLabel(group, product, groups) {
     const exists = (groups || []).some((row) => row.key === 'B');
     return `${exists ? marketGroupName(groups, 'B') : 'Nhóm B (không còn)'} Weft`;
   }
-  return `Bảng ${group.table} · ${product}`;
+  const tableProduct = String(product || '').replace(/^closure_(\d+)x(\d+)$/, 'Closure $1 × $2').replace(/^frontal_(\d+)x(\d+)$/, 'Frontal $1 × $2').replace(/^closure$/, 'Closure').replace(/^frontal$/, 'Frontal').replace(/^bulk$/, 'Bulk').replace(/^weft$/, 'Weft');
+  return `Bảng ${group.table} · ${tableProduct}`;
 }
 
 export function orderMarketPriceGroups(groups) {
