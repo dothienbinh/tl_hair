@@ -32,6 +32,10 @@ export class ImportRun {
   @Prop()
   mapperError?: string;
 
+  /** Historical sheet imports have no stored file. The UI must not offer a raw download. */
+  @Prop({ default: false })
+  rawUnavailable?: boolean;
+
   @Prop({ required: true })
   submittedByType: 'user' | 'bot';
 
@@ -43,4 +47,4 @@ export class ImportRun {
 }
 
 export const ImportRunSchema = SchemaFactory.createForClass(ImportRun);
-ImportRunSchema.index({ createdAt: -1 });
+ImportRunSchema.index({ createdAt: -1, _id: 1 });

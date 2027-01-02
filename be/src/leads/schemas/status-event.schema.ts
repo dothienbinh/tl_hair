@@ -28,6 +28,12 @@ export class StatusEvent {
 
   @Prop()
   lostReason?: string;
+
+  @Prop()
+  skipReason?: string;
+
+  @Prop()
+  skipReasonNote?: string;
 }
 
 export const StatusEventSchema = SchemaFactory.createForClass(StatusEvent);

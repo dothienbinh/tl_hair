@@ -30,14 +30,14 @@ describe('MongoDB 7 lead indexes', () => {
     )).rejects.toThrow(/\$not|Expression not supported/);
   });
 
-  it('syncs the lead indexes and dedupes chain branches by place id', async () => {
+  it('syncs non-unique identity indexes and permits records that do not meet the multi-field duplicate rule', async () => {
     const leads = connection.model(Lead.name);
     await leads.syncIndexes();
     const indexes = await leads.collection.indexes();
-    const phone = indexes.find((index) => index.name === 'uniq_phone_keys');
-    const website = indexes.find((index) => index.name === 'uniq_website_domain');
-    expect(phone?.partialFilterExpression).toEqual({ 'phoneKeys.0': { $exists: true }, hasPlaceId: false });
-    expect(website?.partialFilterExpression).toEqual({ websiteDomain: { $type: 'string' }, hasPlaceId: false });
+    const phone = indexes.find((index) => index.name === 'lead_phone_keys');
+    const website = indexes.find((index) => index.name === 'lead_website_domain');
+    expect(phone?.unique).toBeUndefined();
+    expect(website?.unique).toBeUndefined();
     expect(JSON.stringify(indexes)).not.toContain('"$exists":false');
 
     await leads.create({ businessName: 'Deep Roots 360', placeId: 'ChIJbranchA', hasPlaceId: true, phoneKeys: ['+15125058525'], phoneE164: '+15125058525', websiteDomain: 'deeprootsatxsalon.com', domain: 'deeprootsatxsalon.com', dedupeKeys: [] });
@@ -55,9 +55,9 @@ describe('MongoDB 7 lead indexes', () => {
     expect(hits.every((lead) => relatedFields(lead, incoming).includes('website'))).toBe(true);
 
     await leads.create({ businessName: 'Independent', phoneKeys: ['+84901111111'], dedupeKeys: [] });
-    await expect(leads.create({ businessName: 'Independent copy', phoneKeys: ['+84901111111'], dedupeKeys: [] })).rejects.toMatchObject({ code: 11000 });
+    await expect(leads.create({ businessName: 'Independent copy', phoneKeys: ['+84901111111'], dedupeKeys: [] })).resolves.toBeTruthy();
     await leads.create({ businessName: 'Site', websiteDomain: 'example.com', dedupeKeys: [] });
-    await expect(leads.create({ businessName: 'Site copy', websiteDomain: 'example.com', dedupeKeys: [] })).rejects.toMatchObject({ code: 11000 });
+    await expect(leads.create({ businessName: 'Site copy', websiteDomain: 'example.com', dedupeKeys: [] })).resolves.toBeTruthy();
     await expect(leads.create({
       businessName: 'Same handle',
       placeId: 'ChIJhandleA',
@@ -71,8 +71,8 @@ describe('MongoDB 7 lead indexes', () => {
       hasPlaceId: true,
       instagramHandle: 'bswbayarea',
       dedupeKeys: [],
-    })).rejects.toMatchObject({ code: 11000 });
-    await expect(leads.create({ businessName: 'Same place', placeId: 'ChIJbranchA', hasPlaceId: true, dedupeKeys: [] })).rejects.toMatchObject({ code: 11000 });
+    })).resolves.toBeTruthy();
+    await expect(leads.create({ businessName: 'Same place', placeId: 'ChIJbranchA', hasPlaceId: true, dedupeKeys: [] })).resolves.toBeTruthy();
   });
 
   it('backfills hasPlaceId before creating indexes and does nothing on a second run', async () => {
@@ -82,6 +82,7 @@ describe('MongoDB 7 lead indexes', () => {
         businessName: 'Legacy kept',
         status: 'drafted',
         phone: '0901234567',
+        country: 'Việt Nam',
         website: 'https://www.example.com/catalog',
         source: 'manual',
         createdAt: new Date('2020-01-01'),
@@ -97,6 +98,7 @@ describe('MongoDB 7 lead indexes', () => {
         businessName: 'Already normalized',
         status: 'qualified',
         phone: '0912345678',
+        country: 'Việt Nam',
         phoneE164: '+84912345678',
         phoneKeys: ['+84912345678'],
         dedupeKeys: ['phone:+84912345678'],
@@ -153,7 +155,7 @@ describe('MongoDB 7 lead indexes', () => {
       hasPlaceId: false,
       phoneKeys: ['+84901234567'],
       dedupeKeys: [],
-    })).rejects.toMatchObject({ code: 11000 });
+    })).resolves.toBeTruthy();
     await expect(LeadModel.create({
       businessName: 'Sally C',
       placeId: 'ChIJsallyC',

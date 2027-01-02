@@ -1,6 +1,5 @@
 import { inferCustomerType } from '../../identity/customer-type';
 import { placeIdFromMapsUrl } from '../../identity/dedupe';
-import { normalizePhone } from '../../identity/normalize';
 import { describeWebsite } from '../../identity/website';
 import type { MappedRow } from '../mapped-lead';
 import { stringList, text } from './contacts';
@@ -26,10 +25,10 @@ export function mapSheetRow(item: unknown, index: number): MappedRow {
   const countryCode = text(row['Country Code']) ?? text(row.countryCode);
   const categoryName = text(row['Category Name']) ?? text(row.categoryName);
   const categories = stringList(row.Categories) ?? stringList(row.categories);
-  const located = parseCityStateCountry(text(row.address));
+  const located = parseCityStateCountry(text(row.address), countryCode);
   const websiteRaw = text(row.Website) ?? text(row.website);
   const site = describeWebsite(websiteRaw);
-  const phone = sheetPhone(row, countryCode);
+  const phone = sheetPhone(row);
   return {
     index,
     lead: {
@@ -68,32 +67,10 @@ export function unwrapSheet(raw: unknown[]): unknown[] {
   return rows;
 }
 
-function sheetPhone(row: Record<string, unknown>, countryCode?: string): string | undefined {
+function sheetPhone(row: Record<string, unknown>): string | undefined {
   const explicit = cleanPhone(row['Phone Unformatted']) ?? cleanPhone(row.phoneUnformatted);
   const display = cleanPhone(row.Phone) ?? cleanPhone(row.phone);
-  const chosen = explicit ?? display;
-  if (!chosen) return undefined;
-  const local = withoutExtension(chosen);
-  let candidate = local;
-  if (!/^\s*(\+|00)/.test(local)) {
-    const code = callingCodeOf(row.callingCode);
-    const digits = local.replace(/\D/g, '');
-    if (!digits) return undefined;
-    candidate = code ? `+${code}${digits}` : local;
-  }
-  return normalizePhone(legacyMexicoMobile(candidate), countryCode);
-}
-
-/** "ext. 2" is not part of the subscriber number. */
-function withoutExtension(value: string) {
-  return value.replace(/\s*(?:ext\.?|extension)\s*\d+\s*$/i, '').trim();
-}
-
-/** Old Mexican mobiles were written +52 1 plus 10 digits. The 1 is no longer dialed. */
-function legacyMexicoMobile(value: string) {
-  const compact = value.replace(/[^\d+]/g, '');
-  const mobile = /^\+521(\d{10})$/.exec(compact);
-  return mobile ? `+52${mobile[1]}` : value;
+  return explicit ?? display;
 }
 
 /** Sheet cells keep a trailing apostrophe. A cell that is only `'` is empty. */
@@ -119,12 +96,18 @@ function callingCodeOf(value: unknown): string | undefined {
 }
 
 /** "City, State, Country", or borough, city, state, country. Blank ", ," is ignored. */
-export function parseCityStateCountry(address?: string): { city?: string; state?: string; country?: string } {
+export function parseCityStateCountry(address?: string, countryCode?: string): { city?: string; state?: string; country?: string } {
   if (!address) return {};
   const parts = address.split(',').map((part) => part.trim()).filter(Boolean);
   if (parts.length < 2) return {};
+  if (parts.length === 2 && !countryCode) {
+    const [first, second] = parts;
+    if (/\d/.test(first)) return { state: second };
+    return { city: first, state: second };
+  }
   const country = parts[parts.length - 1];
   const state = parts[parts.length - 2];
-  const city = parts.length >= 3 ? parts.slice(0, -2).join(', ') : undefined;
+  const cityParts = parts.length >= 4 && /\d/.test(parts[0]) ? parts.slice(1, -2) : parts.slice(0, -2);
+  const city = parts.length >= 3 ? cityParts.join(', ') : undefined;
   return { city, state, country };
 }

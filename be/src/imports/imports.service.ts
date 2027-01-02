@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
@@ -11,6 +11,7 @@ import { chunkText, importRawMaxBytes, joinChunks } from './raw-chunks';
 import { ImportRawChunk } from './schemas/import-raw-chunk.schema';
 import { ImportRow } from './schemas/import-row.schema';
 import { ImportRun } from './schemas/import-run.schema';
+import { createStartupIndexes } from '../migrations/startup-indexes';
 
 type StoredRow = {
   index: number;
@@ -34,7 +35,7 @@ export function resolveImportRunId(value: unknown): string | undefined {
 }
 
 @Injectable()
-export class ImportsService {
+export class ImportsService implements OnModuleInit {
   constructor(
     @InjectModel(ImportRun.name) private readonly runs: Model<ImportRun>,
     @InjectModel(ImportRow.name) private readonly rows: Model<ImportRow>,
@@ -42,6 +43,10 @@ export class ImportsService {
     private readonly leads: LeadsService,
     private readonly audit: AuditService,
   ) {}
+
+  async onModuleInit() {
+    await createStartupIndexes([this.runs]);
+  }
 
   async create(body: Record<string, unknown>, actor: Actor) {
     const envelope = this.envelope(body);
@@ -77,14 +82,16 @@ export class ImportsService {
   async reprocess(id: string, actor: Actor) {
     const run = await this.runs.findById(id).exec();
     if (!run) throw new NotFoundException('Import not found');
+    if (run.rawUnavailable) throw new BadRequestException('Raw data is not available for this import');
     const raw = await this.readRaw(id);
     await this.rows.deleteMany({ importId: id }).exec();
     return this.process(run, raw, actor, 'import.reprocess');
   }
 
-  async list(limit?: string) {
+  async list(limit?: string, offset?: string) {
     const size = this.limit(limit, 50, 200);
-    const runs = await this.runs.find().sort({ createdAt: -1 }).limit(size).lean().exec();
+    const skip = Math.max(Math.floor(Number(offset) || 0), 0);
+    const runs = await this.runs.find().sort({ createdAt: -1, _id: 1 }).skip(skip).limit(size).lean().exec();
     return runs.map((run) => this.summary(run));
   }
 
@@ -98,8 +105,9 @@ export class ImportsService {
   }
 
   async raw(id: string) {
-    const exists = await this.runs.exists({ _id: id }).exec();
-    if (!exists) throw new NotFoundException('Import not found');
+    const run = await this.runs.findById(id).exec();
+    if (!run) throw new NotFoundException('Import not found');
+    if (run.rawUnavailable) throw new NotFoundException('Raw data is not available for this import');
     return this.readRaw(id);
   }
 
@@ -235,7 +243,7 @@ export class ImportsService {
     return parsed;
   }
 
-  private summary(run: { _id?: { toString(): string }; id?: string; actor: string; runId: string; cost?: number; added: number; duplicate: number; error: number; total: number; rawBytes: number; mapperError?: string; submittedByLabel?: string; submittedByType?: string; createdAt?: Date }) {
+  private summary(run: { _id?: { toString(): string }; id?: string; actor: string; runId: string; cost?: number; added: number; duplicate: number; error: number; total: number; rawBytes: number; mapperError?: string; rawUnavailable?: boolean; submittedByLabel?: string; submittedByType?: string; createdAt?: Date }) {
     return {
       id: run._id?.toString() ?? run.id,
       actor: run.actor,
@@ -244,6 +252,7 @@ export class ImportsService {
       counts: { total: run.total, added: run.added, duplicate: run.duplicate, error: run.error },
       rawBytes: run.rawBytes,
       mapperError: run.mapperError ?? null,
+      rawUnavailable: run.rawUnavailable === true,
       submittedBy: run.submittedByLabel ?? null,
       submittedByType: run.submittedByType ?? null,
       createdAt: run.createdAt ?? null,

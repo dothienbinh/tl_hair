@@ -1,7 +1,15 @@
-import { IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class ResetPasswordDto {
   @IsString()
   @MinLength(1)
-  password: string;
+  newPassword: string;
+
+  @IsOptional()
+  @IsBoolean()
+  mustChangePassword?: boolean;
+
+  @IsString()
+  @MinLength(1)
+  currentPassword: string;
 }

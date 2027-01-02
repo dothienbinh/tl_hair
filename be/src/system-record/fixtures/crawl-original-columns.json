@@ -1,0 +1,34 @@
+[
+  {
+    "img": null,
+    "Title": "TEST Lead US A",
+    "Category Name": "Hair extension technician",
+    "Street": "1 Test St",
+    "address": "Testville, California, US",
+    "Phone": "(415) 555-0171'",
+    "callingCode": 1,
+    "Country Code": "US",
+    "Categories": null,
+    "Website": null,
+    "Search String": null,
+    "url map": "https://www.google.com/maps/search/?api=1&query=TEST&query_place_id=ChIJTESTUSA0000000000000000001",
+    "img Url": null,
+    "ScrapedAt": "2026-12-06T00:00:00"
+  },
+  {
+    "img": null,
+    "Title": "TEST Lead US B",
+    "Category Name": "Hair extension technician",
+    "Street": "1 Test St",
+    "address": "Testville, California, US",
+    "Phone": "415-555-0172",
+    "callingCode": 1,
+    "Country Code": "US",
+    "Categories": null,
+    "Website": null,
+    "Search String": null,
+    "url map": "https://www.google.com/maps/search/?api=1&query=TEST&query_place_id=ChIJTESTUSB0000000000000000002",
+    "img Url": null,
+    "ScrapedAt": "2026-12-06T00:00:00"
+  }
+]

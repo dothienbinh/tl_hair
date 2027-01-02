@@ -1,49 +1,45 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ApiError, getImports, type ImportSummary } from '../lib/api';
-import { formatDate } from '../lib/presentation';
+import { getImports, type ImportSummary } from '../lib/api';
+import { formatDay, sourceLabel } from '../lib/presentation';
 import { AppShell } from './app-shell';
-import { EmptyState } from './ui';
+import { LoadingPanel, Pagination, useListPagination } from './ui';
 
-export function ImportHistory() {
+export function ImportHistory({ embedded = false }: { embedded?: boolean }) {
   const [rows, setRows] = useState<ImportSummary[]>([]);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const pagination = useListPagination(rows);
 
   useEffect(() => {
-    getImports().then(setRows).catch((cause) => {
-      setError(cause instanceof ApiError ? cause.message : 'Không tải được lịch sử import.');
-    });
+    getImports().then(setRows).catch(() => setError('Không tải được lịch sử nhập.')).finally(() => setLoading(false));
   }, []);
 
-  return (
-    <AppShell eyebrow="Dữ liệu thô" title="Lịch sử import">
-      <div className="page-content">
-        <section className="panel list-panel">
-          {error ? <EmptyState title="Không tải được import" body={error} /> : rows.length ? (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>NGÀY</th><th>ACTOR</th><th>RUN</th><th>NGƯỜI GỬI</th><th>THÊM</th><th>TRÙNG</th><th>LỖI</th></tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.id}>
-                      <td>{formatDate(row.createdAt ?? undefined)}</td>
-                      <td><a className="row-link" href={`/imports/${encodeURIComponent(row.id)}`}>{row.actor}</a>{row.mapperError ? <span className="table-subtext">{row.mapperError}</span> : null}</td>
-                      <td>{row.runId}</td>
-                      <td>{row.submittedBy || '—'}</td>
-                      <td>{row.counts.added}</td>
-                      <td>{row.counts.duplicate}</td>
-                      <td>{row.counts.error}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <EmptyState title="Chưa có import" body="Bot lead finder gửi raw Apify vào POST /imports. Mỗi lần gửi là một dòng ở đây." />}
-        </section>
-      </div>
-    </AppShell>
-  );
+  const body = loading ? <div className="card__body"><LoadingPanel /></div> : error ? <p className="text-danger">{error}</p> : rows.length ? (
+    <>
+    <div className="table-wrap list-scroll-region">
+      <table className="table table--plain">
+        <thead>
+          <tr><th>Ngày</th><th>Nguồn</th><th>Khách mới</th><th>Trùng</th><th>Lỗi</th></tr>
+        </thead>
+        <tbody>
+          {pagination.pageItems.map((row) => (
+            <tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => { window.location.assign(`/imports/${encodeURIComponent(row.id)}`); }}>
+              <td>{formatDay(row.createdAt ?? undefined)}</td>
+              <td>{sourceLabel(row.actor)}{row.rawUnavailable ? <div className="muted text-xs">Không còn dữ liệu gốc</div> : row.mapperError ? <div className="muted text-xs">Không đọc được dữ liệu</div> : null}</td>
+              <td>{row.counts.added}</td>
+              <td>{row.counts.duplicate}</td>
+              <td>{row.counts.error}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <Pagination page={pagination.currentPage} pageSize={pagination.pageSize} total={rows.length} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} />
+    </>
+  ) : <p className="muted" style={{ padding: 24 }}>Chưa có lần nhập nào.</p>;
+
+  if (embedded) return <section className="card list-card">{body}</section>;
+  return <AppShell title="Lịch sử nhập"><div className="page-body list-page"><section className="card list-card">{body}</section></div></AppShell>;
 }

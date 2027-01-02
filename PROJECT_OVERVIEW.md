@@ -169,7 +169,7 @@ Tạo `be/.env` dựa trên `be/.env.example`, sau đó thiết lập các biế
 - `APIFY_TOKEN`, `APIFY_GOOGLE_MAPS_ACTOR_ID`: tích hợp crawl.
 - `INSTAGRAM_BUSINESS_ACCOUNT_ID`, `META_ACCESS_TOKEN`, `META_GRAPH_API_VERSION`: tích hợp đăng Instagram.
 - `PUBLIC_API_URL`: URL public của backend để Meta truy cập ảnh.
-- `APP_TIMEZONE`: múi giờ dùng cho ngày follow-up và nội dung. Không còn cron `POST_AUTOMATION_CRON`.
+- `APP_TIMEZONE`: múi giờ dùng cho ngày báo cáo và nội dung. Không còn cron `POST_AUTOMATION_CRON`.
 - `FRONTEND_ORIGIN`: origin frontend được phép gọi API.
 - `UPLOAD_DIR`: thư mục media, mặc định `uploads`.
 
@@ -202,7 +202,7 @@ Console mặc định ở `http://localhost:3001`; API mặc định ở `http:/
 - Muốn đăng ảnh qua Instagram Graph API, `PUBLIC_API_URL` phải truy cập được từ Internet và Meta phải truy cập được URL ảnh. Video thư viện được backend gửi trực tiếp lên Meta.
 - Việc đăng phụ thuộc quyền, token, tài khoản Instagram phù hợp và giới hạn của Meta API.
 - Dữ liệu từ nguồn crawl và kết quả AI cần được nhân viên rà soát trước khi sử dụng trong giao tiếp khách hàng.
-- Tài liệu kiến trúc cũ (`be/tl_hair_outreach_mvp_full_architecture_guide.md`) có các ý tưởng roadmap như tự động gửi DM/WhatsApp, follow-up, chatbot, phân tích xu hướng và dựng Reel bằng nhạc. Cần xem đó là định hướng tham khảo; README backend và source hiện tại mới phản ánh hành vi đang có.
+- Tài liệu kiến trúc cũ (`be/tl_hair_outreach_mvp_full_architecture_guide.md`) có các ý tưởng roadmap như tự động gửi DM/WhatsApp, nhắc lại, chatbot, phân tích xu hướng và dựng Reel bằng nhạc. Cần xem đó là định hướng tham khảo; README backend và source hiện tại mới phản ánh hành vi đang có.
 
 ## 11. Vị trí mã nguồn và tài liệu liên quan
 

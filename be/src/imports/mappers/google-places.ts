@@ -1,5 +1,6 @@
 import { inferCustomerType } from '../../identity/customer-type';
 import { placeIdFromMapsUrl } from '../../identity/dedupe';
+import { selectPhoneSource } from '../../identity/normalize';
 import { describeWebsite } from '../../identity/website';
 import type { MapsHours, MapsLocation, MappedRow } from '../mapped-lead';
 import { integerValue, numberValue, stringList, text } from './contacts';
@@ -50,7 +51,7 @@ function mapCanonical(row: Record<string, unknown>, index: number): MappedRow {
       state: text(row.state),
       address: text(row.address) ?? text(row.street),
       street: text(row.street),
-      phone: text(row.phoneUnformatted) ?? text(row.phone),
+      phone: selectPhoneSource(row.phoneUnformatted, row.phone),
       website,
       domain: describeWebsite(website).domain,
       mapsUrl,

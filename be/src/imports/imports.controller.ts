@@ -18,8 +18,8 @@ export class ImportsController {
   @Get()
   @Roles('admin')
   @Scopes('imports:read')
-  list(@Query('limit') limit?: string) {
-    return this.imports.list(limit);
+  list(@Query('limit') limit?: string, @Query('skip') skip?: string) {
+    return this.imports.list(limit, skip);
   }
 
   @Post(':id/reprocess')

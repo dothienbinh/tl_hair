@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Injectable, OnModuleInit } from '@nestjs/com
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { LoginAttempt } from './schemas/login-attempt.schema';
+import { createStartupIndexes } from '../migrations/startup-indexes';
 
 export const LOGIN_FAILURE_LIMIT = 5;
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -11,7 +12,7 @@ export class LoginRateLimiter implements OnModuleInit {
   constructor(@InjectModel(LoginAttempt.name) private readonly attempts: Model<LoginAttempt>) {}
 
   async onModuleInit() {
-    await this.attempts.syncIndexes();
+    await createStartupIndexes([this.attempts]);
   }
 
   async assertAllowed(email: string, ip: string, now = new Date()) {

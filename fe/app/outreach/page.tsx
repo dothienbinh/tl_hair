@@ -1,3 +1,5 @@
-import { OutreachBoard } from '../../components/outreach-board';
+import { redirect } from "next/navigation";
 
-export default function OutreachPage() { return <OutreachBoard />; }
+export default function OutreachPage() {
+  redirect("/leads");
+}

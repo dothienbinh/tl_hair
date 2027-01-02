@@ -1,5 +1,6 @@
 import { Connection } from 'mongoose';
 import { inspectIdentity } from '../identity/dedupe';
+import { scoreInputFromRecord, scoreLead } from '../system-record/rules';
 
 const STATUS_MAP: Record<string, string> = {
   drafted: 'qualified',
@@ -65,6 +66,11 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
     placeId: typeof doc.placeId === 'string' ? doc.placeId : undefined,
     googleMapsUrl: doc.googleMapsUrl,
     countryCode: typeof doc.countryCode === 'string' ? doc.countryCode : undefined,
+    country: typeof doc.country === 'string' ? doc.country : undefined,
+    city: typeof doc.city === 'string' ? doc.city : undefined,
+    state: typeof doc.state === 'string' ? doc.state : undefined,
+    address: typeof doc.address === 'string' ? doc.address : undefined,
+    callingCode: typeof doc.callingCode === 'string' ? doc.callingCode : undefined,
   });
   const place = claim(identity.placeId, seen.placeIds, id);
   const keepsPlace = Boolean(place.value);
@@ -110,7 +116,27 @@ export function planLeadMigration(doc: Record<string, any>, seen: SeenKeys): Lea
   }
   if (!sameList(doc.dedupeKeys, dedupeKeys)) set.dedupeKeys = dedupeKeys;
   if (Boolean(doc.dedupeConflict) !== conflict) set.dedupeConflict = conflict;
+  if (Boolean(doc.phoneNeedsReview) !== identity.phoneNeedsReview) set.phoneNeedsReview = identity.phoneNeedsReview;
   if (!doc.source) set.source = 'manual';
+
+  const nextPhone = (set.phoneE164 as string | undefined) ?? (unset.phoneE164 ? undefined : doc.phoneE164);
+  const nextWhatsapp = (set.whatsappE164 as string | undefined) ?? (unset.whatsappE164 ? undefined : doc.whatsappE164);
+  if (set.phoneE164 || set.whatsappE164 || set.phoneNeedsReview !== undefined) {
+    const score = scoreLead(scoreInputFromRecord({
+      phoneE164: nextPhone,
+      whatsappE164: nextWhatsapp,
+      instagramHandle: (set.instagramHandle as string | undefined) ?? (unset.instagramHandle ? undefined : doc.instagramHandle),
+      websiteDomain: (set.websiteDomain as string | undefined) ?? (unset.websiteDomain ? undefined : doc.websiteDomain),
+      email: doc.email,
+      address: doc.address,
+      facebookPath: (set.facebookPath as string | undefined) ?? (unset.facebookPath ? undefined : doc.facebookPath),
+      facebook: doc.facebook,
+      customerType: doc.customerType,
+      type: doc.type,
+    }));
+    if (doc.score !== score) set.score = score;
+    if (doc.potentialScore !== score) set.potentialScore = score;
+  }
 
   return {
     set,
