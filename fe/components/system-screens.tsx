@@ -2359,18 +2359,20 @@ function UsersSettings({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("sales_lead");
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [resetUser, setResetUser] = useState<{ _id: string; email: string } | null>(null);
   return (
     <section className="screen-card list-card">
-      <h2>Người dùng & vai trò</h2>
-      <form
-        className="toolbar"
+      <header className="section-title"><h2>Người dùng & vai trò</h2>{isAdmin && <button className="primary-button" type="button" onClick={() => setInviteOpen(true)}>+ Thêm</button>}</header>
+      {inviteOpen && <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setInviteOpen(false); }}><form
+        className="card dialog user-invite-sheet"
         onSubmit={(e) => {
           e.preventDefault();
           void runGlobalMutation(() => createUser({ name, email, password, role }), { success: "Đã tạo người dùng." }).then(() => {
             setName("");
             setEmail("");
             setPassword("");
+            setInviteOpen(false);
             refresh();
           }).catch(() => undefined);
         }}
@@ -2400,8 +2402,8 @@ function UsersSettings({
           <option value="viewer">Chỉ xem</option>
           <option value="admin">Quản trị</option>
         </select>
-        <button className="primary-button">Thêm người dùng</button>
-      </form>
+        <div className="action-row"><button className="outline-button" type="button" onClick={() => setInviteOpen(false)}>Huỷ</button><button className="primary-button">Thêm người dùng</button></div>
+      </form></div>}
       <div className="list-scroll-region settings-row-list">{users.map((u) => (
         <div className="settings-row" key={u._id}>
           <div>

@@ -33,6 +33,12 @@ export function LostReasonDialog({
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [busy, onClose]);
+
   const options = lostReasonOptions(noOutbound, reasons);
   const canConfirm = options.includes(reason) && (reason !== 'Khác' || Boolean(note.trim())) && !busy;
 
@@ -50,15 +56,12 @@ export function LostReasonDialog({
 
   return (
     <div className="lost-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-      <section className="lost-dialog" role="dialog" aria-modal="true" aria-labelledby="lost-dialog-title">
-        <h2 id="lost-dialog-title">Chuyển Không thành</h2>
+      <section className="lost-dialog reason-sheet" role="dialog" aria-modal="true" aria-labelledby="lost-dialog-title">
+        <span className="sheet-grabber"/><header className="reason-sheet__header"><h2 id="lost-dialog-title">Chuyển Không thành</h2><button type="button" aria-label="Đóng" onClick={onClose}>×</button></header>
         {noOutbound && <p className="muted">Chưa nhắn khách: chỉ chọn “Sai đối tượng” hoặc “Khác” (cần ghi chú).</p>}
         <label className="lost-dialog__field">
-          <span>Lý do</span>
-          <select value={reason} onChange={(event) => setReason(event.target.value)}>
-            <option value="">Chọn lý do</option>
-            {options.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          <span>Lý do *</span>
+          <span className="reason-options">{options.map((item) => <label key={item}><input type="radio" name="lost-reason" value={item} checked={reason===item} onChange={() => setReason(item)}/><span>{item}</span></label>)}</span>
         </label>
         {reason === 'Khác' && (
           <label className="lost-dialog__field">
