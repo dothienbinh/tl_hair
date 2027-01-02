@@ -1,12 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const credentialFile = process.env.STAGING_CREDENTIALS_FILE || '/home/dothienbinh/tlhair/staging/STAGING_CREDENTIALS.txt';
+test.skip(!existsSync(credentialFile), `Staging credentials are unavailable in ${credentialFile}`);
 const screenshotRoot = process.env.MOBILE_SCREENSHOT_DIR || '/tmp/screenshots-mobile-v6';
 
 function loadCredentials() {
+  if (!existsSync(credentialFile)) return [];
   const raw = readFileSync(credentialFile, 'utf8');
   try {
     const json = JSON.parse(raw);
@@ -86,17 +88,20 @@ test.describe('mobile v4 staging acceptance matrix', () => {
     });
   }
 
-  test('admin pricing settings is read-only below 1024px and all eight tabs remain reachable', async ({ page }) => {
+  test('admin pricing settings is read-only at 720px and below; desktop remains editable', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 }); await login(page, 'admin');
     for (const width of [360, 390, 430, 720, 768, 1023]) {
       await page.setViewportSize({ width, height: 844 }); await page.goto('/cai-dat-gia');
-      await expect(page.getByText('Chỉnh sửa bảng giá chỉ thực hiện trên máy tính (≥ 1024px)')).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Mở Báo giá' })).toBeVisible();
-      if (width < 1024) {
+      if (width <= 720) {
+        await expect(page.getByText('Chỉnh sửa bảng giá chỉ thực hiện trên máy tính')).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Mở Báo giá' })).toBeVisible();
         const tabs = page.locator('.pricing-readonly__tabs button');
         await expect(tabs).toHaveCount(8);
         await expect(page.locator('input:visible,select:visible,textarea:visible')).toHaveCount(0);
         for (let index = 0; index < 8; index++) { await tabs.nth(index).click(); await expect(tabs.nth(index)).toHaveClass(/is-active/); }
+      } else {
+        await expect(page.locator('.pricing-page')).toBeVisible();
+        await expect(page.locator('.price-grid input').first()).toBeVisible();
       }
     }
   });

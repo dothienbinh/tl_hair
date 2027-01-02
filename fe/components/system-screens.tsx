@@ -243,7 +243,7 @@ export function SystemDashboard() {
   ].map((lead) => [lead._id, lead])).values()];
   return (
     <AppShell title="Tổng quan">
-      <div className="page-body">
+      <div className="page-body dashboard-page">
         {error && <p className="notice">{error}</p>}
         <div className="screen-stats">
           <Stat label="Tổng khách hàng" value={countsByStatus ? countsByStatus.total : <SkeletonBlock />} />
@@ -359,6 +359,14 @@ export function SystemLeads() {
   const [notMessaged, setNotMessaged] = useState(searchParams.get("notMessaged") === "true");
   const [includeDoNotContact, setIncludeDoNotContact] = useState(searchParams.get("includeDoNotContact") === "true");
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [mobileViewport, setMobileViewport] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 720px)');
+    const update = () => setMobileViewport(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const previousSortRef = useRef<string | null>(null);
   const [loaded, setLoaded] = useState(Boolean(readCache("leads")));
   const [error, setError] = useState("");
@@ -524,7 +532,7 @@ export function SystemLeads() {
       title="Khách hàng"
       actions={
         <button className="btn btn--secondary" onClick={() => void load()} aria-label="Làm mới danh sách">
-          <RefreshCw size={16} />Làm mới danh sách
+          {mobileViewport && <RefreshCw size={16} />}Làm mới danh sách
         </button>
       }
     >
@@ -538,11 +546,11 @@ export function SystemLeads() {
             value={query}
             onChange={(e) => { setQuery(e.target.value); updateFilterParam("q", e.target.value); }}
           />
-          <button className="leads-filter-toggle" type="button" aria-expanded={filterPanelOpen} aria-controls="leads-filter-panel" onClick={() => setFilterPanelOpen((open) => !open)}>
+          {mobileViewport && <button className="leads-filter-toggle" type="button" aria-expanded={filterPanelOpen} aria-controls="leads-filter-panel" onClick={() => setFilterPanelOpen((open) => !open)}>
             Bộ lọc{activeFilterCount ? ` (${activeFilterCount})` : ""}
-          </button>
-          <div id="leads-filter-panel" className={`leads-filter-panel${filterPanelOpen ? " is-open" : ""}`}>
-            <button className="leads-filter-close" type="button" onClick={() => setFilterPanelOpen(false)}>Đóng bộ lọc</button>
+          </button>}
+          <div id="leads-filter-panel" className={`leads-filter-panel${filterPanelOpen ? " is-open" : ""}`} role={filterPanelOpen ? "dialog" : undefined} aria-modal={filterPanelOpen ? true : undefined} aria-labelledby="leads-filter-title">
+            {mobileViewport && <header className="leads-filter-header"><h2 id="leads-filter-title">Bộ lọc ({activeFilterCount})</h2><button className="leads-filter-close" type="button" aria-label="Đóng" onClick={() => setFilterPanelOpen(false)}>✕</button></header>}
           <select value={status} onChange={(e) => { setStatus(e.target.value); updateFilterParam("status", e.target.value === "all" ? "" : e.target.value); }}>
             <option value="all">Tất cả trạng thái</option>
             {STATUSES.map((s) => (
@@ -581,7 +589,7 @@ export function SystemLeads() {
           <label className="filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => { setPhoneReview(event.target.checked); updateFilterParam("phoneReview", event.target.checked ? "1" : ""); }} /> SĐT cần kiểm tra</label>
           {notMessaged && <label className="filter-check"><input type="checkbox" checked={includeDoNotContact} onChange={(event) => { setIncludeDoNotContact(event.target.checked); updateFilterParam("includeDoNotContact", event.target.checked ? "true" : ""); }} /> Bao gồm Không liên hệ</label>}
           {loaded ? <span className="subtle">{filtered.length} khách</span> : <SkeletonBlock />}
-          <footer className="leads-filter-footer"><button type="button" className="outline-button" onClick={() => { setStatus("all"); setCountry("all"); setMarket("all"); setChannelFilter("all"); setNotMessaged(false); setPhoneReview(false); setIncludeDoNotContact(false); setDuplicates("hide"); setSort("score_desc"); setQuickFilter("all"); updateFilterParams({ status:"", country:"", market:"", channel:"", notMessaged:"", phoneReview:"", includeDoNotContact:"", duplicates:"", sort:"", quick:"" }); }}>Xoá lọc</button><button type="button" className="primary-button" onClick={() => setFilterPanelOpen(false)}>Xem {filtered.length} khách</button></footer>
+          {mobileViewport && <footer className="leads-filter-footer"><button type="button" className="outline-button" onClick={() => { setStatus("all"); setCountry("all"); setMarket("all"); setChannelFilter("all"); setNotMessaged(false); setPhoneReview(false); setIncludeDoNotContact(false); setDuplicates("hide"); setSort("score_desc"); setQuickFilter("all"); updateFilterParams({ status:"", country:"", market:"", channel:"", notMessaged:"", phoneReview:"", includeDoNotContact:"", duplicates:"", sort:"", quick:"" }); }}>Xoá lọc</button><button type="button" className="primary-button" onClick={() => setFilterPanelOpen(false)}>Xem {filtered.length} khách</button></footer>}
           </div>
         <div className="quick-filter-chips" role="group" aria-label="Lọc nhanh">
           {([["new", "Khách mới"], ["mine", "Của tôi"], ["reply", "Cần trả lời"]] as const).map(([value, label]) => <button key={value} className={`filter-chip ${quickFilter === value ? "is-active" : ""}`} type="button" aria-pressed={quickFilter === value} onClick={() => { const next = quickFilter === value ? "all" : value; setQuickFilter(next); updateFilterParam("quick", next === "all" ? "" : next); }}>{label}</button>)}
@@ -1311,7 +1319,7 @@ export function SystemLeadDetail() {
               ))}
             </section>
           ) : null}
-        <section className="screen-card lead-note-card" data-detail-tab="notes">
+        <section className="screen-card lead-note-card lead-note-card-mobile" data-detail-tab="notes">
           <form onSubmit={(event) => void saveLeadNote(event)}>
             <label htmlFor="lead-note"><h2>Ghi chú</h2></label>
             <textarea id="lead-note" value={noteDraft} maxLength={5000} rows={5} disabled={readonly || noteSaving} onChange={(event) => { setNoteDraft(event.target.value); setNoteSaveState(""); }} />
@@ -1322,6 +1330,16 @@ export function SystemLeadDetail() {
           </form>
         </section>
         </div>
+        <section className="screen-card lead-note-card lead-note-card-desktop">
+          <form onSubmit={(event) => void saveLeadNote(event)}>
+            <label htmlFor="lead-note-desktop"><h2>Ghi chú</h2></label>
+            <textarea id="lead-note-desktop" value={noteDraft} maxLength={5000} rows={5} disabled={readonly || noteSaving} onChange={(event) => { setNoteDraft(event.target.value); setNoteSaveState(""); }} />
+            <div className="lead-note-actions">
+              <span className="muted" aria-live="polite">{noteDraft.length}/5000 ký tự{noteSaveState === "saved" ? " · Đã lưu" : ""}{noteSaveState === "error" ? " · Không lưu được ghi chú. Vui lòng thử lại." : ""}</span>
+              {!readonly && <button className="primary-button" type="submit" disabled={noteSaving || noteDraft.trim() === (lead.note ?? "")}>{noteSaving ? "Đang lưu…" : "Lưu"}</button>}
+            </div>
+          </form>
+        </section>
       </div>
       {canSell && <div className="lead-mobile-actions" aria-label="Thao tác khách hàng">{(lead.canClaim || lead.inQueue) && !lead.ownerId && !lead.holdBy ? <button className="lead-mobile-actions__claim" type="button" onClick={() => void claim()}>Nhận khách</button> : <><button type="button" onClick={() => { setEntryDirection(canSendOutbound ? "outbound" : "inbound"); setMobileComposerOpen(true); }}>Ghi tin</button><Link href={`/bao-gia?leadId=${encodeURIComponent(lead._id)}`}>Tạo báo giá</Link><button type="button" disabled={!canSkipLead} aria-disabled={!canSkipLead} onClick={() => { if (canSkipLead) setSkippedDialogOpen(true); }}>Bỏ qua</button><button className="lead-mobile-actions__primary" type="button" onClick={() => setMobileStatusOpen(true)}>Đổi trạng thái</button></>}</div>}
       {mobileComposerOpen && <div className="lost-dialog-backdrop mobile-composer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileComposerOpen(false); }}><form className="lost-dialog lead-compose-sheet" role="dialog" aria-modal="true" aria-labelledby="lead-compose-title" onSubmit={(event) => { event.preventDefault(); void logExchange().then((saved) => { if (saved) setMobileComposerOpen(false); }); }}><header><h2 id="lead-compose-title">Ghi tin</h2><button type="button" aria-label="Đóng" className="sheet-close" onClick={() => setMobileComposerOpen(false)}>×</button></header><div className="lead-compose-directions"><button type="button" className={entryDirection === "outbound" ? "is-active" : ""} disabled={!canSendOutbound} onClick={() => setEntryDirection("outbound")}>Mình đã gửi</button><button type="button" className={entryDirection === "inbound" ? "is-active" : ""} disabled={!inboundAvailable} onClick={() => setEntryDirection("inbound")}>Khách nhắn</button></div><label className="field-label">Kênh<select value={entryChannel} disabled={!canLog} onChange={(event) => setEntryChannel(event.target.value as "instagram" | "whatsapp" | "other")}><option value="instagram">Instagram</option><option value="whatsapp">WhatsApp</option><option value="other">Khác</option></select></label><label className="field-label">Nội dung<textarea value={entryText} disabled={!canLog} onChange={(event) => setEntryText(event.target.value)} placeholder="Ghi nội dung trao đổi đã diễn ra" /></label><div className="lead-datetime-control"><SharedDatePicker label="Ngày thực tế" value={entryOccurredAt.slice(0, 10)} onChange={(day) => setEntryOccurredAt(`${day}${entryOccurredAt.slice(10) || "T12:00"}`)} /><label className="field-label" htmlFor="mobile-message-occurred-time">Giờ<input id="mobile-message-occurred-time" type="time" value={entryOccurredAt.slice(11, 16)} disabled={!canLog} onChange={(event) => setEntryOccurredAt(`${entryOccurredAt.slice(0, 10)}T${event.target.value}`)} /></label></div><small className="muted">Để trống = bây giờ</small><footer><button className="outline-button" type="button" onClick={() => setMobileComposerOpen(false)}>Hủy</button><button className="primary-button" type="submit" disabled={!canLog || !entryText.trim()}>Ghi nhật ký</button></footer></form></div>}
@@ -1960,7 +1978,7 @@ export function SystemReports() {
   };
   return (
     <AppShell title="Báo cáo">
-      <div className="page-body">
+      <div className="page-body reports-page">
         {!canAccessNav(session?.role, "/reports") ? (
           <section className="screen-card">
             <h2>Bạn không có quyền xem Báo cáo</h2>
@@ -2052,9 +2070,15 @@ const SETTING_TABS = [
 export function SystemSettings() {
   const session = useSession();
   const isAdmin = session?.role === "admin";
-  const isSeedingOnly = !isAdmin;
-  const [tab, setTab] = useState<string>(isSeedingOnly ? "seeding" : "users");
+  const isSeedingOnly = Boolean(session && !isAdmin);
+  const [tab, setTab] = useState<string>("users");
   const [mobileSettingOpen, setMobileSettingOpen] = useState(false);
+  useEffect(() => {
+    if (isSeedingOnly) {
+      setTab("seeding");
+      setMobileSettingOpen(true);
+    }
+  }, [isSeedingOnly]);
   const [users, setUsers] = useState<
     Array<{
       _id: string;
@@ -2123,7 +2147,7 @@ export function SystemSettings() {
     <AppShell title="Cài đặt">
       <div className={`page-body list-page settings-page${tab === "catalog" ? " settings-page--catalog" : ""}${isSeedingOnly ? " settings-page--sales" : ""}${mobileSettingOpen ? " is-mobile-detail" : ""}`}>
         {error && <p className="notice">{error}</p>}
-        {!mobileSettingOpen && <nav className="settings-mobile-list" aria-label="Mục cài đặt">{SETTING_TABS.filter(([id]) => isAdmin || id === "seeding").map(([id, label]) => <button key={id} type="button" onClick={() => { setTab(id); setMobileSettingOpen(true); }}>{label}<span aria-hidden="true">›</span></button>)}</nav>}
+        {!isSeedingOnly && !mobileSettingOpen && <nav className="settings-mobile-list" aria-label="Mục cài đặt">{SETTING_TABS.filter(([id]) => isAdmin || id === "seeding").map(([id, label]) => <button key={id} type="button" onClick={() => { setTab(id); setMobileSettingOpen(true); }}>{label}<span aria-hidden="true">›</span></button>)}</nav>}
         {mobileSettingOpen && <button className="settings-mobile-back outline-button" type="button" onClick={() => setMobileSettingOpen(false)}>← Quay lại Cài đặt</button>}
         <div className="tabs settings-tabs">
           {SETTING_TABS.filter(([id]) => isAdmin || id === "seeding").map(([id, label]) => (
@@ -2376,8 +2400,15 @@ function UsersSettings({
   const [resetUser, setResetUser] = useState<{ _id: string; email: string } | null>(null);
   return (
     <section className="screen-card list-card">
-      <header className="section-title"><h2>Người dùng & vai trò</h2>{isAdmin && <button className="primary-button user-invite-open" type="button" onClick={() => setInviteOpen(true)}>+ Thêm</button>}</header>
-      {mobileInvite !== null && (inviteOpen || !mobileInvite) && <div className={`overlay${mobileInvite ? " user-invite-overlay-mobile" : " user-invite-inline"}`} onMouseDown={(event) => { if (event.target === event.currentTarget) setInviteOpen(false); }}><form
+      {mobileInvite === false ? <h2>Người dùng & vai trò</h2> : <header className="section-title"><h2>Người dùng & vai trò</h2>{isAdmin && <button className="primary-button user-invite-open" type="button" onClick={() => setInviteOpen(true)}>+ Thêm</button>}</header>}
+      {mobileInvite === false && <form className="toolbar user-invite-inline" onSubmit={(e) => { e.preventDefault(); void runGlobalMutation(() => createUser({ name, email, password, role }), { success: "Đã tạo người dùng." }).then(() => { setName(""); setEmail(""); setPassword(""); refresh(); }).catch(() => undefined); }}>
+        <input placeholder="Họ tên" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input placeholder="Mật khẩu tạm thời" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <select value={role} onChange={(e) => setRole(e.target.value)}><option value="sales_lead">Kinh doanh</option><option value="viewer">Chỉ xem</option><option value="admin">Quản trị</option></select>
+        <button className="primary-button">Thêm người dùng</button>
+      </form>}
+      {mobileInvite === true && inviteOpen && <div className="overlay user-invite-overlay-mobile" onMouseDown={(event) => { if (event.target === event.currentTarget) setInviteOpen(false); }}><form
         className="card dialog user-invite-sheet"
         onSubmit={(e) => {
           e.preventDefault();

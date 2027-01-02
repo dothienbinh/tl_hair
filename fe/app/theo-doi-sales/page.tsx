@@ -73,13 +73,13 @@ function dayOffset(day: string, offset: number) {
 
 function formatDate(value?: string | Date, withTime = false) {
   if (!value) return "—";
-  const parts = new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric",
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
     ...(withTime ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const } : {}),
-  }).formatToParts(new Date(value));
-  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
-  const date = `${get("day")}/${get("month")}/${get("year")}`;
-  return withTime ? `${date} ${get("hour")}:${get("minute")}` : date;
+  }).format(new Date(value));
 }
 
 function contactingSales(row: Record<string, any>) {

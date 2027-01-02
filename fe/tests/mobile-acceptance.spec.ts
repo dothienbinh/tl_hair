@@ -35,8 +35,8 @@ test('mobile price tabs and layout at 360, 390, 430, 768 and desktop 1280', asyn
       await expect(page.locator('.sidebar')).toBeVisible();
       await expect(page.locator('.mobile-tabbar')).toBeHidden();
     }
-    if (width < 1024) {
-      await expect(page.getByText('Chỉnh sửa bảng giá chỉ thực hiện trên máy tính (≥ 1024px)')).toBeVisible();
+    if (width <= 720) {
+      await expect(page.getByText('Chỉnh sửa bảng giá chỉ thực hiện trên máy tính')).toBeVisible();
       await expect(page.getByRole('link', { name: 'Mở Báo giá' })).toBeVisible();
       const tabs = page.locator('.pricing-readonly__tabs button');
       await expect(tabs).toHaveCount(8);
@@ -53,7 +53,7 @@ test('mobile price tabs and layout at 360, 390, 430, 768 and desktop 1280', asyn
       await page.getByRole('button', { name: 'Bảng giá sản phẩm', exact: true }).click();
       await expect(page.locator('.pricing-readonly__price-tabs').getByRole('button', { name: 'Nhóm A Bulk' })).toBeVisible();
       await expect(page.getByText('N/A — chỉ dùng SD')).toBeVisible();
-      if ([360, 390, 430, 768].includes(width)) await page.screenshot({ path: `/tmp/screenshots-mobile-v6/pricing-${width}.png`, fullPage: true });
+      if ([360, 390, 430, 720].includes(width)) await page.screenshot({ path: `/tmp/screenshots-mobile-v6/pricing-${width}.png`, fullPage: true });
     } else {
       await expect(page.locator('.pricing-page')).toBeVisible();
       await expect(page.locator('.price-grid input').first()).toBeVisible();
@@ -83,7 +83,7 @@ test('desktop regression at 768, 1024 and 1440 keeps settings inline and hides m
     await page.goto('/bao-gia');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.goto('/cai-dat-gia');
-    if (width < 1024) await expect(page.locator('.pricing-readonly')).toBeVisible();
+    if (width <= 720) await expect(page.locator('.pricing-readonly')).toBeVisible();
     else await expect(page.locator('.pricing-page')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `/tmp/screenshots-mobile-v6/desktop-${width}-pricing.png`, fullPage: true });

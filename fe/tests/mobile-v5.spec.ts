@@ -1,8 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const credentialFile = process.env.STAGING_CREDENTIALS_FILE || '/home/dothienbinh/tlhair/staging/STAGING_CREDENTIALS.txt';
+test.skip(!existsSync(credentialFile), `Staging credentials are unavailable in ${credentialFile}`);
 const credentials = (() => {
+  if (!existsSync(credentialFile)) return [];
   const raw = readFileSync(credentialFile, 'utf8');
   const rows: Array<{ role: string; email: string; password: string }> = [];
   let current: Partial<{ role: string; email: string; password: string }> = {};

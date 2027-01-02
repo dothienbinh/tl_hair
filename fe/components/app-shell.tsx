@@ -279,6 +279,12 @@ function ShellFrame({
           { href: "/bao-gia", label: "Báo giá", icon: Calculator },
           { href: "/mau-tin", label: "Mẫu tin", icon: MessageSquareText },
           { href: "/them", label: "Thêm", icon: MoreHorizontal },
+        ] : session?.role === "admin" ? [
+          { href: "/", label: "Tổng quan", icon: LayoutDashboard },
+          { href: "/theo-doi-sales", label: "Theo dõi", icon: Activity },
+          { href: "/reports", label: "Báo cáo", icon: ChartIcon },
+          { href: leadsListUrl, activeHref: "/leads", label: "Khách hàng", icon: Users },
+          { href: "/them", label: "Thêm", icon: MoreHorizontal },
         ] : [
           { href: "/", label: "Tổng quan", icon: LayoutDashboard },
           { href: leadsListUrl, activeHref: "/leads", label: "Khách hàng", icon: Users },

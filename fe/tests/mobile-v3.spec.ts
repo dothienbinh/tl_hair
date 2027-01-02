@@ -44,7 +44,7 @@ test('390px leads cards, show more, quote stacking and saved filters', async ({ 
   await expect(page.getByRole('button', { name: /Bộ lọc/ })).toBeVisible();
   await expect(page.locator('.saved-quote-card').getByText(/01\/01\/2027 00:12/)).toBeVisible();
   await page.getByRole('button', { name: /Bộ lọc/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Bộ lọc báo giá' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Bộ lọc (0)' })).toBeVisible();
   await page.screenshot({ path: '/tmp/screenshots-mobile-v3/saved-filters-390.png', fullPage: true });
 });
 

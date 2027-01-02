@@ -28,6 +28,14 @@ export function LeadsBoard() {
   const canUpdate = session?.role === 'admin' || session?.role === 'sales_lead';
   const canCreate = session?.role === 'admin' || session?.role === 'lead_finder';
   const isAdmin = session?.role === 'admin';
+  const [mobileViewport, setMobileViewport] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 720px)');
+    const update = () => setMobileViewport(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -187,7 +195,7 @@ export function LeadsBoard() {
           <section className="card list-card">
             <div className="toolbar">
               <label className="search"><Search size={16} /><input className="input" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, thành phố, số điện thoại…" /></label>
-              <button className="mobile-filter-trigger" type="button" onClick={() => setFiltersOpen(true)}>Bộ lọc ({activeFilterCount})</button>
+              {mobileViewport && <button className="mobile-filter-trigger" type="button" onClick={() => setFiltersOpen(true)}>Bộ lọc ({activeFilterCount})</button>}
               <span className="spacer" />
               <select className="select select--auto" aria-label="Trạng thái" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
                 <option value="all">Trạng thái</option>
@@ -206,7 +214,7 @@ export function LeadsBoard() {
                 <option value="1">SĐT cần kiểm tra</option>
               </select>
             </div>
-            {filtersOpen && <div className="lost-dialog-backdrop mobile-filter-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setFiltersOpen(false); }}><section className="lost-dialog mobile-filter-sheet" role="dialog" aria-modal="true" aria-labelledby="lead-filter-title"><h2 id="lead-filter-title">Bộ lọc khách hàng</h2><label className="lost-dialog__field">Trạng thái<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Tất cả trạng thái</option>{LEAD_STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}</select></label><label className="lost-dialog__field">Nguồn<select value={source} onChange={(event) => setSource(event.target.value)}><option value="all">Mọi nguồn</option>{sources.map((item) => <option value={item} key={item}>{item}</option>)}</select></label><label className="lost-dialog__field">Thị trường<select value={country} onChange={(event) => setCountry(event.target.value)}><option value="all">Tất cả quốc gia</option>{countries.map((item) => <option value={item} key={item}>{countryName(item)}</option>)}</select></label><label className="mobile-filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => setPhoneReview(event.target.checked)} /> SĐT cần kiểm tra</label><div className="lost-dialog__actions"><button className="lost-dialog__cancel" type="button" onClick={() => { setStatus('all'); setSource('all'); setCountry('all'); setPhoneReview(false); }}>Xoá lọc</button><button className="lost-dialog__confirm" type="button" onClick={() => { setPage(1); setFiltersOpen(false); }}>Xem {filtered.length} khách</button></div></section></div>}
+            {mobileViewport && filtersOpen && <div className="lost-dialog-backdrop mobile-filter-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setFiltersOpen(false); }}><section className="lost-dialog mobile-filter-sheet" role="dialog" aria-modal="true" aria-labelledby="lead-filter-title"><header><h2 id="lead-filter-title">Bộ lọc ({Number(status !== 'all') + Number(source !== 'all') + Number(country !== 'all') + Number(phoneReview)})</h2><button className="outline-button" type="button" aria-label="Đóng" onClick={() => setFiltersOpen(false)}>✕</button></header><label className="lost-dialog__field">Trạng thái<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Tất cả trạng thái</option>{LEAD_STATUSES.map((item) => <option value={item} key={item}>{statusLabel(item)}</option>)}</select></label><label className="lost-dialog__field">Nguồn<select value={source} onChange={(event) => setSource(event.target.value)}><option value="all">Mọi nguồn</option>{sources.map((item) => <option value={item} key={item}>{item}</option>)}</select></label><label className="lost-dialog__field">Thị trường<select value={country} onChange={(event) => setCountry(event.target.value)}><option value="all">Tất cả quốc gia</option>{countries.map((item) => <option value={item} key={item}>{countryName(item)}</option>)}</select></label><label className="mobile-filter-check"><input type="checkbox" checked={phoneReview} onChange={(event) => setPhoneReview(event.target.checked)} /> SĐT cần kiểm tra</label><footer><button className="lost-dialog__cancel" type="button" onClick={() => { setStatus('all'); setSource('all'); setCountry('all'); setPhoneReview(false); }}>Xoá lọc</button><button className="lost-dialog__confirm" type="button" onClick={() => { setPage(1); setFiltersOpen(false); }}>Xem {filtered.length} khách</button></footer></section></div>}
             <div className="toolbar toolbar--chips">
               <div className="chips">
                 {chips.map((item) => (
@@ -259,7 +267,7 @@ export function LeadsBoard() {
                   </tbody>
                 </table>
               </div>
-              <div className="mobile-lead-cards">
+              {mobileViewport && <div className="mobile-lead-cards">
                 {pageLeads.map((lead) => {
                   const place = [lead.city, countryName(lead.countryInfo?.code || lead.countryCode || lead.countryInfo?.name || lead.country)].filter(Boolean).join(', ');
                   return <article className="mobile-lead-card" key={lead._id}>
@@ -269,7 +277,7 @@ export function LeadsBoard() {
                     <div className="mobile-lead-card__foot"><span>{lead.ownerLabel ? `Đang giữ · ${lead.ownerLabel}` : 'Chưa ai giữ'}</span><button className="btn btn--primary" type="button" onClick={() => lead.canClaim ? void receiveLead(lead._id) : setOpenId(lead._id)}>{lead.canClaim ? 'Nhận khách' : 'Mở'}</button></div>
                   </article>;
                 })}
-              </div>
+              </div>}
               </>
             ) : <p className="empty">Không có khách nào khớp bộ lọc.</p>}
             {filtered.length > 0 && <Pagination page={currentPage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} onPageSizeChange={pagination.setPageSize} />}

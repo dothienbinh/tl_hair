@@ -15,14 +15,15 @@ test('mobile shell uses five permission-aware destinations and a safe-area botto
   assert.match(css, /safe-area-inset-bottom/);
 });
 
-test('mobile price settings keep all eight desktop tabs and render a read-only view', () => {
+test('mobile price settings keep all eight tabs and switch to read-only only through 720px', () => {
   const page = read('app/cai-dat-gia/page.tsx');
   const css = read('app/mobile.css');
   for (const label of ['Bảng giá sản phẩm', 'Phụ phí', 'Cước ship', 'Voucher', 'Nhóm thị trường', 'Thông số', 'Lịch sử thay đổi', 'Tham khảo']) assert.ok(page.includes(label));
   assert.match(page, /Chỉnh sửa bảng giá chỉ thực hiện trên máy tính/);
   assert.match(page, /Mở Báo giá/);
   assert.match(page, /scrollIntoView\(\{ inline: "center"/);
-  assert.match(page, /max-width: 1023px/);
+  assert.match(page, /max-width: 720px/);
+  assert.match(page, /<PricingSettingsScreen \/>/);
   assert.match(css, /\.pricing-readonly__card/);
   assert.match(css, /\.pricing-readonly__tabs::after/);
 });
@@ -36,7 +37,7 @@ test('skip reason dialog keeps all four backend reasons and requires a note for 
 test('saved quote dates use the shared dd/mm/yyyy formatter and lead actions stay reachable', () => {
   const quotes = read('components/pricing-screens.tsx');
   const detail = read('components/system-screens.tsx');
-  assert.match(quotes, /formatDate\(q\.createdAt\)/);
+  assert.match(quotes, /formatDateOnly\(q\.createdAt\).*formatClock\(q\.createdAt\)/);
   assert.match(detail, /lead-mobile-actions/);
   assert.match(detail, /Tạo báo giá/);
   assert.match(detail, />Bỏ qua<|>\s*Bỏ qua\s*</);

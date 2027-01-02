@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const credentialFile = process.env.STAGING_CREDENTIALS_FILE || '/home/dothienbinh/tlhair/staging/STAGING_CREDENTIALS.txt';
-const credentials = readCredentials(credentialFile);
+test.skip(!fs.existsSync(credentialFile), `Staging credentials are unavailable in ${credentialFile}`);
+const credentials = fs.existsSync(credentialFile) ? readCredentials(credentialFile) : { email: '', password: '' };
 const accountName = 'sales';
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3101';
 const screenshots = process.env.MOBILE_SCREENSHOT_DIR || '/tmp/screenshots-mobile-v6';

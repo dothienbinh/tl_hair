@@ -36,7 +36,7 @@ test("keeps the mobile sidebar scrollable and renders its account menu outside t
 test("renders customer notes as a mobile detail tab", () => {
   const source = fs.readFileSync(path.join(__dirname, "../components/system-screens.tsx"), "utf8");
   assert.match(source, /<div className="screen-grid cols-2 lead-detail-sections" data-mobile-tab=\{mobileDetailTab\}>/);
-  assert.match(source, /<section className="screen-card lead-note-card" data-detail-tab="notes">/);
+  assert.match(source, /<section className="screen-card lead-note-card lead-note-card-mobile" data-detail-tab="notes">/);
 });
 
 test("lead conversation UI accepts actual occurrence time and labels later logging time", () => {
